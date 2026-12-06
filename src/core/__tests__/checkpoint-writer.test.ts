@@ -31,6 +31,16 @@ describe('redactText', () => {
     ).toBe('[REDACTED] [REDACTED]');
   });
 
+  it('redacts values under quoted credential keys in JSON', () => {
+    const text = '{"api_key":"example-secret\\\"suffix","password": "other-secret"}';
+    const result = redactText(text);
+
+    expect(result).not.toContain('example-secret');
+    expect(result).not.toContain('suffix');
+    expect(result).not.toContain('other-secret');
+    expect(result.match(/\[REDACTED\]/g)).toHaveLength(2);
+  });
+
   it('redacts recognizable AWS, Google, and provider API-key formats', () => {
     const credentials = [
     `AKIA${'A'.repeat(16)}`,

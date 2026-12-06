@@ -33,7 +33,7 @@ const REDACTION_RULES: ReadonlyArray<{
     replacement: REDACTION_MARKER,
   },
   {
-    pattern: /(\b[\w.-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret|token)[\w.-]*\s*[:=]\s*)(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)/gi,
+    pattern: /(\b[\w.-]*(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|password|passwd|secret|token)[\w.-]*["']?\s*[:=]\s*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;]+)/gi,
     replacement: `$1${REDACTION_MARKER}`,
   },
   {

@@ -221,7 +221,9 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     const updatedAt = new Date(Math.max(threadTimestamp, checkpointTimestamp)).toISOString();
     const updatedThread = clone({
       ...thread,
-      status: nextThreadStatus(thread.status, checkpoint.type),
+      status: checkpointTimestamp < threadTimestamp
+        ? thread.status
+        : nextThreadStatus(thread.status, checkpoint.type),
       updatedAt,
     });
 

@@ -263,6 +263,32 @@ export function runStorageAdapterContractTests(
         });
       });
 
+      it('does not let an older checkpoint overwrite a newer thread status', async () => {
+        const thread = makeThread({
+          status: 'active',
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: '2025-01-01T00:00:00.000Z',
+        });
+        await adapter.upsertThread(thread);
+        const finished = makeCheckpoint(thread.id, {
+          type: 'finished',
+          createdAt: '2025-01-03T00:00:00.000Z',
+        });
+        const oldBlocked = makeCheckpoint(thread.id, {
+          type: 'blocked',
+          createdAt: '2025-01-02T00:00:00.000Z',
+        });
+
+        await adapter.appendCheckpoint(finished);
+        await adapter.appendCheckpoint(oldBlocked);
+
+        await expect(adapter.getThreadById(thread.id)).resolves.toMatchObject({
+          status: 'finished',
+          updatedAt: finished.createdAt,
+        });
+        await expect(adapter.getCheckpointById(oldBlocked.id)).resolves.toEqual(oldBlocked);
+      });
+
       it('keeps the original and new checkpoints retrievable', async () => {
         const thread = makeThread();
         await adapter.upsertThread(thread);

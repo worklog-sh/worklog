@@ -23,6 +23,7 @@ export type StorageAdapter = {
   archiveFinishedThreads(before: string): Promise<number>;
   /**
    * Appends a checkpoint and updates its parent thread atomically.
+   * Checkpoints older than the thread's updatedAt do not change its status or updatedAt.
    * Callers must redact summary and nextStep before persistence.
    */
   appendCheckpoint(checkpoint: Checkpoint): Promise<Checkpoint>;
