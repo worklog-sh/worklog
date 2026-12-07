@@ -1,3 +1,12 @@
+/**
+ * Database schema versioning.
+ *
+ * Each Migration is one numbered schema step. On init(), the adapter reads the file's
+ * PRAGMA user_version, runs every step newer than it inside one transaction, and stamps the
+ * new version. A fresh install runs step 1 (create tables); an existing user's database
+ * only runs the steps added since their last upgrade, so data is never lost.
+ * To change the schema later (e.g. WL-06), append a new Migration; never edit old ones.
+ */
 import { ConnectionError, StorageError } from '../errors.js';
 import type { Database } from './driver.js';
 

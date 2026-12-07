@@ -1,6 +1,6 @@
 ---
 name: spec-authoring
-description: Use before creating or revising any WorkLog specification, design doc, or technical plan (for example files in docs/specs/). Defines the mandatory design Q&A and the length and style limits for specs.
+description: Use before creating or revising any WorkLog specification, design doc, or technical plan. Defines the mandatory design Q&A and the length and style limits for specs.
 ---
 
 # Spec Authoring
@@ -10,6 +10,10 @@ description: Use before creating or revising any WorkLog specification, design d
 1. Ask the user whether they are open to questions.
 2. If they answer yes, ask at least three design or architecture questions before drafting. Ask more if there are more decisions they should weigh in on.
 3. Record the answers in a short "Decisions" table at the top of the spec.
+
+## Location
+
+Never commit spec files to the repository. Keep the spec in the agent session workspace and share it in chat; summarize the key decisions in the PR description instead.
 
 ## Format
 
