@@ -1,0 +1,138 @@
+import path from 'node:path';
+import Database from 'better-sqlite3';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  ConflictError,
+  ConnectionError,
+  NotFoundError,
+  StorageError,
+  ValidationError,
+} from '../errors.js';
+import { translateSqliteError } from '../sqlite/errors.js';
+import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
+import { checkpoint, makeTempDir, openRaw, removeDir, thread } from './sqlite-helpers.js';
+
+const sqliteError = (code: string): Error => new Database.SqliteError(`synthetic ${code}`, code);
+
+describe('SQLite error translation', () => {
+  it.each([
+    ['SQLITE_CONSTRAINT_PRIMARYKEY', ConflictError],
+    ['SQLITE_CONSTRAINT_UNIQUE', ConflictError],
+    ['SQLITE_CONSTRAINT_FOREIGNKEY', NotFoundError],
+    ['SQLITE_CONSTRAINT_NOTNULL', ValidationError],
+    ['SQLITE_CONSTRAINT_CHECK', ValidationError],
+    ['SQLITE_CONSTRAINT_DATATYPE', ValidationError],
+    ['SQLITE_BUSY', ConnectionError],
+    ['SQLITE_BUSY_SNAPSHOT', ConnectionError],
+    ['SQLITE_LOCKED', ConnectionError],
+    ['SQLITE_CANTOPEN', ConnectionError],
+    ['SQLITE_READONLY', ConnectionError],
+    ['SQLITE_NOTADB', ConnectionError],
+  ])('maps %s to %s', (code, expected) => {
+    const translated = translateSqliteError(sqliteError(code));
+
+    expect(translated).toBeInstanceOf(expected);
+    expect(translated.cause).toBeInstanceOf(Database.SqliteError);
+  });
+
+  it.each(['SQLITE_CORRUPT', 'SQLITE_IOERR_SHORT_READ', 'SQLITE_FULL', 'SQLITE_CONSTRAINT_TRIGGER'])(
+    'maps %s to a generic StorageError',
+    (code) => {
+      const translated = translateSqliteError(sqliteError(code));
+
+      expect(translated.constructor).toBe(StorageError);
+      expect(translated.code).toBe('STORAGE_ERROR');
+    },
+  );
+
+  it('passes StorageErrors through and wraps unknown values', () => {
+    const original = new NotFoundError('missing');
+    expect(translateSqliteError(original)).toBe(original);
+    expect(translateSqliteError('boom')).toBeInstanceOf(StorageError);
+  });
+});
+
+describe('SQLite adapter errors', () => {
+  let directory: string;
+  let dbPath: string;
+  let adapter: SqliteStorageAdapter;
+
+  beforeEach(async () => {
+    directory = makeTempDir();
+    dbPath = path.join(directory, 'log.db');
+    adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath, busyTimeoutMs: 50 });
+    await adapter.init();
+    await adapter.upsertThread(thread('thread-1'));
+    await adapter.appendCheckpoint(checkpoint('cp-1', 'thread-1'));
+  });
+
+  afterEach(async () => {
+    await adapter.close();
+    removeDir(directory);
+  });
+
+  it('enforces append-only checkpoints and foreign keys at the database level', () => {
+    const raw = openRaw(dbPath);
+    raw.pragma('foreign_keys = ON');
+    try {
+      expect(() => raw.prepare("UPDATE checkpoints SET summary = 'changed'").run()).toThrow(
+        /append-only/,
+      );
+      expect(() => raw.prepare('DELETE FROM checkpoints').run()).toThrow(/append-only/);
+      expect(() =>
+        raw
+          .prepare(
+            "INSERT INTO checkpoints VALUES ('cp-2', 'missing', 'git', 'start', 's', NULL, '2025-01-01T00:00:00.000Z')",
+          )
+          .run(),
+      ).toThrow(expect.objectContaining({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY' }));
+    } finally {
+      raw.close();
+    }
+  });
+
+  it('maps a held write lock to ConnectionError after the busy timeout', async () => {
+    const raw = openRaw(dbPath);
+    raw.exec('BEGIN IMMEDIATE');
+    try {
+      await expect(
+        adapter.appendCheckpoint(checkpoint('cp-locked', 'thread-1', { createdAt: '2025-01-03T00:00:00.000Z' })),
+      ).rejects.toBeInstanceOf(ConnectionError);
+    } finally {
+      raw.exec('ROLLBACK');
+      raw.close();
+    }
+    expect(await adapter.getCheckpointById('cp-locked')).toBeNull();
+  });
+
+  it('maps a non-SQLite file to ConnectionError', async () => {
+    const garbage = path.join(directory, 'garbage.db');
+    const fs = await import('node:fs');
+    fs.writeFileSync(garbage, 'this is definitely not a sqlite database file, just plain text'.repeat(20));
+
+    await expect(new SqliteStorageAdapter({ type: 'sqlite', dbPath: garbage }).init()).rejects.toBeInstanceOf(
+      ConnectionError,
+    );
+  });
+
+  it('uses the indexes for hot queries', () => {
+    const raw = openRaw(dbPath, { readonly: true });
+    try {
+      const plan = (sql: string): string =>
+        raw
+          .prepare(`EXPLAIN QUERY PLAN ${sql}`)
+          .all()
+          .map((row) => (typeof row === 'object' && row !== null && 'detail' in row ? String(row.detail) : ''))
+          .join('\n');
+
+      expect(
+        plan("SELECT * FROM checkpoints WHERE thread_id = 'x' ORDER BY created_at DESC, id LIMIT 10"),
+      ).toContain('checkpoints_thread_created_idx');
+      expect(plan("SELECT * FROM threads WHERE project = 'worklog' AND status = 'active'")).toContain(
+        'threads_project_status_idx',
+      );
+    } finally {
+      raw.close();
+    }
+  });
+});

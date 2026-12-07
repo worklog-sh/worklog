@@ -14,10 +14,15 @@ import type {
   ThreadFilter,
   ThreadStatus,
 } from './types.js';
-
-const DEFAULT_CHECKPOINT_LIMIT = 100;
-const MAX_CHECKPOINT_LIMIT = 1000;
-const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+import {
+  compareIds,
+  compareThreads,
+  nextThreadStatus,
+  timestampValue,
+  validateCheckpoint,
+  validatePagination,
+  validateThread,
+} from './validation.js';
 
 const clone = <T>(value: T): T => {
   try {
@@ -38,55 +43,12 @@ const matchesValue = <T extends string>(
   return Array.isArray(filter) ? filter.includes(value) : filter === value;
 };
 
-const timestampValue = (value: string, name: string): number => {
-  if (!ISO_UTC_TIMESTAMP.test(value)) {
-    throw new ValidationError(`${name} must be an ISO-8601 UTC timestamp.`);
-  }
-
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp) || new Date(timestamp).toISOString() !== value) {
-    throw new ValidationError(`${name} must be a valid ISO-8601 UTC timestamp.`);
-  }
-
-  return timestamp;
-};
-
-const validateThread = (thread: Thread): void => {
-  timestampValue(thread.createdAt, 'Thread.createdAt');
-  timestampValue(thread.updatedAt, 'Thread.updatedAt');
-};
-
-const validateCheckpoint = (checkpoint: Checkpoint): number => {
-  return timestampValue(checkpoint.createdAt, 'Checkpoint.createdAt');
-};
-
 const matchesThreadFilter = (thread: Thread, filter: ThreadFilter): boolean => {
   return (
     matchesValue<ThreadStatus>(filter.status, thread.status) &&
     (filter.project === undefined || thread.project === filter.project) &&
     (filter.branch === undefined || thread.branch === filter.branch)
   );
-};
-
-const validatePagination = (filter: CheckpointFilter): {
-  limit: number;
-  offset: number;
-} => {
-  const requestedLimit = filter.limit ?? DEFAULT_CHECKPOINT_LIMIT;
-  const offset = filter.offset ?? 0;
-
-  if (!Number.isInteger(requestedLimit) || requestedLimit < 0) {
-    throw new ValidationError('CheckpointFilter.limit must be a non-negative integer.');
-  }
-
-  if (!Number.isInteger(offset) || offset < 0) {
-    throw new ValidationError('CheckpointFilter.offset must be a non-negative integer.');
-  }
-
-  return {
-    limit: Math.min(requestedLimit, MAX_CHECKPOINT_LIMIT),
-    offset,
-  };
 };
 
 const matchesCheckpointFilter = (
@@ -121,24 +83,6 @@ const matchesCheckpointFilter = (
   }
 
   return true;
-};
-
-const nextThreadStatus = (
-  currentStatus: ThreadStatus,
-  checkpointType: CheckpointType,
-): ThreadStatus => {
-  switch (checkpointType) {
-    case 'start':
-    case 'progress':
-      return 'active';
-    case 'blocked':
-      return 'blocked';
-    case 'finished':
-      return 'finished';
-    case 'decision':
-    case 'handoff':
-      return currentStatus;
-  }
 };
 
 export class InMemoryStorageAdapter implements StorageAdapter {
@@ -182,6 +126,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     this.assertInitialized();
     return [...this.threads.values()]
       .filter((thread) => matchesThreadFilter(thread, filter))
+      .sort(compareThreads)
       .map((thread) => clone(thread));
   }
 
@@ -258,7 +203,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
         const leftTime = timestampValue(left.createdAt, 'Checkpoint.createdAt');
         const rightTime = timestampValue(right.createdAt, 'Checkpoint.createdAt');
         const timeOrder = filter.order === 'asc' ? leftTime - rightTime : rightTime - leftTime;
-        return timeOrder || left.id.localeCompare(right.id);
+        return timeOrder || compareIds(left.id, right.id);
       });
 
     return matchingCheckpoints.slice(offset, offset + limit).map((checkpoint) => clone(checkpoint));

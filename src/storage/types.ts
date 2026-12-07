@@ -56,7 +56,10 @@ export type CheckpointFilter = {
 
 export type SqliteStorageConfig = {
   type: 'sqlite';
-  dbPath: string;
+  /** Absolute path, a "~"-prefixed path, or ":memory:". Defaults to ~/.worklog/log.db. */
+  dbPath?: string;
+  /** Maximum wait in milliseconds for a contended write lock (0–60000). Defaults to 5000. */
+  busyTimeoutMs?: number;
 };
 
 export type MemoryStorageConfig = {

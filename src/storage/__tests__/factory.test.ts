@@ -11,12 +11,11 @@ describe('createStorageAdapter', () => {
     await expect(adapter.getThreadById('missing')).rejects.toBeInstanceOf(ConnectionError);
   });
 
-  it('reports the SQLite adapter as unsupported until it is implemented', () => {
-    expect(() => createStorageAdapter({ type: 'sqlite', dbPath: ':memory:' })).toThrowError(
-      expect.objectContaining({
-        code: 'UNSUPPORTED_ADAPTER',
-      }),
-    );
+  it('constructs the SQLite adapter without opening the database', async () => {
+    const adapter = createStorageAdapter({ type: 'sqlite', dbPath: ':memory:' });
+
+    expect(adapter.kind).toBe('sqlite');
+    await expect(adapter.getThreadById('missing')).rejects.toBeInstanceOf(ConnectionError);
   });
 
   it('rejects unknown runtime adapter types with the standardized error', () => {

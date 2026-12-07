@@ -152,6 +152,30 @@ export function runStorageAdapterContractTests(
         ).toEqual(['thread-active', 'thread-paused']);
       });
 
+      it('lists threads by most recent update, then by ID', async () => {
+        await adapter.upsertThread(makeThread({
+          id: 'order-b',
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: '2025-01-02T00:00:00.000Z',
+        }));
+        await adapter.upsertThread(makeThread({
+          id: 'order-c',
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: '2025-01-01T00:00:00.000Z',
+        }));
+        await adapter.upsertThread(makeThread({
+          id: 'order-a',
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: '2025-01-02T00:00:00.000Z',
+        }));
+
+        expect((await adapter.listThreads({ project: 'worklog' })).map(({ id }) => id)).toEqual([
+          'order-a',
+          'order-b',
+          'order-c',
+        ]);
+      });
+
       it('archives only finished threads older than the provided cutoff', async () => {
         const finishedAt = '2025-01-01T00:00:00.000Z';
         const thread = makeThread({
@@ -386,6 +410,20 @@ export function runStorageAdapterContractTests(
           'checkpoint-c',
           'checkpoint-d',
         ]);
+      });
+
+      it('breaks timestamp ties by code-unit ID order, independent of locale', async () => {
+        const createdAt = '2025-01-05T00:00:00.000Z';
+        await adapter.appendCheckpoint(
+          makeCheckpoint(firstThread.id, { id: 'tie-a', createdAt }),
+        );
+        await adapter.appendCheckpoint(
+          makeCheckpoint(firstThread.id, { id: 'tie-B', createdAt }),
+        );
+
+        expect(
+          (await adapter.listCheckpoints({ since: createdAt })).map(({ id }) => id),
+        ).toEqual(['tie-B', 'tie-a']);
       });
 
       it('paginates without duplicating or skipping records', async () => {
