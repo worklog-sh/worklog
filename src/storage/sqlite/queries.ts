@@ -20,6 +20,11 @@ ON CONFLICT (id) DO UPDATE SET
   updated_at = excluded.updated_at
 RETURNING ${THREAD_COLUMNS}`;
 
+export const INSERT_THREAD_SQL = `
+INSERT INTO threads (${THREAD_COLUMNS})
+VALUES (?, ?, ?, ?, ?, ?, ?)
+RETURNING ${THREAD_COLUMNS}`;
+
 export const SELECT_THREAD_SQL = `SELECT ${THREAD_COLUMNS} FROM threads WHERE id = ?`;
 export const SELECT_THREAD_STATE_SQL = 'SELECT status, updated_at FROM threads WHERE id = ?';
 export const UPDATE_THREAD_STATE_SQL = 'UPDATE threads SET status = ?, updated_at = ? WHERE id = ?';

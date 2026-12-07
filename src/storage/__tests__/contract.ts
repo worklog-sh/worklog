@@ -110,6 +110,16 @@ export function runStorageAdapterContractTests(
         });
       });
 
+      it('creates a thread once and never overwrites an existing one', async () => {
+        const thread = makeThread({ status: 'blocked' });
+
+        await expect(adapter.createThread(thread)).resolves.toEqual(thread);
+        await expect(
+          adapter.createThread({ ...thread, title: 'Overwritten', status: 'active' }),
+        ).rejects.toBeInstanceOf(ConflictError);
+        await expect(adapter.getThreadById(thread.id)).resolves.toEqual(thread);
+      });
+
       it('returns null for a missing thread', async () => {
         await expect(adapter.getThreadById('missing')).resolves.toBeNull();
       });

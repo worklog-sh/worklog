@@ -116,6 +116,18 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return clone(storedThread);
   }
 
+  async createThread(thread: Thread): Promise<Thread> {
+    this.assertInitialized();
+    validateThread(thread);
+    if (this.threads.has(thread.id)) {
+      throw new ConflictError('A thread with the same ID already exists.');
+    }
+
+    const storedThread = clone(thread);
+    this.threads.set(storedThread.id, storedThread);
+    return clone(storedThread);
+  }
+
   async getThreadById(id: string): Promise<Thread | null> {
     this.assertInitialized();
     const thread = this.threads.get(id);

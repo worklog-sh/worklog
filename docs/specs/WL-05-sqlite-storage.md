@@ -51,7 +51,7 @@ The spool uses plain JSON files, not SQLite, and leaves the adapter contract unc
 
 **Hook path:** call `openStorage(cfg, { replaySpool: false })` with `busyTimeoutMs: 150` and append. On `ConnectionError` from either step, spool the record. If the spool is full or unwritable, still exit 0.
 
-**Replay:** `openStorage(config, { replaySpool?: boolean })` returns `{ storage, spool }` and replays up to 500 records in `(createdAt, id)` order. For each, it creates the record's thread only if missing (never overwrites), then appends the checkpoint:
+**Replay:** `openStorage(config, { replaySpool?: boolean })` returns `{ storage, spool }` and replays up to 500 records in `(createdAt, id)` order. For each, it creates the record's thread via `createThread` (atomic insert; `ConflictError` means it already exists and is never overwritten), then appends the checkpoint:
 
 | Append result | Action |
 | :--- | :--- |
@@ -96,6 +96,7 @@ Values are always bound with `?`; prepared statements are cached by SQL text. Va
 | Method | SQL |
 | :--- | :--- |
 | `upsertThread` | `INSERT … ON CONFLICT(id) DO UPDATE SET` all columns except `created_at`, `RETURNING *` |
+| `createThread` | Plain `INSERT … RETURNING *`; primary-key conflict → `ConflictError` |
 | `getThreadById` / `getCheckpointById` | `SELECT … WHERE id = ?`; `null` if no row |
 | `listThreads` | `status IN (…)`, `project = ?`, `branch = ?`; `ORDER BY updated_at DESC, id ASC` (memory adapter adopts it) |
 | `archiveFinishedThreads(before)` | `UPDATE threads SET status='archived' WHERE status='finished' AND updated_at < ?`; returns `changes` |

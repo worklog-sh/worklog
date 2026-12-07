@@ -24,6 +24,7 @@ import {
   buildThreadQuery,
   CHECKPOINT_EXISTS_SQL,
   INSERT_CHECKPOINT_SQL,
+  INSERT_THREAD_SQL,
   SELECT_CHECKPOINT_SQL,
   SELECT_THREAD_SQL,
   SELECT_THREAD_STATE_SQL,
@@ -104,6 +105,22 @@ export class SqliteStorageAdapter implements StorageAdapter {
     return this.run(() => {
       validateThread(thread);
       const row: unknown = this.statement(UPSERT_THREAD_SQL).get(
+        thread.id,
+        thread.project,
+        thread.title,
+        thread.status,
+        thread.branch ?? null,
+        thread.createdAt,
+        thread.updatedAt,
+      );
+      return threadFromRow(row);
+    });
+  }
+
+  async createThread(thread: Thread): Promise<Thread> {
+    return this.run(() => {
+      validateThread(thread);
+      const row: unknown = this.statement(INSERT_THREAD_SQL).get(
         thread.id,
         thread.project,
         thread.title,

@@ -224,8 +224,14 @@ export const createCheckpointSpool = (directory: string): CheckpointSpool => {
   };
 
   const applyRecord = async (storage: StorageAdapter, record: SpoolRecord): Promise<void> => {
-    if (record.thread !== undefined && (await storage.getThreadById(record.thread.id)) === null) {
-      await storage.upsertThread(record.thread);
+    if (record.thread !== undefined) {
+      try {
+        await storage.createThread(record.thread);
+      } catch (error) {
+        if (!(error instanceof ConflictError)) {
+          throw error;
+        }
+      }
     }
     await storage.appendCheckpoint(record.checkpoint);
   };
