@@ -57,6 +57,11 @@ WorkLog is designed around **zero-friction local execution**, **zero-LLM determi
 3. **Concurrent-Safe Local Storage:** SQLite must run in **WAL mode** (`PRAGMA journal_mode = WAL;`) with busy timeouts so parallel AI agents and Git hooks never collide or corrupt data. Target write latency: `<50ms`.
 4. **Config Isolation:** Store user settings in `~/.worklogrc` (or environment variables). Never hardcode tokens, URLs, or personal paths in repo files or `SKILL.md`.
 
+### Code Style
+
+* Prefer `const` arrow functions for named functions and helpers instead of `function` declarations, wherever practical.
+* Keep class and object methods in method syntax; use function declarations when their hoisting behavior or another concrete language requirement makes them necessary.
+
 ---
 
 ## 3. Data Model
