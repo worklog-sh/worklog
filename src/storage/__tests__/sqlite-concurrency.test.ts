@@ -1,53 +1,156 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openStorage } from '../open.js';
+import { createCheckpointSpool } from '../spool.js';
 import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
-import { makeTempDir, openRaw, removeDir, runWorker, thread, workerOutput } from './sqlite-helpers.js';
+import {
+  checkpoint,
+  makeTempDir,
+  numberArrayField,
+  numberField,
+  openRaw,
+  p95,
+  removeDir,
+  runWorker,
+  thread,
+  workerOutput,
+  type WorkerResult,
+} from './sqlite-helpers.js';
 
-const WORKERS = 4;
-const WRITES_PER_WORKER = 50;
+const WRITERS = 8;
+const WRITES_PER_WRITER = 250;
+const READERS = 2;
+const READS_PER_READER = 200;
+const HOOKS = 2;
+const HOOK_WRITES = 25;
+const HOOK_P95_BUDGET_MS = 200;
+/** Hooks start once writers are active, after the process start-up burst. */
+const HOOK_START_AFTER_ROWS = 200;
+/** Paced writers model a busy CLI and MCP server (~60 writes/s each) rather than a saturated lock. */
+const PACED_WRITERS = 2;
+const PACED_WRITES = 150;
+const PACED_PAUSE_MS = 5;
+
+const countCheckpoints = (dbPath: string): number => {
+  const db = openRaw(dbPath, { readonly: true });
+  try {
+    return Number(db.prepare('SELECT count(*) FROM checkpoints').pluck().get());
+  } finally {
+    db.close();
+  }
+};
+
+const expectSuccess = (result: WorkerResult): unknown => {
+  expect(result.exitCode, result.stderr).toBe(0);
+  return workerOutput(result);
+};
 
 describe('SQLite multi-process concurrency', () => {
   let directory: string;
   let dbPath: string;
 
-  beforeEach(async () => {
+  beforeEach(() => {
     directory = makeTempDir();
     dbPath = path.join(directory, 'log.db');
-    const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
-    await adapter.init();
-    await adapter.upsertThread(thread('shared'));
-    await adapter.close();
   });
 
   afterEach(() => {
     removeDir(directory);
   });
 
-  it('never drops checkpoints when several processes write at once', async () => {
-    const results = await Promise.all(
-      Array.from({ length: WORKERS }, (_, index) =>
-        runWorker(['write', dbPath, `w${index}`, String(WRITES_PER_WORKER)]),
-      ),
-    );
-
-    for (const result of results) {
-      expect(result.exitCode, result.stderr).toBe(0);
-      expect(workerOutput(result)).toEqual({ written: WRITES_PER_WORKER });
-    }
-
+  const seedSharedThread = async (): Promise<void> => {
     const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
     await adapter.init();
+    await adapter.upsertThread(thread('shared'));
+    await adapter.close();
+  };
+
+  it('initializes a fresh database from several processes at once', async () => {
+    const results = await Promise.all(Array.from({ length: 4 }, () => runWorker(['init', dbPath])));
+
+    for (const result of results) {
+      expect(expectSuccess(result)).toEqual({ initialized: true });
+    }
+    const db = openRaw(dbPath, { readonly: true });
     try {
-      const checkpoints = await adapter.listCheckpoints({ threadId: 'shared', limit: 1000 });
-      expect(checkpoints).toHaveLength(WORKERS * WRITES_PER_WORKER);
-      expect(new Set(checkpoints.map(({ id }) => id)).size).toBe(WORKERS * WRITES_PER_WORKER);
+      expect(db.pragma('user_version', { simple: true })).toBe(1);
+      expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
     } finally {
-      await adapter.close();
+      db.close();
     }
   }, 60_000);
 
+  it(
+    `never drops checkpoints with ${WRITERS} writers, ${READERS} readers and Git hooks running at once`,
+    async () => {
+      await seedSharedThread();
+
+      const results = await Promise.all([
+        ...Array.from({ length: WRITERS }, (_, index) =>
+          runWorker(['write', dbPath, `w${index}`, String(WRITES_PER_WRITER)]),
+        ),
+        ...Array.from({ length: READERS }, (_, index) =>
+          runWorker(['read', dbPath, `r${index}`, String(READS_PER_READER)]),
+        ),
+        ...Array.from({ length: HOOKS }, (_, index) =>
+          runWorker(['hook', dbPath, `h${index}`, String(HOOK_WRITES), String(HOOK_START_AFTER_ROWS)]),
+        ),
+      ]);
+
+      const outputs = results.map(expectSuccess);
+      const hookOutputs = outputs.slice(WRITERS + READERS);
+      for (const output of outputs.slice(0, WRITERS)) {
+        expect(output).toEqual({ written: WRITES_PER_WRITER });
+      }
+      for (const output of outputs.slice(WRITERS, WRITERS + READERS)) {
+        expect(numberField(output, 'reads')).toBe(READS_PER_READER);
+      }
+      for (const output of hookOutputs) {
+        expect(numberArrayField(output, 'durations')).toHaveLength(HOOK_WRITES);
+      }
+
+      // Spooled hook writes must land on the next normal open.
+      const { storage } = await openStorage({ type: 'sqlite', dbPath });
+      await storage.close();
+      expect(countCheckpoints(dbPath)).toBe(WRITERS * WRITES_PER_WRITER + HOOKS * HOOK_WRITES);
+
+      const db = openRaw(dbPath, { readonly: true });
+      try {
+        expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+      } finally {
+        db.close();
+      }
+    },
+    180_000,
+  );
+
+  it(`keeps Git hook writes under ${HOOK_P95_BUDGET_MS}ms p95 while other processes write`, async () => {
+    await seedSharedThread();
+
+    const results = await Promise.all([
+      ...Array.from({ length: PACED_WRITERS }, (_, index) =>
+        runWorker(['write', dbPath, `p${index}`, String(PACED_WRITES), String(PACED_PAUSE_MS)]),
+      ),
+      ...Array.from({ length: HOOKS }, (_, index) =>
+        runWorker(['hook', dbPath, `h${index}`, String(HOOK_WRITES), '50']),
+      ),
+    ]);
+
+    const outputs = results.map(expectSuccess);
+    const durations = outputs
+      .slice(PACED_WRITERS)
+      .flatMap((output) => numberArrayField(output, 'durations'));
+    expect(durations).toHaveLength(HOOKS * HOOK_WRITES);
+    expect(p95(durations)).toBeLessThan(HOOK_P95_BUDGET_MS);
+
+    const { storage } = await openStorage({ type: 'sqlite', dbPath });
+    await storage.close();
+    expect(countCheckpoints(dbPath)).toBe(PACED_WRITERS * PACED_WRITES + HOOKS * HOOK_WRITES);
+  }, 120_000);
+
   it('lets readers proceed while another connection holds the write lock', async () => {
+    await seedSharedThread();
     const writer = openRaw(dbPath);
     writer.exec('BEGIN IMMEDIATE');
     writer.exec("UPDATE threads SET title = 'uncommitted' WHERE id = 'shared'");
@@ -62,25 +165,63 @@ describe('SQLite multi-process concurrency', () => {
     }
   });
 
-  it('spools hook writes under lock contention and replays them on the next open', async () => {
+  it('spools hook writes when the lock is held and replays them on the next open', async () => {
+    await seedSharedThread();
     const holder = openRaw(dbPath);
     holder.exec('BEGIN IMMEDIATE');
-    let hook;
+    let hook: WorkerResult;
     try {
-      hook = await runWorker(['hook', dbPath, 'locked']);
+      hook = await runWorker(['hook', dbPath, 'locked', '1']);
     } finally {
       holder.exec('ROLLBACK');
       holder.close();
     }
-    expect(hook.exitCode, hook.stderr).toBe(0);
-    expect(workerOutput(hook)).toEqual({ outcome: 'spooled' });
+    const output = expectSuccess(hook);
+    expect(numberField(output, 'spooled')).toBe(1);
+    expect(p95(numberArrayField(output, 'durations'))).toBeLessThan(HOOK_P95_BUDGET_MS * 5);
 
     const { storage, replay } = await openStorage({ type: 'sqlite', dbPath });
     try {
       expect(replay).toEqual({ applied: 1, duplicates: 0, quarantined: 0, remaining: 0 });
-      expect(await storage.getCheckpointById('hook-locked')).toMatchObject({ source: 'git' });
+      expect(await storage.getCheckpointById('hook-locked-00000')).toMatchObject({ source: 'git' });
     } finally {
       await storage.close();
     }
   }, 30_000);
+
+  it('replays one spool from several processes without duplicates or overwritten thread state', async () => {
+    const records = 30;
+    const spool = createCheckpointSpool(path.join(directory, 'spool'));
+    const spooledThread = thread('spooled', { createdAt: '2025-01-01T00:00:00.000Z' });
+    for (let index = 0; index < records; index += 1) {
+      await spool.enqueue({
+        version: 1,
+        thread: spooledThread,
+        checkpoint: checkpoint(`replayed-${String(index).padStart(3, '0')}`, 'spooled', {
+          type: index === records - 1 ? 'finished' : 'progress',
+          createdAt: new Date(Date.UTC(2025, 0, 2, 0, 0, index)).toISOString(),
+        }),
+      });
+    }
+
+    const results = await Promise.all(Array.from({ length: 3 }, () => runWorker(['replay', dbPath])));
+    const outputs = results.map(expectSuccess);
+    expect(outputs.reduce<number>((sum, output) => sum + numberField(output, 'applied'), 0)).toBe(records);
+    for (const output of outputs) {
+      expect(numberField(output, 'quarantined')).toBe(0);
+    }
+    expect(fs.readdirSync(path.join(directory, 'spool')).filter((name) => name.endsWith('.json'))).toEqual([]);
+
+    const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
+    await adapter.init();
+    try {
+      expect(await adapter.listCheckpoints({ threadId: 'spooled', limit: 100 })).toHaveLength(records);
+      expect(await adapter.getThreadById('spooled')).toMatchObject({
+        status: 'finished',
+        updatedAt: new Date(Date.UTC(2025, 0, 2, 0, 0, records - 1)).toISOString(),
+      });
+    } finally {
+      await adapter.close();
+    }
+  }, 60_000);
 });

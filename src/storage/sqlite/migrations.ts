@@ -90,19 +90,22 @@ const newerSchemaError = (): ConnectionError => {
 
 /** Refuses to write WorkLog tables into an unrelated SQLite file. */
 export const assertWorkLogDatabase = (db: Database): void => {
-  const applicationId = readIntegerPragma(db, 'application_id');
-  if (applicationId === WORKLOG_APPLICATION_ID) {
-    return;
-  }
+  // One read transaction gives a consistent snapshot, so a concurrent first-time migration
+  // cannot commit between the reads and make a fresh WorkLog database look foreign.
+  const isWorkLogOrEmpty = db.transaction((): boolean => {
+    const applicationId = readIntegerPragma(db, 'application_id');
+    if (applicationId === WORKLOG_APPLICATION_ID) {
+      return true;
+    }
+    const row: unknown = db.prepare('SELECT count(*) AS count FROM sqlite_schema').get();
+    const isEmpty =
+      typeof row === 'object' && row !== null && 'count' in row && row.count === 0;
+    return applicationId === 0 && readIntegerPragma(db, 'user_version') === 0 && isEmpty;
+  });
 
-  const row: unknown = db.prepare('SELECT count(*) AS count FROM sqlite_schema').get();
-  const isEmpty =
-    typeof row === 'object' && row !== null && 'count' in row && row.count === 0;
-  if (applicationId === 0 && readIntegerPragma(db, 'user_version') === 0 && isEmpty) {
-    return;
+  if (!isWorkLogOrEmpty()) {
+    throw new ConnectionError('The file at the configured path is not a WorkLog database.');
   }
-
-  throw new ConnectionError('The file at the configured path is not a WorkLog database.');
 };
 
 /** Applies pending migrations atomically; safe to run concurrently from several processes. */

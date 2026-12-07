@@ -1,60 +1,87 @@
+import { performance } from 'node:perf_hooks';
 import process from 'node:process';
 import { ConnectionError } from '../../errors.js';
-import { openStorage, spoolForConfig } from '../../open.js';
+import { GIT_HOOK_BUSY_TIMEOUT_MS, openStorage, spoolForConfig } from '../../open.js';
 import type { SpoolRecord } from '../../spool.js';
 import type { SqliteStorageConfig } from '../../types.js';
 
-const [mode, dbPath, workerId, countArg] = process.argv.slice(2);
+const [mode, dbPath, workerId, countArg, extraArg] = process.argv.slice(2);
 
-const main = async (): Promise<void> => {
-  if (dbPath === undefined || workerId === undefined) {
-    throw new Error('usage: concurrent-worker <write|hook> <dbPath> <workerId> [count]');
-  }
-  const count = Number.parseInt(countArg ?? '1', 10);
+const print = (value: unknown): void => {
+  process.stdout.write(`${JSON.stringify(value)}\n`);
+};
 
-  if (mode === 'write') {
-    const config: SqliteStorageConfig = { type: 'sqlite', dbPath, busyTimeoutMs: 10000 };
-    const { storage } = await openStorage(config, { replaySpool: false });
-    try {
-      await storage.upsertThread({
-        id: `thread-${workerId}`,
-        project: 'worklog',
-        title: `Worker ${workerId}`,
-        status: 'active',
-        createdAt: '2025-01-01T00:00:00.000Z',
-        updatedAt: '2025-01-01T00:00:00.000Z',
+const writeCheckpoints = async (path: string, id: string, count: number, pauseMs: number): Promise<void> => {
+  const { storage } = await openStorage({ type: 'sqlite', dbPath: path, busyTimeoutMs: 10000 }, {
+    replaySpool: false,
+  });
+  try {
+    for (let index = 0; index < count; index += 1) {
+      await storage.appendCheckpoint({
+        id: `cp-${id}-${String(index).padStart(5, '0')}`,
+        threadId: 'shared',
+        source: 'agent',
+        type: 'progress',
+        summary: `worker ${id} write ${index}`,
+        createdAt: new Date(Date.UTC(2025, 0, 2, 0, 0, 0, index)).toISOString(),
       });
-      for (let index = 0; index < count; index += 1) {
-        await storage.appendCheckpoint({
-          id: `cp-${workerId}-${String(index).padStart(5, '0')}`,
-          threadId: 'shared',
-          source: 'agent',
-          type: 'progress',
-          summary: `worker ${workerId} write ${index}`,
-          createdAt: new Date(Date.UTC(2025, 0, 2, 0, 0, 0, index)).toISOString(),
-        });
+      if (pauseMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, pauseMs));
       }
-    } finally {
-      await storage.close();
     }
-    process.stdout.write(`${JSON.stringify({ written: count })}\n`);
-    return;
+  } finally {
+    await storage.close();
   }
+  print({ written: count });
+};
 
-  if (mode === 'hook') {
-    // Mirrors a Git hook: never wait on locks, spool instead of failing.
-    const config: SqliteStorageConfig = { type: 'sqlite', dbPath, busyTimeoutMs: 0 };
+const readCheckpoints = async (path: string, count: number): Promise<void> => {
+  const { storage } = await openStorage({ type: 'sqlite', dbPath: path }, { replaySpool: false });
+  let rows = 0;
+  try {
+    for (let index = 0; index < count; index += 1) {
+      rows = (await storage.listCheckpoints({ threadId: 'shared', limit: 50 })).length;
+    }
+  } finally {
+    await storage.close();
+  }
+  print({ reads: count, lastRows: rows });
+};
+
+/** Mirrors the Git hook path: open without replay, append, spool on ConnectionError. */
+/** Polls until other workers have written `rows` checkpoints, so timing starts under real contention. */
+const waitForRows = async (path: string, rows: number): Promise<void> => {
+  const { storage } = await openStorage({ type: 'sqlite', dbPath: path }, { replaySpool: false });
+  try {
+    while ((await storage.listCheckpoints({ threadId: 'shared', limit: rows })).length < rows) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  } finally {
+    await storage.close();
+  }
+};
+
+const hookWrites = async (path: string, id: string, count: number, startAfterRows: number): Promise<void> => {
+  const config: SqliteStorageConfig = { type: 'sqlite', dbPath: path, busyTimeoutMs: GIT_HOOK_BUSY_TIMEOUT_MS };
+  if (startAfterRows > 0) {
+    await waitForRows(path, startAfterRows);
+  }
+  const durations: number[] = [];
+  let spooled = 0;
+
+  for (let index = 0; index < count; index += 1) {
     const record: SpoolRecord = {
       version: 1,
       checkpoint: {
-        id: `hook-${workerId}`,
+        id: `hook-${id}-${String(index).padStart(5, '0')}`,
         threadId: 'shared',
         source: 'git',
         type: 'progress',
-        summary: `hook ${workerId}`,
-        createdAt: '2025-01-03T00:00:00.000Z',
+        summary: `hook ${id} commit ${index}`,
+        createdAt: new Date(Date.UTC(2025, 0, 3, 0, 0, 0, index)).toISOString(),
       },
     };
+    const start = performance.now();
     try {
       const { storage } = await openStorage(config, { replaySpool: false });
       try {
@@ -62,18 +89,52 @@ const main = async (): Promise<void> => {
       } finally {
         await storage.close();
       }
-      process.stdout.write(`${JSON.stringify({ outcome: 'written' })}\n`);
     } catch (error) {
       if (!(error instanceof ConnectionError)) {
         throw error;
       }
       await spoolForConfig(config)?.enqueue(record);
-      process.stdout.write(`${JSON.stringify({ outcome: 'spooled' })}\n`);
+      spooled += 1;
     }
-    return;
+    durations.push(performance.now() - start);
   }
 
-  throw new Error(`Unknown mode: ${mode ?? ''}`);
+  print({ durations, spooled });
+};
+
+const initOnly = async (path: string): Promise<void> => {
+  const { storage } = await openStorage({ type: 'sqlite', dbPath: path }, { replaySpool: false });
+  await storage.close();
+  print({ initialized: true });
+};
+
+const replaySpool = async (path: string): Promise<void> => {
+  const { storage, replay } = await openStorage({ type: 'sqlite', dbPath: path });
+  await storage.close();
+  print(replay);
+};
+
+const main = async (): Promise<void> => {
+  if (dbPath === undefined) {
+    throw new Error('usage: concurrent-worker <write|read|hook|init|replay> <dbPath> [workerId] [count]');
+  }
+  const id = workerId ?? '0';
+  const count = Number.parseInt(countArg ?? '1', 10);
+
+  switch (mode) {
+    case 'write':
+      return writeCheckpoints(dbPath, id, count, Number.parseInt(extraArg ?? '0', 10));
+    case 'read':
+      return readCheckpoints(dbPath, count);
+    case 'hook':
+      return hookWrites(dbPath, id, count, Number.parseInt(extraArg ?? '0', 10));
+    case 'init':
+      return initOnly(dbPath);
+    case 'replay':
+      return replaySpool(dbPath);
+    default:
+      throw new Error(`Unknown mode: ${mode ?? ''}`);
+  }
 };
 
 main().catch((error: unknown) => {

@@ -10,6 +10,7 @@ export {
 export { createStorageAdapter } from './factory.js';
 export { InMemoryStorageAdapter } from './memory-adapter.js';
 export {
+  GIT_HOOK_BUSY_TIMEOUT_MS,
   openStorage,
   spoolForConfig,
   type OpenedStorage,
