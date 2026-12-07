@@ -17,6 +17,8 @@ export type StorageAdapter = {
   close(): Promise<void>;
   /** Creates or updates a thread by ID while preserving its original createdAt. */
   upsertThread(thread: Thread): Promise<Thread>;
+  /** Atomically creates a thread; throws ConflictError if the ID already exists. */
+  createThread(thread: Thread): Promise<Thread>;
   getThreadById(id: string): Promise<Thread | null>;
   listThreads(filter?: ThreadFilter): Promise<Thread[]>;
   /** Archives finished threads last updated strictly before the ISO-8601 UTC cutoff. */

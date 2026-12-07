@@ -110,6 +110,16 @@ export function runStorageAdapterContractTests(
         });
       });
 
+      it('creates a thread once and never overwrites an existing one', async () => {
+        const thread = makeThread({ status: 'blocked' });
+
+        await expect(adapter.createThread(thread)).resolves.toEqual(thread);
+        await expect(
+          adapter.createThread({ ...thread, title: 'Overwritten', status: 'active' }),
+        ).rejects.toBeInstanceOf(ConflictError);
+        await expect(adapter.getThreadById(thread.id)).resolves.toEqual(thread);
+      });
+
       it('returns null for a missing thread', async () => {
         await expect(adapter.getThreadById('missing')).resolves.toBeNull();
       });
@@ -150,6 +160,30 @@ export function runStorageAdapterContractTests(
         expect(
           sortedIds(await adapter.listThreads({ branch: 'main' })),
         ).toEqual(['thread-active', 'thread-paused']);
+      });
+
+      it('lists threads by most recent update, then by ID', async () => {
+        await adapter.upsertThread(makeThread({
+          id: 'order-b',
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: '2025-01-02T00:00:00.000Z',
+        }));
+        await adapter.upsertThread(makeThread({
+          id: 'order-c',
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: '2025-01-01T00:00:00.000Z',
+        }));
+        await adapter.upsertThread(makeThread({
+          id: 'order-a',
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: '2025-01-02T00:00:00.000Z',
+        }));
+
+        expect((await adapter.listThreads({ project: 'worklog' })).map(({ id }) => id)).toEqual([
+          'order-a',
+          'order-b',
+          'order-c',
+        ]);
       });
 
       it('archives only finished threads older than the provided cutoff', async () => {
@@ -386,6 +420,20 @@ export function runStorageAdapterContractTests(
           'checkpoint-c',
           'checkpoint-d',
         ]);
+      });
+
+      it('breaks timestamp ties by code-unit ID order, independent of locale', async () => {
+        const createdAt = '2025-01-05T00:00:00.000Z';
+        await adapter.appendCheckpoint(
+          makeCheckpoint(firstThread.id, { id: 'tie-a', createdAt }),
+        );
+        await adapter.appendCheckpoint(
+          makeCheckpoint(firstThread.id, { id: 'tie-B', createdAt }),
+        );
+
+        expect(
+          (await adapter.listCheckpoints({ since: createdAt })).map(({ id }) => id),
+        ).toEqual(['tie-B', 'tie-a']);
       });
 
       it('paginates without duplicating or skipping records', async () => {

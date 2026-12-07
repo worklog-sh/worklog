@@ -9,6 +9,23 @@ export {
 } from './errors.js';
 export { createStorageAdapter } from './factory.js';
 export { InMemoryStorageAdapter } from './memory-adapter.js';
+export {
+  openStorage,
+  spoolForConfig,
+  type OpenedStorage,
+  type OpenStorageOptions,
+} from './open.js';
+export { defaultDatabasePath } from './sqlite/paths.js';
+export { SqliteStorageAdapter } from './sqlite/sqlite-adapter.js';
+export {
+  createCheckpointSpool,
+  MAX_SPOOL_FILES,
+  spoolDirectoryFor,
+  type CheckpointSpool,
+  type SpoolRecord,
+  type SpoolReplayOptions,
+  type SpoolReplayResult,
+} from './spool.js';
 export type { AdapterConstructor } from './factory.js';
 export type {
   Checkpoint,
