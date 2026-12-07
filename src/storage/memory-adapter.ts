@@ -19,26 +19,26 @@ const DEFAULT_CHECKPOINT_LIMIT = 100;
 const MAX_CHECKPOINT_LIMIT = 1000;
 const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
-function clone<T>(value: T): T {
+const clone = <T>(value: T): T => {
   try {
     return structuredClone(value);
   } catch (cause) {
     throw new ValidationError('Storage values must be structured-cloneable.', { cause });
   }
-}
+};
 
-function matchesValue<T extends string>(
+const matchesValue = <T extends string>(
   filter: T | readonly T[] | undefined,
   value: T,
-): boolean {
+): boolean => {
   if (filter === undefined) {
     return true;
   }
 
   return Array.isArray(filter) ? filter.includes(value) : filter === value;
-}
+};
 
-function timestampValue(value: string, name: string): number {
+const timestampValue = (value: string, name: string): number => {
   if (!ISO_UTC_TIMESTAMP.test(value)) {
     throw new ValidationError(`${name} must be an ISO-8601 UTC timestamp.`);
   }
@@ -49,29 +49,29 @@ function timestampValue(value: string, name: string): number {
   }
 
   return timestamp;
-}
+};
 
-function validateThread(thread: Thread): void {
+const validateThread = (thread: Thread): void => {
   timestampValue(thread.createdAt, 'Thread.createdAt');
   timestampValue(thread.updatedAt, 'Thread.updatedAt');
-}
+};
 
-function validateCheckpoint(checkpoint: Checkpoint): number {
+const validateCheckpoint = (checkpoint: Checkpoint): number => {
   return timestampValue(checkpoint.createdAt, 'Checkpoint.createdAt');
-}
+};
 
-function matchesThreadFilter(thread: Thread, filter: ThreadFilter): boolean {
+const matchesThreadFilter = (thread: Thread, filter: ThreadFilter): boolean => {
   return (
     matchesValue<ThreadStatus>(filter.status, thread.status) &&
     (filter.project === undefined || thread.project === filter.project) &&
     (filter.branch === undefined || thread.branch === filter.branch)
   );
-}
+};
 
-function validatePagination(filter: CheckpointFilter): {
+const validatePagination = (filter: CheckpointFilter): {
   limit: number;
   offset: number;
-} {
+} => {
   const requestedLimit = filter.limit ?? DEFAULT_CHECKPOINT_LIMIT;
   const offset = filter.offset ?? 0;
 
@@ -87,12 +87,12 @@ function validatePagination(filter: CheckpointFilter): {
     limit: Math.min(requestedLimit, MAX_CHECKPOINT_LIMIT),
     offset,
   };
-}
+};
 
-function matchesCheckpointFilter(
+const matchesCheckpointFilter = (
   checkpoint: Checkpoint,
   filter: CheckpointFilter,
-): boolean {
+): boolean => {
   if (filter.threadId !== undefined && checkpoint.threadId !== filter.threadId) {
     return false;
   }
@@ -121,12 +121,12 @@ function matchesCheckpointFilter(
   }
 
   return true;
-}
+};
 
-function nextThreadStatus(
+const nextThreadStatus = (
   currentStatus: ThreadStatus,
   checkpointType: CheckpointType,
-): ThreadStatus {
+): ThreadStatus => {
   switch (checkpointType) {
     case 'start':
     case 'progress':
@@ -139,7 +139,7 @@ function nextThreadStatus(
     case 'handoff':
       return currentStatus;
   }
-}
+};
 
 export class InMemoryStorageAdapter implements StorageAdapter {
   readonly kind = 'memory';
