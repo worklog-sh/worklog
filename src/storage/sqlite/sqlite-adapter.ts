@@ -93,11 +93,10 @@ export class SqliteStorageAdapter implements StorageAdapter {
     this.db = null;
     this.statements.clear();
     try {
-      // Best effort: never wait for, or fail on, another process's write lock while closing.
+      // Best effort: never wait for or fail on another process's lock while closing.
       db.pragma('busy_timeout = 0');
       db.exec('PRAGMA optimize');
     } catch {
-      // Skipping optimization is harmless; the next close retries it.
     } finally {
       db.close();
     }

@@ -1,12 +1,3 @@
-/**
- * Database schema versioning.
- *
- * Each Migration is one numbered schema step. On init(), the adapter reads the file's
- * PRAGMA user_version, runs every step newer than it inside one transaction, and stamps the
- * new version. A fresh install runs step 1 (create tables); an existing user's database
- * only runs the steps added since their last upgrade, so data is never lost.
- * To change the schema later (e.g. WL-06), append a new Migration; never edit old ones.
- */
 import { ConnectionError, StorageError } from '../errors.js';
 import type { Database } from './driver.js';
 
@@ -90,8 +81,7 @@ const newerSchemaError = (): ConnectionError => {
 
 /** Refuses to write WorkLog tables into an unrelated SQLite file. */
 export const assertWorkLogDatabase = (db: Database): void => {
-  // One read transaction gives a consistent snapshot, so a concurrent first-time migration
-  // cannot commit between the reads and make a fresh WorkLog database look foreign.
+  // One snapshot, so a concurrent first-time migration can't make a fresh database look foreign.
   const isWorkLogOrEmpty = db.transaction((): boolean => {
     const applicationId = readIntegerPragma(db, 'application_id');
     if (applicationId === WORKLOG_APPLICATION_ID) {
