@@ -109,6 +109,22 @@ describe('toRecordCommand', () => {
     });
   });
 
+  it('keeps credentials and parent folders out of stored project fields', () => {
+    const command = toRecordCommand(
+      {
+        source: 'git',
+        project: 'C:\\Users\\dev\\repos\\WorkLog',
+        remoteUrl: 'https://user:secret@github.com/worklog-sh/worklog.git',
+        summary: 'Commit',
+      },
+      CONTEXT,
+    );
+
+    expect(command.target).toMatchObject({
+      project: { key: 'worklog', displayName: 'WorkLog', remoteUrl: 'https://github.com/worklog-sh/worklog.git' },
+    });
+  });
+
   it('targets an explicit thread without needing a project', () => {
     const command = toRecordCommand({ source: 'agent', threadId: 'existing', summary: 'Done', type: 'completed' }, CONTEXT);
 

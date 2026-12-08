@@ -40,6 +40,15 @@ export const SELECT_OPEN_THREAD_ON_BRANCH_SQL = `
 SELECT ${THREAD_COLUMNS} FROM threads
 WHERE project_id = ? AND branch = ? AND archived_at IS NULL AND status <> 'completed'
 ORDER BY updated_at DESC, id ASC LIMIT 1`;
+/** Newest unarchived thread already past a late checkpoint's time; it absorbs the checkpoint unchanged. */
+export const SELECT_NEWER_THREAD_SQL = `
+SELECT ${THREAD_COLUMNS} FROM threads
+WHERE project_id = ? AND archived_at IS NULL AND updated_at > ?
+ORDER BY updated_at DESC, id ASC LIMIT 1`;
+export const SELECT_NEWER_THREAD_ON_BRANCH_SQL = `
+SELECT ${THREAD_COLUMNS} FROM threads
+WHERE project_id = ? AND branch = ? AND archived_at IS NULL AND updated_at > ?
+ORDER BY updated_at DESC, id ASC LIMIT 1`;
 export const ARCHIVE_THREADS_SQL = `
 UPDATE threads SET archived_at = ?
 WHERE status = 'completed' AND archived_at IS NULL AND completed_at < ?`;

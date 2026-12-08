@@ -214,12 +214,15 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     } else {
       const { project: ref, branch, newThread } = input.target;
       const project = this.ensureProjectIn(projects, ref, input.checkpoint.createdAt);
-      const open = [...this.threads.values()]
+      const candidates = [...this.threads.values()]
         .filter((thread) =>
           thread.projectId === project.id &&
-          isOpenThread(thread) &&
+          thread.archivedAt === undefined &&
           (branch === undefined || thread.branch === branch))
-        .sort(compareThreads)[0];
+        .sort(compareThreads);
+      // A late checkpoint joins the thread that already moved past it instead of opening a new one.
+      const open = candidates.find(isOpenThread) ??
+        candidates.find((thread) => thread.updatedAt > input.checkpoint.createdAt);
       if (open === undefined) {
         if (this.threads.has(newThread.id)) {
           throw new ConflictError('A thread with the same ID already exists.');

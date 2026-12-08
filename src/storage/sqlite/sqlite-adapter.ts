@@ -38,6 +38,8 @@ import {
   PROJECT_EXISTS_SQL,
   SELECT_ALIAS_SQL,
   SELECT_CHECKPOINT_SQL,
+  SELECT_NEWER_THREAD_ON_BRANCH_SQL,
+  SELECT_NEWER_THREAD_SQL,
   SELECT_OPEN_THREAD_ON_BRANCH_SQL,
   SELECT_OPEN_THREAD_SQL,
   SELECT_PROJECT_BY_KEY_SQL,
@@ -231,9 +233,13 @@ export class SqliteStorageAdapter implements StorageAdapter {
           current = existing;
         } else {
           const project = this.ensureProjectRow(target.project, command.checkpoint.createdAt);
-          const row: unknown = target.branch === undefined
+          const { createdAt } = command.checkpoint;
+          const row: unknown = (target.branch === undefined
             ? this.statement(SELECT_OPEN_THREAD_SQL).get(project.id)
-            : this.statement(SELECT_OPEN_THREAD_ON_BRANCH_SQL).get(project.id, target.branch);
+            : this.statement(SELECT_OPEN_THREAD_ON_BRANCH_SQL).get(project.id, target.branch)) ??
+            (target.branch === undefined
+              ? this.statement(SELECT_NEWER_THREAD_SQL).get(project.id, createdAt)
+              : this.statement(SELECT_NEWER_THREAD_ON_BRANCH_SQL).get(project.id, target.branch, createdAt));
           if (row === undefined) {
             current = initialThread({
               id: target.newThread.id,

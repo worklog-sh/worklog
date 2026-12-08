@@ -11,7 +11,13 @@ export {
 export { createStorageAdapter } from './factory.js';
 export { applyCheckpoint, isOpenThread } from './lifecycle.js';
 export { InMemoryStorageAdapter } from './memory-adapter.js';
-export { isProjectKey, normalizeProjectKey, PROJECT_KEY_PATTERN } from './project-key.js';
+export {
+  isProjectKey,
+  normalizeProjectKey,
+  PROJECT_KEY_PATTERN,
+  projectDisplayName,
+  stripUrlCredentials,
+} from './project-key.js';
 export {
   GIT_HOOK_BUSY_TIMEOUT_MS,
   openStorage,

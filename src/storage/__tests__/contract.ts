@@ -426,6 +426,15 @@ export const runStorageAdapterContractTests = (
         expect(next).toMatchObject({ threadCreated: true, thread: { id: 'feature-2' } });
       });
 
+      it('attaches a late checkpoint to the thread that already moved past it', async () => {
+        await resolveOn('worklog', { newThreadId: 'done', type: 'start', createdAt: at(0) });
+        await resolveOn('worklog', { type: 'completed', createdAt: at(5) });
+
+        const late = await resolveOn('worklog', { id: 'late', newThreadId: 'phantom', createdAt: at(1) });
+        expect(late).toMatchObject({ threadCreated: false, thread: { id: 'done', status: 'completed' } });
+        expect(sortedIds(await adapter.listThreads())).toEqual(['done']);
+      });
+
       it('resolves through project aliases', async () => {
         await seedProject('worklog');
         await adapter.addProjectAlias('worklog-cli', 'worklog', T0);

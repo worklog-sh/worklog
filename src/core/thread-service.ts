@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { StorageAdapter } from '../storage/adapter.js';
 import { ValidationError } from '../storage/errors.js';
-import { normalizeProjectKey } from '../storage/project-key.js';
+import { normalizeProjectKey, projectDisplayName, stripUrlCredentials } from '../storage/project-key.js';
 import type {
   CheckpointSource,
   CheckpointType,
@@ -80,12 +80,13 @@ export const toRecordCommand = (
     return { checkpoint, ...status, target: { kind: 'thread', threadId: input.threadId } };
   }
 
-  const rawProject = input.remoteUrl ?? input.project;
+  const remoteUrl = input.remoteUrl === undefined ? undefined : stripUrlCredentials(input.remoteUrl);
+  const rawProject = remoteUrl ?? input.project;
   if (rawProject === undefined) {
     throw new ValidationError('A project or remote URL is required when no thread ID is given.');
   }
   const key = normalizeProjectKey(rawProject);
-  const displayName = input.project?.trim() || key;
+  const displayName = projectDisplayName(input.project ?? rawProject, key);
   return {
     checkpoint,
     ...status,
@@ -94,7 +95,7 @@ export const toRecordCommand = (
       project: {
         key,
         displayName,
-        ...(input.remoteUrl === undefined ? {} : { remoteUrl: input.remoteUrl }),
+        ...(remoteUrl === undefined ? {} : { remoteUrl }),
       },
       ...(input.branch === undefined ? {} : { branch: input.branch }),
       newThread: {

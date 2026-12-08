@@ -1,5 +1,5 @@
 import { ConnectionError, StorageError, ValidationError } from '../errors.js';
-import { normalizeProjectKey } from '../project-key.js';
+import { normalizeProjectKey, projectDisplayName } from '../project-key.js';
 import type { Database } from './driver.js';
 
 export type Migration = {
@@ -202,7 +202,7 @@ export const migrateToThreadModel = (db: Database): void => {
       throw new StorageError('Stored thread row is malformed.');
     }
     const key = legacyProjectKey(row.project);
-    const displayName = row.project.trim() === '' ? key : row.project.trim();
+    const displayName = projectDisplayName(row.project, key);
     insertProject.run(key, displayName, row.first_seen);
     insertMapping.run(row.project, key);
   }

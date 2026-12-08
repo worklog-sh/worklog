@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { StorageAdapter } from './adapter.js';
 import { ConflictError, ConnectionError, StorageError, ValidationError } from './errors.js';
-import { normalizeProjectKey } from './project-key.js';
+import { normalizeProjectKey, projectDisplayName } from './project-key.js';
 import type {
   Checkpoint,
   CheckpointType,
@@ -234,7 +234,7 @@ const applyLegacyRecord = async (storage: StorageAdapter, record: LegacySpoolRec
   if (thread !== undefined) {
     const key = legacyProjectKey(thread.project);
     const project = await storage.ensureProject(
-      { key, displayName: thread.project.trim() === '' ? key : thread.project.trim() },
+      { key, displayName: projectDisplayName(thread.project, key) },
       thread.createdAt,
     );
     try {

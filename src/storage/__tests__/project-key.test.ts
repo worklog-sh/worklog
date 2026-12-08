@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ValidationError } from '../errors.js';
-import { isProjectKey, normalizeProjectKey } from '../project-key.js';
+import { isProjectKey, normalizeProjectKey, projectDisplayName, stripUrlCredentials } from '../project-key.js';
 
 describe('normalizeProjectKey', () => {
   it.each([
@@ -42,5 +42,19 @@ describe('normalizeProjectKey', () => {
   it('is idempotent', () => {
     const key = normalizeProjectKey('git@github.com:Org/My_Repo.git');
     expect(normalizeProjectKey(key)).toBe(key);
+  });
+});
+
+describe('stored project fields', () => {
+  it('strips URL credentials but keeps the rest of the remote', () => {
+    expect(stripUrlCredentials('https://user:token@github.com/a/b.git')).toBe('https://github.com/a/b.git');
+    expect(stripUrlCredentials('git@github.com:a/b.git')).toBe('git@github.com:a/b.git');
+  });
+
+  it('reduces paths and remotes to a readable last segment', () => {
+    expect(projectDisplayName(' WorkLog ', 'worklog')).toBe('WorkLog');
+    expect(projectDisplayName('C:\\Users\\dev\\My App', 'my-app')).toBe('My App');
+    expect(projectDisplayName('https://u:p@github.com/a/Repo.git', 'repo')).toBe('Repo');
+    expect(projectDisplayName('   ', 'fallback')).toBe('fallback');
   });
 });

@@ -49,7 +49,7 @@ Avoid flat append-only rows that leave stale `in_progress` entries behind. WorkL
 
 - **Atomic state mutation:** `StorageAdapter.recordCheckpoint` appends the checkpoint and updates the thread (status, `updatedAt`, `completedAt`, latest fields) in one transaction. Checkpoints are never updated or deleted.
 - **Thread resolution:** without a `threadId`, the newest open (non-completed, non-archived) thread for the project (and branch, if given) is reused; otherwise a new thread is created. No duplicate open rows.
-- **Transitions:** `in_progress` ↔ `blocked` → `completed`; a later checkpoint reopens a completed thread. Archived threads reject new checkpoints (`InvalidTransitionError`). Late (older) checkpoints are stored but don't change the thread.
+- **Transitions:** `in_progress` ↔ `blocked` → `completed`; only a newer `start`/`progress`/`blocked` checkpoint (or an explicit open status) reopens a completed thread, and only when targeted by `threadId`; `decision`/`handoff` keep it completed. Archived threads reject new checkpoints (`InvalidTransitionError`). Late (older) checkpoints are stored but don't change the thread; when resolving by project, they join the newest thread already updated past them instead of opening a new one.
 - **Auto-archiving:** `completed` threads older than 14 days get `archivedAt` and are hidden from queries unless `includeArchived` is set.
 
 ## Capture strategy
