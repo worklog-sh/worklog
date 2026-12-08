@@ -34,6 +34,8 @@ Do not add: LLM SDKs or AI calls; auth, OAuth, or billing; cloud databases, sync
 
 - Prefer `const` arrow functions for named functions and helpers.
 - Keep class and object methods in method syntax. Use function declarations only when hoisting or another language requirement needs them.
+- Comments: one line max, only when needed; longer context goes in the folder README.
+- Every folder has a `README.md` with context and rules; keep it current.
 - Full standards: [CODE_STANDARDS.md](CODE_STANDARDS.md).
 
 ## Skills (load when relevant)

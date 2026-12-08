@@ -5,10 +5,7 @@ import type {
   ThreadFilter,
 } from './types.js';
 
-/**
- * Persistence boundary for WorkLog.
- * Threads can be upserted and archived; checkpoints are append-only.
- */
+/** Persistence boundary for WorkLog; see src/storage/README.md. */
 export type StorageAdapter = {
   readonly kind: string;
   /** Opens storage and prepares its schema; safe to call repeatedly. */
@@ -23,11 +20,7 @@ export type StorageAdapter = {
   listThreads(filter?: ThreadFilter): Promise<Thread[]>;
   /** Archives finished threads last updated strictly before the ISO-8601 UTC cutoff. */
   archiveFinishedThreads(before: string): Promise<number>;
-  /**
-   * Appends a checkpoint and updates its parent thread atomically.
-   * Checkpoints older than the thread's updatedAt do not change its status or updatedAt.
-   * Callers must redact summary and nextStep before persistence.
-   */
+  /** Appends a checkpoint and updates its thread atomically; see src/storage/README.md#checkpoints. */
   appendCheckpoint(checkpoint: Checkpoint): Promise<Checkpoint>;
   getCheckpointById(id: string): Promise<Checkpoint | null>;
   listCheckpoints(filter?: CheckpointFilter): Promise<Checkpoint[]>;

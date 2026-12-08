@@ -110,7 +110,6 @@ describe('SQLite multi-process concurrency', () => {
         expect(numberArrayField(output, 'durations')).toHaveLength(HOOK_WRITES);
       }
 
-      // Spooled hook writes must land on the next normal open.
       const { storage } = await openStorage({ type: 'sqlite', dbPath });
       await storage.close();
       expect(countCheckpoints(dbPath)).toBe(WRITERS * WRITES_PER_WRITER + HOOKS * HOOK_WRITES);

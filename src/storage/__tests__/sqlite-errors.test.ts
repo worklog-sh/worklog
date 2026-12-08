@@ -155,8 +155,7 @@ describe('SQLite adapter errors', () => {
           .all(...(query?.params ?? []))
           .map((row) => (typeof row === 'object' && row !== null && 'detail' in row ? String(row.detail) : ''));
         expect(details, JSON.stringify(filter)).not.toContain('SCAN checkpoints');
-        // A full sort is forbidden. Ascending order may add "USE TEMP B-TREE FOR LAST TERM OF ORDER BY",
-        // which only reorders equal-timestamp rows to keep the ID ASC tie-break contract.
+        // Ascending order may add a tie-only sort; see src/storage/sqlite/README.md#query-plans.
         expect(details.join('\n'), JSON.stringify(filter)).not.toMatch(/USE TEMP B-TREE FOR ORDER BY/);
       }
     } finally {

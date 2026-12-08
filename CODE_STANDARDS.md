@@ -32,7 +32,8 @@ These standards guide the TypeScript CLI package as it is built. Revisit open de
 - Use descriptive names and consistent `camelCase` for values and functions, `PascalCase` for types, and `UPPER_SNAKE_CASE` only for true constants.
 - Keep functions focused, make side effects visible, and avoid hidden global state.
 - Prefer clear control flow over clever or overly compact code.
-- Add comments only to explain non-obvious intent or constraints; keep public API documentation current.
+- Add comments only to explain non-obvious intent or constraints. One line max; if more is needed, write it in the folder README and reference it (`see src/storage/README.md#git-hooks`).
+- Every folder has a `README.md` with its context and rules. Update it in the same change as the folder.
 
 ## Errors and process lifecycle
 

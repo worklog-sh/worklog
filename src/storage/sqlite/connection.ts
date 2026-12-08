@@ -48,7 +48,6 @@ const configureConnection = (db: Database, isMemory: boolean): void => {
   db.pragma('journal_size_limit = 67108864');
 };
 
-/** Opens, configures, and migrates a WorkLog database. */
 export const openDatabase = (
   Driver: DatabaseConstructor,
   config: SqliteStorageConfig,

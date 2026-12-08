@@ -9,11 +9,7 @@ import {
 } from './spool.js';
 import type { StorageConfig } from './types.js';
 
-/**
- * Busy timeout for Git hooks: wait briefly for the write lock, then spool.
- * SQLite's busy handler sleeps in small steps that Windows rounds up to ~15.6 ms,
- * so the real wait is about 1.5x this value; 100 ms keeps hooks under 200 ms p95.
- */
+/** Lock wait for Git hooks before spooling; see src/storage/README.md#git-hooks. */
 export const GIT_HOOK_BUSY_TIMEOUT_MS = 100;
 
 export type OpenStorageOptions = {
@@ -38,7 +34,6 @@ export const spoolForConfig = (config: StorageConfig): CheckpointSpool | null =>
   return directory === null ? null : createCheckpointSpool(directory);
 };
 
-/** Creates and initializes storage, then replays any spooled hook writes. */
 export const openStorage = async (
   config: StorageConfig,
   options: OpenStorageOptions = {},

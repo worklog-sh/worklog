@@ -49,7 +49,6 @@ export type WorkerResult = {
   readonly stderr: string;
 };
 
-/** Runs the TypeScript worker fixture in a separate Node.js process. */
 export const runWorker = (args: readonly string[]): Promise<WorkerResult> => {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['--import', 'tsx', WORKER_PATH, ...args], {
@@ -69,7 +68,6 @@ export const runWorker = (args: readonly string[]): Promise<WorkerResult> => {
   });
 };
 
-/** Parses the last JSON line a worker printed. */
 export const workerOutput = (result: WorkerResult): unknown => {
   const lines = result.stdout.trim().split('\n');
   const last = lines.at(-1) ?? '';
@@ -85,7 +83,6 @@ export const p95 = (samples: readonly number[]): number => {
   return sorted[Math.ceil(sorted.length * 0.95) - 1] ?? Number.POSITIVE_INFINITY;
 };
 
-/** Reads a numeric array field from parsed worker output. */
 export const numberArrayField = (value: unknown, key: string): number[] => {
   if (typeof value !== 'object' || value === null || !(key in value)) {
     throw new Error(`Worker output has no ${key} field.`);
@@ -97,7 +94,6 @@ export const numberArrayField = (value: unknown, key: string): number[] => {
   return field.filter((item): item is number => typeof item === 'number');
 };
 
-/** Reads a numeric field from parsed worker output. */
 export const numberField = (value: unknown, key: string): number => {
   const field: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
   if (typeof field !== 'number') {
