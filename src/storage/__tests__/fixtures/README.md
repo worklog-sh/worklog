@@ -1,9 +1,5 @@
 # fixtures
 
-- `concurrent-worker.ts` ? one worker process for concurrency tests. Arguments: `<mode> <dbPath> [workerId] [count] [extra]`.
-  Modes: `write`, `read`, `hook`, `init`, `replay`. It prints one JSON line with its result.
+`concurrent-worker.ts` is a small program the tests start several copies of at once. Each copy reads, writes, or acts like a Git hook, then prints its result as one line of JSON.
 
-## Rules
-
-- Spawn workers with `runWorker` from `../sqlite-helpers.ts`.
-- `hook` mode must behave like a real Git hook: no replay, spool on `ConnectionError`.
+**Rule:** in Git hook mode it must behave exactly like a real hook.

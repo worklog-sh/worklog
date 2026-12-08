@@ -1,34 +1,31 @@
 # storage
 
-The persistence boundary. All reads and writes go through `StorageAdapter` (`adapter.ts`).
-
-- `types.ts` ? `Thread`, `Checkpoint`, filters, and config.
-- `memory-adapter.ts` ? in-memory adapter for tests and `:memory:` use.
-- `sqlite/` ? the SQLite adapter; see [sqlite/README.md](sqlite/README.md).
-- `factory.ts`, `open.ts` ? build and open an adapter from config; `openStorage` also replays the spool.
-- `spool.ts` ? file spool for Git hook writes that hit a locked database.
-- `validation.ts`, `errors.ts` ? shared input validation and the `StorageError` hierarchy.
+Everything WorkLog saves goes through one interface, `StorageAdapter` (in `adapter.ts`). Right now there are two versions: SQLite on disk (`sqlite/`) and in memory, for tests.
 
 ## Checkpoints
 
-- Checkpoints are append-only; corrections are new checkpoints.
-- Appending updates the parent thread in the same transaction.
-- A checkpoint older than the thread's `updatedAt` does not change the thread's status or `updatedAt`.
-- Callers must redact `summary` and `nextStep` before calling the adapter.
+A checkpoint is a short progress note on a thread of work.
+
+- Checkpoints are never edited. To fix one, add a new one.
+- Adding a checkpoint also updates its thread.
+- A checkpoint dated earlier than the thread's last update doesn't change the thread.
+- Hide secrets before saving.
 
 ## Git hooks
 
-- Hooks open storage with `busyTimeoutMs: GIT_HOOK_BUSY_TIMEOUT_MS` (100 ms) and `replaySpool: false`.
-- On `ConnectionError` the hook writes the checkpoint to the spool and exits 0.
-- SQLite's busy handler sleeps in steps that Windows rounds up to ~15.6 ms, so the real wait is ~1.5? the timeout; 100 ms keeps hooks under 200 ms p95.
+Git hooks must never slow down your commits.
+
+- A hook waits at most 100 ms for the database. If it's busy, the hook saves the checkpoint to a spool folder and moves on.
+- Why 100 ms: Windows stretches SQLite's waits by about 1.5?, so 100 ms keeps hooks under 200 ms.
 
 ## Spool
 
-- One JSON file per checkpoint ID, written atomically (temp file + rename), mode 0600 in a 0700 folder.
-- Replay applies records oldest first through the adapter; duplicates are skipped and invalid files move to `failed/`.
-- A spooled thread is created only if missing; it never overwrites an existing thread.
+The spool is a folder of checkpoints that Git hooks couldn't save yet.
 
-## Rules
+- WorkLog saves them to the database the next time it opens.
+- Each file is private to you, and duplicates are skipped.
+- Broken files are moved to `failed/` instead of being deleted.
 
-- Both adapters must pass the shared contract in `__tests__/contract.ts`.
-- Adapter methods throw only `StorageError` subclasses.
+**Rules**
+- Both storage versions must pass the same tests (`__tests__/contract.ts`).
+- Storage only throws WorkLog's own error types.

@@ -1,12 +1,11 @@
 # core
 
-Deterministic domain services built on `StorageAdapter`.
+The main WorkLog logic.
 
-- `checkpoint-writer.ts` ? redacts `summary` and `nextStep`, then appends the checkpoint.
-- `redaction.ts` ? secret and token redaction rules.
-- `archive.ts` ? archives finished threads after 14 days.
+- `checkpoint-writer.ts` ? saves a progress note after hiding any secrets in it
+- `redaction.ts` ? the rules for spotting and hiding secrets
+- `archive.ts` ? archives finished work after 14 days
 
-## Rules
-
-- Depend on `StorageAdapter` (or a `Pick` of it), never on a concrete adapter or driver.
-- Every write of user text goes through redaction first; see the `privacy-telemetry` skill.
+**Rules**
+- Use the storage interface, never SQLite directly.
+- Hide secrets in anything the user wrote before saving it.

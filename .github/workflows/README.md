@@ -1,8 +1,7 @@
 # Workflows
 
-- `ci.yml` ? typecheck and tests on Ubuntu and Windows ? Node 22 and 24, for pushes to `main` and every PR.
+`ci.yml` typechecks and tests every PR on Linux and Windows, with Node 22 and 24.
 
-## Rules
-
-- Keep the matrix aligned with `engines.node` in `package.json`.
-- Install with `npm ci --ignore-scripts`: better-sqlite3 ships prebuilt binaries, and npm's implicit `node-gyp rebuild` fails on runners without build tools.
+**Rules**
+- Test the same Node versions that `package.json` supports.
+- Install with `npm ci --ignore-scripts`. The SQLite library ships ready-made binaries, and without this flag npm tries to compile it and fails.

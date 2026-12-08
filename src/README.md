@@ -1,13 +1,12 @@
 # src
 
-TypeScript source. Strict mode, ESM, no `any`, no type assertions.
+The WorkLog source code.
 
-- `core/` ? deterministic domain services; see [core/README.md](core/README.md).
-- `storage/` ? the `StorageAdapter` boundary and its implementations; see [storage/README.md](storage/README.md).
-- `__tests__/` ? repository-wide architecture tests; see [__tests__/README.md](__tests__/README.md).
+- `core/` ? the logic: saving progress notes, hiding secrets, archiving old work
+- `storage/` ? where data is saved
+- `__tests__/` ? checks that the folders follow the project rules
 
-## Rules
-
-- No LLM SDKs or AI calls anywhere.
-- Only `storage/sqlite/` imports the SQLite driver; everything else goes through `StorageAdapter`.
-- Tests live in a `__tests__/` folder next to the code they cover.
+**Rules**
+- Never call an AI model.
+- Only `storage/sqlite/` talks to SQLite directly. Everything else goes through storage.
+- Tests sit in a `__tests__/` folder next to the code they test.
