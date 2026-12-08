@@ -26,4 +26,26 @@ describe('architecture', () => {
 
     expect(offenders).toEqual([]);
   });
+
+  it('keeps storage construction in the composition root and SQLite out of the CLI', () => {
+    const outsideStorage = productionSources(SRC_ROOT)
+      .filter((file) => !file.startsWith(`${path.join(SRC_ROOT, 'storage')}${path.sep}`));
+    const constructs = outsideStorage
+      .filter((file) => /\b(openStorage|createStorageAdapter)\s*\(|new\s+\w*StorageAdapter\s*\(/.test(fs.readFileSync(file, 'utf8')))
+      .map((file) => path.relative(SRC_ROOT, file));
+    expect(constructs).toEqual([path.join('core', 'app.ts')]);
+
+    const cliSqlite = productionSources(path.join(SRC_ROOT, 'cli'))
+      .filter((file) => /storage\/(sqlite|index)|storage\/open/.test(fs.readFileSync(file, 'utf8')))
+      .map((file) => path.relative(SRC_ROOT, file));
+    expect(cliSqlite).toEqual([]);
+  });
+
+  it('hardcodes no URLs or tokens in production sources or package.json', () => {
+    const files = [...productionSources(SRC_ROOT), path.join(SRC_ROOT, '..', 'package.json')];
+    const offenders = files
+      .filter((file) => /https?:\/\/|\b(gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_]{10,}/.test(fs.readFileSync(file, 'utf8')))
+      .map((file) => path.relative(SRC_ROOT, file));
+    expect(offenders).toEqual([]);
+  });
 });

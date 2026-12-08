@@ -67,7 +67,7 @@ Do not rely only on agent instructions (`SKILL.md`) to log everything.
 | Command | Purpose |
 | :--- | :--- |
 | `worklog init` | Idempotent onboarding in under 2 minutes. Detects Git, Cursor, Claude Code, Copilot, and Gemini; wires hooks, MCP config, and `SKILL.md`. |
-| `worklog log` / `wl "<msg>"` | Quick manual checkpoint. |
+| `worklog add "<msg>"` / `wl "<msg>"` | Quick manual checkpoint. |
 | `worklog read` | Filtered, token-efficient reads (`--active`, `--project <name>`, `--limit <n>`, `--format md\|jsonl`). |
 | `worklog daily` | Morning briefing grouping `in_progress`, `blocked`, and `[STALE]` threads (no update in over 3 days). |
 | `worklog handoff` | Compact Markdown (under 500 tokens) from the thread's status, latest `summary`, `nextStep`, and last N checkpoints. |

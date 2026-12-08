@@ -1,0 +1,46 @@
+import { InMemoryStorageAdapter } from '../../storage/memory-adapter.js';
+import type { AppContext } from '../../core/app.js';
+import type { WorkLogConfig } from '../../core/config/index.js';
+import { createThreadService } from '../../core/thread-service.js';
+import { runCli, type RunCliOptions } from '../router.js';
+
+export const TEST_CONFIG: WorkLogConfig = {
+  dbPath: ':memory:',
+  archiveAfterDays: 14,
+  telemetryEnabled: false,
+  redact: true,
+};
+
+/** Runs the CLI in-process against one shared memory adapter. */
+export const createHarness = (config: WorkLogConfig = TEST_CONFIG) => {
+  const storage = new InMemoryStorageAdapter();
+  const ready = storage.init();
+  let ids = 0;
+  const openApp = async (): Promise<AppContext> => {
+    await ready;
+    return {
+      config,
+      storage,
+      threads: createThreadService({ storage, newId: () => `id-${(ids += 1)}` }),
+      close: async () => {},
+    };
+  };
+
+  const run = async (argv: readonly string[], options: RunCliOptions & { cwd?: string } = {}) => {
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const code = await runCli(
+      {
+        argv,
+        cwd: options.cwd ?? process.cwd(),
+        env: {},
+        homeDir: process.cwd(),
+        io: { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
+      },
+      { ...options, services: { loadConfig: () => config, openApp, ...options.services } },
+    );
+    return { code, stdout: stdout.join('\n'), stderr: stderr.join('\n') };
+  };
+
+  return { storage, run };
+};

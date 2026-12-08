@@ -5,6 +5,7 @@ The main WorkLog logic.
 - `thread-service.ts` — turns a CLI, hook, or agent note into one saved checkpoint, after hiding secrets and normalizing the project name
 - `thread-queries.ts` — sorting, grouping, and `[STALE]` rules shared by `daily`, `read`, and `handoff`
 - `redaction.ts` — the rules for spotting and hiding secrets
+- `app.ts` — opens storage and services from config; the only place the CLI gets storage
 - `config/` — reads `~/.worklogrc` and `WORKLOG_*` env vars
 - `edit-distance.ts` — "did you mean" suggestions for typos
 - `archive.ts` — hides completed threads after 14 days
