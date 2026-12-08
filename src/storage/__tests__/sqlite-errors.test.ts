@@ -112,6 +112,30 @@ describe('SQLite adapter errors', () => {
     expect(error).toBeInstanceOf(ConflictError);
   });
 
+  it('rolls back the project, thread, and checkpoint when a write fails after the checkpoint insert', async () => {
+    const raw = openRaw(dbPath);
+    raw.exec("CREATE TRIGGER inject_failure AFTER INSERT ON checkpoints BEGIN SELECT RAISE(ABORT, 'injected'); END");
+    try {
+      await expect(
+        adapter.recordCheckpoint({
+          checkpoint: { id: 'cp-injected', source: 'git', type: 'progress', summary: 'x', createdAt: '2025-01-03T00:00:00.000Z' },
+          target: {
+            kind: 'resolve',
+            project: { key: 'injected', displayName: 'injected' },
+            newThread: { id: 'thread-injected', title: 'x' },
+          },
+        }),
+      ).rejects.toBeInstanceOf(StorageError);
+    } finally {
+      raw.exec('DROP TRIGGER inject_failure');
+      raw.close();
+    }
+
+    expect(await adapter.findProject('injected')).toBeNull();
+    expect(await adapter.getThreadById('thread-injected')).toBeNull();
+    expect(await adapter.getCheckpointById('cp-injected')).toBeNull();
+  });
+
   it('maps a held write lock to ConnectionError after the busy timeout', async () => {
     const raw = openRaw(dbPath);
     raw.exec('BEGIN IMMEDIATE');

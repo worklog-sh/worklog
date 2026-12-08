@@ -29,6 +29,10 @@ export type RecordInput = {
   branch?: string;
   /** Title for a new thread; defaults to the start of the summary. */
   title?: string;
+  /** Deterministic checkpoint ID (e.g. `git-commit-<sha>`) so retries dedupe; defaults to a UUID. */
+  id?: string;
+  /** Canonical ISO UTC event time; defaults to now. */
+  createdAt?: string;
 };
 
 export type ThreadServiceOptions = {
@@ -107,9 +111,9 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
   return {
     record(input) {
       const command = toRecordCommand(input, {
-        id: newId(),
+        id: input.id ?? newId(),
         threadId: newId(),
-        createdAt: now().toISOString(),
+        createdAt: input.createdAt ?? now().toISOString(),
         ...(options.redaction === undefined ? {} : { redaction: options.redaction }),
       });
       return options.storage.recordCheckpoint(command);

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openStorage } from '../open.js';
 import { createCheckpointSpool } from '../spool.js';
+import { openDatabase } from '../sqlite/connection.js';
+import { loadDriver } from '../sqlite/driver.js';
 import { MIGRATIONS } from '../sqlite/migrations.js';
 import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
 import {
@@ -76,6 +78,31 @@ describe('SQLite multi-process concurrency', () => {
     try {
       expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
       expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+    } finally {
+      db.close();
+    }
+  }, 60_000);
+
+  it('upgrades a WL-05 (v1) database exactly once when several processes open it at once', async () => {
+    const v1 = openDatabase(await loadDriver(), { type: 'sqlite', dbPath }, MIGRATIONS.slice(0, 1));
+    v1.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('t-legacy', 'WorkLog', 'Legacy', 'finished', null, '2025-01-01T00:00:00.000Z', '2025-01-02T00:00:00.000Z');
+    v1.prepare('INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('c-legacy', 't-legacy', 'git', 'finished', 'done', null, '2025-01-02T00:00:00.000Z');
+    v1.close();
+
+    const results = await Promise.all(Array.from({ length: 4 }, () => runWorker(['init', dbPath])));
+    for (const result of results) {
+      expect(expectSuccess(result)).toEqual({ initialized: true });
+    }
+
+    const db = openRaw(dbPath, { readonly: true });
+    try {
+      expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+      expect(db.prepare('SELECT id, project_id, status FROM threads').all())
+        .toEqual([{ id: 't-legacy', project_id: 'worklog', status: 'completed' }]);
+      expect(db.prepare('SELECT count(*) AS n FROM checkpoints').get()).toEqual({ n: 1 });
     } finally {
       db.close();
     }

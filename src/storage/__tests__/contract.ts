@@ -486,6 +486,12 @@ export const runStorageAdapterContractTests = (
           .toEqual(['checkpoint-a', 'checkpoint-b', 'checkpoint-c']);
       });
 
+      it('combines project and date filters for recap', async () => {
+        expect(sortedIds(await adapter.listCheckpoints({
+          projectId: 'worklog', since: '2025-01-02T00:00:00.000Z',
+        }))).toEqual(['checkpoint-b', 'checkpoint-c']);
+      });
+
       it('orders by timestamp and breaks equal-timestamp ties by ID', async () => {
         expect((await adapter.listCheckpoints()).map(({ id }) => id))
           .toEqual(['checkpoint-d', 'checkpoint-b', 'checkpoint-c', 'checkpoint-a']);

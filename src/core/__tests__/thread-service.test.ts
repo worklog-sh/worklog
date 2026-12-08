@@ -139,4 +139,22 @@ describe('createThreadService', () => {
       target: { kind: 'resolve', newThread: { id: 'thread-generated' } },
     });
   });
+
+  it('keeps a caller-supplied checkpoint ID and timestamp for deterministic hook retries', async () => {
+    const recordCheckpoint = vi.fn(async (command: RecordCheckpointCommand) => ({ command }) as unknown as RecordCheckpointResult);
+    const service = createThreadService({ storage: { recordCheckpoint }, newId: () => 'thread-generated' });
+
+    await service.record({
+      source: 'git',
+      project: 'worklog',
+      summary: 'Commit',
+      id: 'git-commit-abc123',
+      createdAt: '2025-03-01T00:00:00.000Z',
+    });
+
+    expect(recordCheckpoint.mock.calls[0]?.[0].checkpoint).toMatchObject({
+      id: 'git-commit-abc123',
+      createdAt: '2025-03-01T00:00:00.000Z',
+    });
+  });
 });
