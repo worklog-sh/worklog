@@ -1,7 +1,8 @@
+import { performance } from 'node:perf_hooks';
 import { ConnectionError, StorageError } from '../errors.js';
 import type { SqliteStorageConfig } from '../types.js';
 import type { Database, DatabaseConstructor } from './driver.js';
-import { translateSqliteError } from './errors.js';
+import { primarySqliteCode, sqliteErrorCode, translateSqliteError } from './errors.js';
 import { assertWorkLogDatabase, MIGRATIONS, runMigrations, type Migration } from './migrations.js';
 import {
   ensureDatabaseDirectory,
@@ -12,6 +13,26 @@ import {
 } from './paths.js';
 
 const MIN_SQLITE_VERSION: readonly [number, number, number] = [3, 37, 0];
+const OPEN_RETRY_SLICE_MS = 10;
+const WAIT_BUFFER = new Int32Array(new SharedArrayBuffer(4));
+
+const isBusySqliteError = (error: unknown): boolean => {
+  const code = sqliteErrorCode(error);
+  if (code === undefined) {
+    return false;
+  }
+  const primary = primarySqliteCode(code);
+  return primary === 'SQLITE_BUSY' || primary === 'SQLITE_LOCKED';
+};
+
+const sleepUntil = (deadline: number, attempt: number): boolean => {
+  const remaining = Math.floor(deadline - performance.now());
+  if (remaining <= 0) {
+    return false;
+  }
+  Atomics.wait(WAIT_BUFFER, 0, 0, Math.min(OPEN_RETRY_SLICE_MS * (attempt + 1), remaining));
+  return true;
+};
 
 const assertSqliteVersion = (db: Database): void => {
   const row: unknown = db.prepare('SELECT sqlite_version() AS version').get();
@@ -35,8 +56,11 @@ const assertSqliteVersion = (db: Database): void => {
 };
 
 const configureConnection = (db: Database, isMemory: boolean): void => {
-  const journalMode = db.pragma('journal_mode = WAL', { simple: true });
   const expectedMode = isMemory ? 'memory' : 'wal';
+  const currentMode = db.pragma('journal_mode', { simple: true });
+  const journalMode = currentMode === expectedMode
+    ? currentMode
+    : db.pragma('journal_mode = WAL', { simple: true });
   if (journalMode !== expectedMode) {
     throw new ConnectionError('WorkLog requires a local filesystem that supports SQLite WAL mode.');
   }
@@ -60,23 +84,37 @@ export const openDatabase = (
     ensureDatabaseDirectory(resolvedPath);
   }
 
-  let db: Database;
-  try {
-    db = new Driver(resolvedPath, { timeout });
-  } catch (error) {
-    throw translateOpenError(error);
-  }
+  // Switching a fresh database into WAL can bypass busy_timeout; see src/storage/sqlite/README.md#opening.
+  const deadline = performance.now() + timeout;
+  for (let attempt = 0; ; attempt += 1) {
+    const attemptTimeout = attempt === 0 ? timeout : Math.max(0, Math.floor(deadline - performance.now()));
+    let db: Database;
+    try {
+      db = new Driver(resolvedPath, { timeout: attemptTimeout });
+    } catch (error) {
+      if (!isMemory && isBusySqliteError(error) && sleepUntil(deadline, attempt)) {
+        continue;
+      }
+      throw translateOpenError(error);
+    }
 
-  try {
-    assertSqliteVersion(db);
-    assertWorkLogDatabase(db);
-    configureConnection(db, isMemory);
-    runMigrations(db, migrations);
-    restrictDatabaseFileMode(resolvedPath);
-    return db;
-  } catch (error) {
-    db.close();
-    throw translateSqliteError(error);
+    try {
+      assertSqliteVersion(db);
+      assertWorkLogDatabase(db);
+      configureConnection(db, isMemory);
+      runMigrations(db, migrations);
+      restrictDatabaseFileMode(resolvedPath);
+      if (attempt > 0) {
+        db.pragma(`busy_timeout = ${timeout}`);
+      }
+      return db;
+    } catch (error) {
+      db.close();
+      if (!isMemory && isBusySqliteError(error) && sleepUntil(deadline, attempt)) {
+        continue;
+      }
+      throw translateSqliteError(error);
+    }
   }
 };
 

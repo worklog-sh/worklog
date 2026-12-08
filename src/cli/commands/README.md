@@ -1,14 +1,15 @@
 # commands
 
-One file per CLI command. Each exports a parser, a runner, and a `xxxCommand(storage, argv, io)` helper that returns the exit code.
+One file per CLI command, registered lazily in `index.ts`.
 
+- `add.ts`: `worklog add "<note>"` / `wl "<note>"` (`-p`, `-s`, `-n`, `-t`, `--db`)
 - `read.ts`: `worklog read [--active | --status <s>] [--project <name>] [--limit <n>] [--json | --jsonl] [--include-archived]`
 - `daily.ts`: `worklog daily [--project <name>] [--json]`
 - `handoff.ts`: `worklog handoff [--thread <id> | --project <name>] [--limit <n>] [--json]`
-- `io.ts`: shared streams, flag parsing, and exit codes
+- `io.ts`: shared option helpers, storage lifecycle runner, and direct test I/O
 
-**Exit codes:** `0` success (including "nothing found"), `1` unknown project or thread, `2` bad flags.
+**Exit codes:** `0` success (including "nothing found"), `1` unknown project, missing thread, or storage/config error, `2` bad flags.
 
 **Rules**
-- Commands receive an open storage adapter; they never open or close it.
-- All logic lives in `core/views/`; commands only parse flags and print.
+- Get storage only through `ctx.openApp` (or receive an open `ViewStorage` in direct runners) and always close what you open.
+- Read-view logic lives in `core/views/`; commands only parse flags and print.

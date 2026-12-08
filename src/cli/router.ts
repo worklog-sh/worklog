@@ -11,7 +11,7 @@ import { cliVersion } from './version.js';
 
 /** Planned commands; they never fall through to `wl "<note>"`. */
 export const RESERVED_COMMANDS: readonly string[] = [
-  'read', 'daily', 'handoff', 'recap', 'init', 'mcp', 'telemetry', 'feedback', 'cloud',
+  'recap', 'init', 'mcp', 'telemetry', 'feedback', 'cloud',
 ];
 
 const DEFAULT_COMMAND = 'add';

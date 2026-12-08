@@ -15,12 +15,12 @@ const stubEntry = (name: string, run: CommandHandler['run'] = async () => {}): C
 describe('router', () => {
   it('prints global help listing registered commands', async () => {
     const { run } = createHarness();
-    const daily = stubEntry('daily');
+    const recap = stubEntry('recap');
     for (const argv of [[], ['--help'], ['-h'], ['help']]) {
-      const result = await run(argv, { commands: [...COMMANDS, daily] });
+      const result = await run(argv, { commands: [...COMMANDS, recap] });
       expect(result.code).toBe(0);
       expect(result.stdout).toContain('Usage: worklog <command>');
-      expect(result.stdout).toContain('Stub daily');
+      expect(result.stdout).toContain('Stub recap');
     }
   });
 
@@ -41,7 +41,7 @@ describe('router', () => {
   it('dispatches registered commands before the note fallback', async () => {
     const { run, storage } = createHarness();
     const handler = vi.fn(async () => {});
-    const result = await run(['daily'], { commands: [...COMMANDS, stubEntry('daily', handler)] });
+    const result = await run(['recap'], { commands: [...COMMANDS, stubEntry('recap', handler)] });
     expect(result.code).toBe(0);
     expect(handler).toHaveBeenCalledOnce();
     expect(await storage.listCheckpoints()).toEqual([]);
@@ -57,7 +57,34 @@ describe('router', () => {
 
   it('rejects reserved commands that are not registered yet', async () => {
     const { run } = createHarness();
-    expect(await run(['handoff'])).toMatchObject({ code: 2, stderr: 'worklog: "handoff" is not available yet.' });
+    expect(await run(['recap'])).toMatchObject({ code: 2, stderr: 'worklog: "recap" is not available yet.' });
+  });
+
+  it('dispatches read, daily, and handoff through the default registry', async () => {
+    const { run } = createHarness();
+    expect((await run(['read', '--help'])).stdout).toContain('Usage: worklog read');
+    expect((await run(['daily', '--help'])).stdout).toContain('Usage: worklog daily');
+    expect((await run(['help', 'handoff'])).stdout).toContain('Usage: worklog handoff');
+
+    expect(await run(['read', '--jsonl'])).toEqual({ code: 0, stdout: '', stderr: '' });
+    await run(['Ship views', '-p', 'worklog', '-n', 'Wire CLI']);
+
+    const readJsonl = await run(['read', '--active', '--jsonl']);
+    expect(readJsonl.code).toBe(0);
+    expect(JSON.parse(readJsonl.stdout)).toMatchObject({ projectId: 'worklog', status: 'in_progress', nextStep: 'Wire CLI' });
+
+    const daily = await run(['daily']);
+    expect(daily.code).toBe(0);
+    expect(daily.stdout).toContain('## worklog');
+
+    const handoff = await run(['handoff', '-p', 'worklog']);
+    expect(handoff.code).toBe(0);
+    expect(handoff.stdout).toContain('### Next step\nWire CLI');
+
+    expect(await run(['read', '--project', 'nope'])).toMatchObject({ code: 1 });
+    expect(await run(['read', '--active', '--status', 'blocked'])).toMatchObject({ code: 2 });
+    expect(await run(['handoff', '-t', 'missing'])).toMatchObject({ code: 1 });
+    expect(await run(['handoff', '-t', 'a', '-p', 'b'])).toMatchObject({ code: 2 });
   });
 
   it('guards one-word typos of command names without echoing them', async () => {
