@@ -5,7 +5,7 @@ import { openDatabase } from '../sqlite/connection.js';
 import { loadDriver } from '../sqlite/driver.js';
 import { MIGRATIONS, WORKLOG_APPLICATION_ID, type Migration } from '../sqlite/migrations.js';
 import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
-import { checkpoint, makeTempDir, openRaw, removeDir, thread } from './sqlite-helpers.js';
+import { checkpointCommand, makeTempDir, openRaw, removeDir, seedThread } from './sqlite-helpers.js';
 
 const objectNames = (dbPath: string): string[] => {
   const db = openRaw(dbPath, { readonly: true });
@@ -20,6 +20,8 @@ const objectNames = (dbPath: string): string[] => {
   }
 };
 
+const at = (day: number): string => `2025-01-${String(day).padStart(2, '0')}T00:00:00.000Z`;
+
 describe('SQLite migrations', () => {
   let directory: string;
   let dbPath: string;
@@ -33,7 +35,7 @@ describe('SQLite migrations', () => {
     removeDir(directory);
   });
 
-  it('creates the version 1 schema and stamps the database', async () => {
+  it('creates the latest schema and stamps the database', async () => {
     const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
     await adapter.init();
     await adapter.close();
@@ -48,9 +50,13 @@ describe('SQLite migrations', () => {
       'checkpoints_no_delete',
       'checkpoints_no_update',
       'checkpoints_thread_created_idx',
+      'project_aliases',
+      'project_aliases_project_idx',
+      'projects',
       'threads',
-      'threads_branch_idx',
-      'threads_project_status_idx',
+      'threads_archive_due_idx',
+      'threads_open_resolve_idx',
+      'threads_project_updated_idx',
       'threads_status_updated_idx',
     ]);
   });
@@ -58,14 +64,88 @@ describe('SQLite migrations', () => {
   it('is idempotent across reopen and preserves data', async () => {
     const first = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
     await first.init();
-    await first.upsertThread(thread('kept'));
-    await first.appendCheckpoint(checkpoint('kept-cp', 'kept'));
+    await seedThread(first, 'kept');
+    await first.recordCheckpoint(checkpointCommand('kept-cp', 'kept'));
     await first.close();
 
     const second = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
     await second.init();
     expect(await second.getCheckpointById('kept-cp')).toMatchObject({ id: 'kept-cp' });
     await second.close();
+  });
+
+  it('migrates a WL-05 (v1) database to the thread model', async () => {
+    const Driver = await loadDriver();
+    const v1 = openDatabase(Driver, { type: 'sqlite', dbPath }, MIGRATIONS.slice(0, 1));
+    const insertThread = v1.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const insertCheckpoint = v1.prepare('INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?)');
+    insertThread.run('t-active', ' WorkLog ', 'Active', 'active', 'main', at(1), at(3));
+    insertThread.run('t-paused', 'git@github.com:org/WorkLog.git', 'Paused', 'paused', null, at(2), at(2));
+    insertThread.run('t-blocked', '!!!', 'Blocked', 'blocked', null, at(1), at(1));
+    insertThread.run('t-finished', 'worklog', 'Finished', 'finished', null, at(1), at(4));
+    insertThread.run('t-archived', 'other', 'Archived', 'archived', null, at(1), at(5));
+    insertCheckpoint.run('c1', 't-active', 'manual', 'start', 'first', 'next one', at(2));
+    insertCheckpoint.run('c2', 't-active', 'agent', 'progress', 'second', null, at(3));
+    insertCheckpoint.run('c3', 't-finished', 'git', 'finished', 'done', null, at(4));
+    v1.close();
+
+    const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
+    await adapter.init();
+    try {
+      expect((await adapter.listProjects()).map(({ id, displayName }) => [id, displayName])).toEqual([
+        ['legacy-project', '!!!'],
+        ['other', 'other'],
+        ['worklog', 'WorkLog'],
+      ]);
+      await expect(adapter.getThreadById('t-active')).resolves.toEqual({
+        id: 't-active',
+        projectId: 'worklog',
+        title: 'Active',
+        branch: 'main',
+        status: 'in_progress',
+        latestCheckpointId: 'c2',
+        latestSummary: 'second',
+        latestNextStep: 'next one',
+        createdAt: at(1),
+        updatedAt: at(3),
+      });
+      await expect(adapter.getThreadById('t-paused'))
+        .resolves.toMatchObject({ projectId: 'worklog', status: 'in_progress' });
+      await expect(adapter.getThreadById('t-blocked'))
+        .resolves.toMatchObject({ projectId: 'legacy-project', status: 'blocked' });
+      await expect(adapter.getThreadById('t-finished')).resolves.toMatchObject({
+        status: 'completed',
+        completedAt: at(4),
+        latestCheckpointId: 'c3',
+      });
+      await expect(adapter.getThreadById('t-archived')).resolves.toMatchObject({
+        status: 'completed',
+        completedAt: at(5),
+        archivedAt: at(5),
+      });
+      await expect(adapter.getCheckpointById('c3')).resolves.toMatchObject({ type: 'completed' });
+
+      // One open thread per project now resolves instead of duplicating rows.
+      const result = await adapter.recordCheckpoint({
+        checkpoint: { id: 'c4', source: 'manual', type: 'progress', summary: 'after', createdAt: at(6) },
+        target: {
+          kind: 'resolve',
+          project: { key: 'worklog', displayName: 'worklog' },
+          newThread: { id: 'unused', title: 'unused' },
+        },
+      });
+      expect(result.thread.id).toBe('t-active');
+    } finally {
+      await adapter.close();
+    }
+
+    const raw = openRaw(dbPath);
+    try {
+      expect(raw.pragma('foreign_key_check')).toEqual([]);
+      expect(() => raw.prepare("UPDATE checkpoints SET summary = 'x'").run()).toThrow(/append-only/);
+    } finally {
+      raw.close();
+    }
   });
 
   it('applies only pending migrations, in order, on an existing database', async () => {
@@ -75,22 +155,28 @@ describe('SQLite migrations', () => {
     const next: Migration = {
       version: MIGRATIONS.length + 1,
       name: 'add_thread_notes',
-      sql: 'CREATE TABLE thread_notes (thread_id TEXT NOT NULL REFERENCES threads (id), body TEXT NOT NULL) STRICT;',
+      up: (db) => {
+        db.exec('CREATE TABLE thread_notes (thread_id TEXT NOT NULL REFERENCES threads (id), body TEXT NOT NULL) STRICT;');
+      },
     };
     const db = openDatabase(Driver, { type: 'sqlite', dbPath }, [...MIGRATIONS, next]);
     expect(db.pragma('user_version', { simple: true })).toBe(next.version);
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1);
     db.close();
     expect(objectNames(dbPath)).toContain('thread_notes');
   });
 
-  it('rolls back a failing migration atomically', async () => {
+  it('rolls back a failing migration atomically and restores foreign keys', async () => {
     const Driver = await loadDriver();
     openDatabase(Driver, { type: 'sqlite', dbPath }).close();
 
     const broken: Migration = {
       version: MIGRATIONS.length + 1,
       name: 'broken',
-      sql: 'CREATE TABLE half_done (id TEXT) STRICT; SELECT * FROM missing_table;',
+      foreignKeysOff: true,
+      up: (db) => {
+        db.exec('CREATE TABLE half_done (id TEXT) STRICT; SELECT * FROM missing_table;');
+      },
     };
     expect(() => openDatabase(Driver, { type: 'sqlite', dbPath }, [...MIGRATIONS, broken])).toThrow();
 
@@ -98,6 +184,28 @@ describe('SQLite migrations', () => {
     expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
     db.close();
     expect(objectNames(dbPath)).not.toContain('half_done');
+  });
+
+  it('rejects a foreign-keys-off migration that leaves dangling references', async () => {
+    const Driver = await loadDriver();
+    openDatabase(Driver, { type: 'sqlite', dbPath }).close();
+
+    const dangling: Migration = {
+      version: MIGRATIONS.length + 1,
+      name: 'dangling',
+      foreignKeysOff: true,
+      up: (db) => {
+        db.exec(
+          "INSERT INTO checkpoints VALUES ('orphan', 'missing', 'git', 'start', 's', NULL, '2025-01-01T00:00:00.000Z')",
+        );
+      },
+    };
+    expect(() => openDatabase(Driver, { type: 'sqlite', dbPath }, [...MIGRATIONS, dangling]))
+      .toThrow(/dangling/);
+
+    const db = openRaw(dbPath, { readonly: true });
+    expect(db.prepare('SELECT count(*) AS n FROM checkpoints').get()).toEqual({ n: 0 });
+    db.close();
   });
 
   it('refuses databases created by a newer WorkLog', async () => {

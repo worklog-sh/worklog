@@ -2,9 +2,10 @@
 
 The main WorkLog logic.
 
-- `checkpoint-writer.ts` ? saves a progress note after hiding any secrets in it
-- `redaction.ts` ? the rules for spotting and hiding secrets
-- `archive.ts` ? archives finished work after 14 days
+- `thread-service.ts` — turns a CLI, hook, or agent note into one saved checkpoint, after hiding secrets and normalizing the project name
+- `thread-queries.ts` — sorting, grouping, and `[STALE]` rules shared by `daily`, `read`, and `handoff`
+- `redaction.ts` — the rules for spotting and hiding secrets
+- `archive.ts` — hides completed threads after 14 days
 
 **Rules**
 - Use the storage interface, never SQLite directly.

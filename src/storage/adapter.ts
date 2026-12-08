@@ -1,6 +1,11 @@
 import type {
   Checkpoint,
   CheckpointFilter,
+  NewThread,
+  Project,
+  ProjectRef,
+  RecordCheckpointCommand,
+  RecordCheckpointResult,
   Thread,
   ThreadFilter,
 } from './types.js';
@@ -12,16 +17,25 @@ export type StorageAdapter = {
   init(): Promise<void>;
   /** Releases resources; safe to call repeatedly. */
   close(): Promise<void>;
-  /** Creates or updates a thread by ID while preserving its original createdAt. */
-  upsertThread(thread: Thread): Promise<Thread>;
-  /** Atomically creates a thread; throws ConflictError if the ID already exists. */
-  createThread(thread: Thread): Promise<Thread>;
+  /** Returns the project matching ref.key (alias first, then ID), creating it if missing. */
+  ensureProject(ref: ProjectRef, createdAt: string): Promise<Project>;
+  /** Looks up a normalized key by alias, then by ID; never creates. */
+  findProject(key: string): Promise<Project | null>;
+  listProjects(): Promise<Project[]>;
+  /** Maps a normalized alias to a project; throws NotFoundError or ConflictError. */
+  addProjectAlias(alias: string, projectId: string, createdAt: string): Promise<void>;
+  /** Atomically creates an in_progress thread; throws ConflictError if the ID already exists. */
+  createThread(thread: NewThread): Promise<Thread>;
+  /** Changes title or branch (null clears it); never status. */
+  updateThreadDetails(id: string, patch: { title?: string; branch?: string | null }): Promise<Thread>;
   getThreadById(id: string): Promise<Thread | null>;
+  /** Most recently updated first, then by ID. */
   listThreads(filter?: ThreadFilter): Promise<Thread[]>;
-  /** Archives finished threads last updated strictly before the ISO-8601 UTC cutoff. */
-  archiveFinishedThreads(before: string): Promise<number>;
-  /** Appends a checkpoint and updates its thread atomically; see src/storage/README.md#checkpoints. */
-  appendCheckpoint(checkpoint: Checkpoint): Promise<Checkpoint>;
+  /** Archives completed threads whose completedAt is strictly before the cutoff. */
+  archiveCompletedThreads(completedBefore: string, archivedAt: string): Promise<number>;
+  /** Appends a checkpoint and updates (or creates) its thread atomically; see README#checkpoints. */
+  recordCheckpoint(command: RecordCheckpointCommand): Promise<RecordCheckpointResult>;
   getCheckpointById(id: string): Promise<Checkpoint | null>;
+  /** Newest first by default, then by ID. */
   listCheckpoints(filter?: CheckpointFilter): Promise<Checkpoint[]>;
 };

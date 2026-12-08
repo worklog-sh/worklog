@@ -12,7 +12,7 @@ import { translateSqliteError } from '../sqlite/errors.js';
 import { buildCheckpointQuery } from '../sqlite/queries.js';
 import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
 import type { CheckpointFilter } from '../types.js';
-import { checkpoint, makeTempDir, openRaw, removeDir, thread } from './sqlite-helpers.js';
+import { checkpointCommand, makeTempDir, newThread, openRaw, removeDir, seedThread } from './sqlite-helpers.js';
 
 const sqliteError = (code: string): Error => new Database.SqliteError(`synthetic ${code}`, code);
 
@@ -77,8 +77,8 @@ describe('SQLite adapter errors', () => {
     dbPath = path.join(directory, 'log.db');
     adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath, busyTimeoutMs: 50 });
     await adapter.init();
-    await adapter.upsertThread(thread('thread-1'));
-    await adapter.appendCheckpoint(checkpoint('cp-1', 'thread-1'));
+    await seedThread(adapter, 'thread-1');
+    await adapter.recordCheckpoint(checkpointCommand('cp-1', 'thread-1'));
   });
 
   afterEach(async () => {
@@ -106,11 +106,10 @@ describe('SQLite adapter errors', () => {
     }
   });
 
-  it('maps a real primary-key violation to ConflictError', async () => {
-    const error = await adapter.createThread(thread('thread-1')).catch((caught: unknown) => caught);
+  it('maps a duplicate thread ID to ConflictError', async () => {
+    const error = await adapter.createThread(newThread('thread-1')).catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(ConflictError);
-    expect(error).toMatchObject({ cause: { code: 'SQLITE_CONSTRAINT_PRIMARYKEY' } });
   });
 
   it('maps a held write lock to ConnectionError after the busy timeout', async () => {
@@ -118,7 +117,7 @@ describe('SQLite adapter errors', () => {
     raw.exec('BEGIN IMMEDIATE');
     try {
       await expect(
-        adapter.appendCheckpoint(checkpoint('cp-locked', 'thread-1', { createdAt: '2025-01-03T00:00:00.000Z' })),
+        adapter.recordCheckpoint(checkpointCommand('cp-locked', 'thread-1', { createdAt: '2025-01-03T00:00:00.000Z' })),
       ).rejects.toBeInstanceOf(ConnectionError);
     } finally {
       raw.exec('ROLLBACK');
@@ -176,9 +175,21 @@ describe('SQLite adapter errors', () => {
       expect(
         plan("SELECT * FROM checkpoints WHERE thread_id = 'x' ORDER BY created_at DESC, id LIMIT 10"),
       ).toContain('checkpoints_thread_created_idx');
-      expect(plan("SELECT * FROM threads WHERE project = 'worklog' AND status = 'active'")).toContain(
-        'threads_project_status_idx',
-      );
+      expect(
+        plan(
+          "SELECT * FROM threads WHERE project_id = 'worklog' AND branch = 'main' AND archived_at IS NULL " +
+            "AND status <> 'completed' ORDER BY updated_at DESC, id ASC LIMIT 1",
+        ),
+      ).toContain('threads_open_resolve_idx');
+      expect(
+        plan("SELECT * FROM threads WHERE project_id = 'worklog' ORDER BY updated_at DESC, id LIMIT 10"),
+      ).toContain('threads_project_updated_idx');
+      expect(
+        plan(
+          "UPDATE threads SET archived_at = 'x' WHERE status = 'completed' AND archived_at IS NULL " +
+            "AND completed_at < '2025-01-01T00:00:00.000Z'",
+        ),
+      ).toContain('threads_archive_due_idx');
     } finally {
       raw.close();
     }

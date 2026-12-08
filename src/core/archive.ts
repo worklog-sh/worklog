@@ -1,16 +1,20 @@
 import type { StorageAdapter } from '../storage/adapter.js';
 
-const FINISHED_THREAD_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
+/** Completed threads stay visible this long before WL-07 archiving hides them. */
+export const COMPLETED_THREAD_RETENTION_DAYS = 14;
 
-export async function archiveStaleFinishedThreads(
-  storage: Pick<StorageAdapter, 'archiveFinishedThreads'>,
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export const archiveStaleCompletedThreads = async (
+  storage: Pick<StorageAdapter, 'archiveCompletedThreads'>,
   now: Date = new Date(),
-): Promise<number> {
+  retentionDays: number = COMPLETED_THREAD_RETENTION_DAYS,
+): Promise<number> => {
   const nowTimestamp = now.getTime();
   if (!Number.isFinite(nowTimestamp)) {
     throw new RangeError('The archive reference time must be a valid date.');
   }
 
-  const cutoff = new Date(nowTimestamp - FINISHED_THREAD_RETENTION_MS).toISOString();
-  return storage.archiveFinishedThreads(cutoff);
-}
+  const cutoff = new Date(nowTimestamp - retentionDays * DAY_MS).toISOString();
+  return storage.archiveCompletedThreads(cutoff, now.toISOString());
+};

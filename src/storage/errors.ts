@@ -4,6 +4,7 @@ export type StorageErrorCode =
   | 'CONFLICT'
   | 'CONNECTION_ERROR'
   | 'VALIDATION_ERROR'
+  | 'INVALID_TRANSITION'
   | 'UNSUPPORTED_ADAPTER';
 
 export class StorageError extends Error {
@@ -41,5 +42,12 @@ export class ConnectionError extends StorageError {
 export class ValidationError extends StorageError {
   constructor(message: string, options?: ErrorOptions) {
     super(message, 'VALIDATION_ERROR', options);
+  }
+}
+
+/** The requested change is not allowed for the thread's current state (e.g. it is archived). */
+export class InvalidTransitionError extends StorageError {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, 'INVALID_TRANSITION', options);
   }
 }

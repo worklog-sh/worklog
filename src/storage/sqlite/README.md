@@ -9,6 +9,7 @@ A migration is one numbered change to the database structure.
 - When WorkLog opens, it applies any migrations the database doesn't have yet.
 - Never edit an old migration. Add a new one.
 - WorkLog refuses to open a database file that isn't its own.
+- Migration 2 rebuilds the tables for the thread model. It turns foreign keys off while copying, then checks that nothing points at a missing row.
 
 ## Query plans
 

@@ -1,23 +1,23 @@
 import { ValidationError } from './errors.js';
+import { isProjectKey } from './project-key.js';
 import type {
   Checkpoint,
-  CheckpointFilter,
   CheckpointSource,
   CheckpointType,
+  NewThread,
+  Page,
+  ProjectRef,
+  RecordCheckpointCommand,
   Thread,
+  ThreadFilter,
   ThreadStatus,
 } from './types.js';
 
-export const DEFAULT_CHECKPOINT_LIMIT = 100;
-export const MAX_CHECKPOINT_LIMIT = 1000;
+export const DEFAULT_PAGE_LIMIT = 100;
+export const MAX_PAGE_LIMIT = 1000;
 
-export const THREAD_STATUSES: readonly ThreadStatus[] = [
-  'active',
-  'blocked',
-  'paused',
-  'finished',
-  'archived',
-];
+export const THREAD_STATUSES: readonly ThreadStatus[] = ['in_progress', 'blocked', 'completed'];
+export const OPEN_THREAD_STATUSES: readonly ThreadStatus[] = ['in_progress', 'blocked'];
 export const CHECKPOINT_SOURCES: readonly CheckpointSource[] = ['git', 'agent', 'manual'];
 export const CHECKPOINT_TYPES: readonly CheckpointType[] = [
   'start',
@@ -25,9 +25,10 @@ export const CHECKPOINT_TYPES: readonly CheckpointType[] = [
   'blocked',
   'decision',
   'handoff',
-  'finished',
+  'completed',
 ];
 
+const ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 const isOneOf = <T extends string>(values: readonly T[], value: unknown): value is T => {
@@ -59,34 +60,47 @@ export const timestampValue = (value: string, name: string): number => {
   return timestamp;
 };
 
-const requireString = (value: unknown, name: string): void => {
-  if (typeof value !== 'string') {
-    throw new ValidationError(`${name} must be a string.`);
+export const validateId = (value: unknown, name: string): void => {
+  if (typeof value !== 'string' || !ID_PATTERN.test(value)) {
+    throw new ValidationError(`${name} must be 1-128 characters of letters, digits, ".", "_", ":" or "-".`);
+  }
+};
+
+const requireText = (value: unknown, name: string): void => {
+  if (typeof value !== 'string' || value.trim().length === 0) {
+    throw new ValidationError(`${name} must be a non-empty string.`);
   }
 };
 
 const requireOptionalString = (value: unknown, name: string): void => {
-  if (value !== undefined) {
-    requireString(value, name);
+  if (value !== undefined && typeof value !== 'string') {
+    throw new ValidationError(`${name} must be a string.`);
   }
 };
 
-export const validateThread = (thread: Thread): void => {
-  requireString(thread.id, 'Thread.id');
-  requireString(thread.project, 'Thread.project');
-  requireString(thread.title, 'Thread.title');
+export const validateProjectKey = (value: unknown, name: string): void => {
+  if (!isProjectKey(value)) {
+    throw new ValidationError(`${name} must be a normalized project key.`);
+  }
+};
+
+export const validateProjectRef = (ref: ProjectRef): void => {
+  validateProjectKey(ref.key, 'ProjectRef.key');
+  requireText(ref.displayName, 'ProjectRef.displayName');
+  requireOptionalString(ref.remoteUrl, 'ProjectRef.remoteUrl');
+};
+
+export const validateNewThread = (thread: NewThread): void => {
+  validateId(thread.id, 'Thread.id');
+  validateProjectKey(thread.projectId, 'Thread.projectId');
+  requireText(thread.title, 'Thread.title');
   requireOptionalString(thread.branch, 'Thread.branch');
-  if (!isThreadStatus(thread.status)) {
-    throw new ValidationError('Thread.status is not a supported status.');
-  }
   timestampValue(thread.createdAt, 'Thread.createdAt');
-  timestampValue(thread.updatedAt, 'Thread.updatedAt');
 };
 
-export const validateCheckpoint = (checkpoint: Checkpoint): number => {
-  requireString(checkpoint.id, 'Checkpoint.id');
-  requireString(checkpoint.threadId, 'Checkpoint.threadId');
-  requireString(checkpoint.summary, 'Checkpoint.summary');
+export const validateCheckpointFields = (checkpoint: Omit<Checkpoint, 'threadId'>): number => {
+  validateId(checkpoint.id, 'Checkpoint.id');
+  requireText(checkpoint.summary, 'Checkpoint.summary');
   requireOptionalString(checkpoint.nextStep, 'Checkpoint.nextStep');
   if (!isCheckpointSource(checkpoint.source)) {
     throw new ValidationError('Checkpoint.source is not a supported source.');
@@ -97,25 +111,72 @@ export const validateCheckpoint = (checkpoint: Checkpoint): number => {
   return timestampValue(checkpoint.createdAt, 'Checkpoint.createdAt');
 };
 
-export const validatePagination = (filter: CheckpointFilter): {
-  limit: number;
-  offset: number;
-} => {
-  const requestedLimit = filter.limit ?? DEFAULT_CHECKPOINT_LIMIT;
+/** Status implied by a checkpoint type, or null when the type keeps the current status. */
+export const statusForType = (type: CheckpointType): ThreadStatus | null => {
+  switch (type) {
+    case 'start':
+    case 'progress':
+      return 'in_progress';
+    case 'blocked':
+      return 'blocked';
+    case 'completed':
+      return 'completed';
+    case 'decision':
+    case 'handoff':
+      return null;
+  }
+};
+
+export const validateRecordCommand = (command: RecordCheckpointCommand): void => {
+  validateCheckpointFields(command.checkpoint);
+  if (command.status !== undefined) {
+    if (!isThreadStatus(command.status)) {
+      throw new ValidationError('RecordCheckpointCommand.status is not a supported status.');
+    }
+    const implied = statusForType(command.checkpoint.type);
+    if (implied !== null && implied !== command.status) {
+      throw new ValidationError('Checkpoint type and status disagree.');
+    }
+  }
+
+  const { target } = command;
+  if (target.kind === 'thread') {
+    validateId(target.threadId, 'target.threadId');
+  } else if (target.kind === 'resolve') {
+    validateProjectRef(target.project);
+    requireOptionalString(target.branch, 'target.branch');
+    validateId(target.newThread.id, 'target.newThread.id');
+    requireText(target.newThread.title, 'target.newThread.title');
+  } else {
+    throw new ValidationError('RecordCheckpointCommand.target is not supported.');
+  }
+};
+
+export const validatePagination = (filter: Page): { limit: number; offset: number } => {
+  const requestedLimit = filter.limit ?? DEFAULT_PAGE_LIMIT;
   const offset = filter.offset ?? 0;
 
   if (!Number.isInteger(requestedLimit) || requestedLimit < 0) {
-    throw new ValidationError('CheckpointFilter.limit must be a non-negative integer.');
+    throw new ValidationError('Filter limit must be a non-negative integer.');
   }
 
   if (!Number.isInteger(offset) || offset < 0) {
-    throw new ValidationError('CheckpointFilter.offset must be a non-negative integer.');
+    throw new ValidationError('Filter offset must be a non-negative integer.');
   }
 
   return {
-    limit: Math.min(requestedLimit, MAX_CHECKPOINT_LIMIT),
+    limit: Math.min(requestedLimit, MAX_PAGE_LIMIT),
     offset,
   };
+};
+
+export const validateThreadFilter = (filter: ThreadFilter): void => {
+  if (filter.updatedSince !== undefined) {
+    timestampValue(filter.updatedSince, 'ThreadFilter.updatedSince');
+  }
+  if (filter.updatedBefore !== undefined) {
+    timestampValue(filter.updatedBefore, 'ThreadFilter.updatedBefore');
+  }
 };
 
 /** Normalizes a single-or-array filter to a de-duplicated, order-stable list. */
@@ -128,24 +189,6 @@ export const normalizeFilterValues = <T extends string>(
 
   const values: readonly T[] = typeof value === 'string' ? [value] : value;
   return [...new Set(values)];
-};
-
-export const nextThreadStatus = (
-  currentStatus: ThreadStatus,
-  checkpointType: CheckpointType,
-): ThreadStatus => {
-  switch (checkpointType) {
-    case 'start':
-    case 'progress':
-      return 'active';
-    case 'blocked':
-      return 'blocked';
-    case 'finished':
-      return 'finished';
-    case 'decision':
-    case 'handoff':
-      return currentStatus;
-  }
 };
 
 /** Code-unit comparison, matching SQLite's BINARY collation for ASCII IDs. */

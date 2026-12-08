@@ -5,12 +5,20 @@ import { StorageError } from '../errors.js';
 import { InMemoryStorageAdapter } from '../memory-adapter.js';
 import { openStorage, spoolForConfig } from '../open.js';
 import { createCheckpointSpool, MAX_SPOOL_FILES, parseSpoolRecord, spoolDirectoryFor, type SpoolRecord } from '../spool.js';
-import { checkpoint, makeTempDir, removeDir, thread } from './sqlite-helpers.js';
+import { checkpointCommand, makeTempDir, removeDir, seedThread } from './sqlite-helpers.js';
 
+/** A Git hook record that resolves the open thread for worklog@main. */
 const record = (id: string, createdAt: string): SpoolRecord => ({
-  version: 1,
-  thread: thread('hook-thread'),
-  checkpoint: checkpoint(id, 'hook-thread', { createdAt }),
+  version: 2,
+  command: {
+    checkpoint: { id, source: 'git', type: 'progress', summary: `Commit ${id}`, createdAt },
+    target: {
+      kind: 'resolve',
+      project: { key: 'worklog', displayName: 'WorkLog' },
+      branch: 'main',
+      newThread: { id: 'hook-thread', title: 'Hook thread' },
+    },
+  },
 });
 
 describe('checkpoint spool', () => {
@@ -33,7 +41,7 @@ describe('checkpoint spool', () => {
     expect(spoolForConfig({ type: 'sqlite', dbPath: ':memory:' })).toBeNull();
   });
 
-  it('replays records oldest first, creating missing threads without overwriting existing ones', async () => {
+  it('replays records oldest first into one resolved thread', async () => {
     const spool = createCheckpointSpool(spoolDir);
     await spool.enqueue(record('late', '2025-01-03T00:00:00.000Z'));
     await spool.enqueue(record('early', '2025-01-02T00:00:00.000Z'));
@@ -42,30 +50,65 @@ describe('checkpoint spool', () => {
 
     expect(await spool.replay(storage)).toEqual({ applied: 2, duplicates: 0, quarantined: 0, remaining: 0 });
     expect((await storage.listCheckpoints()).map(({ id }) => id)).toEqual(['late', 'early']);
-    expect(await storage.getThreadById('hook-thread')).toMatchObject({
-      updatedAt: '2025-01-03T00:00:00.000Z',
-    });
+    expect(await storage.listThreads()).toEqual([
+      expect.objectContaining({
+        id: 'hook-thread',
+        createdAt: '2025-01-02T00:00:00.000Z',
+        updatedAt: '2025-01-03T00:00:00.000Z',
+        latestCheckpointId: 'late',
+      }),
+    ]);
+  });
 
-    await spool.enqueue(record('again', '2025-01-04T00:00:00.000Z'));
-    await storage.upsertThread(thread('hook-thread', { title: 'Renamed' }));
-    await spool.replay(storage);
-    expect(await storage.getThreadById('hook-thread')).toMatchObject({ title: 'Renamed' });
+  it('replays WL-05 (version 1) records, mapping legacy fields', async () => {
+    fs.mkdirSync(spoolDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(spoolDir, 'legacy.json'),
+      JSON.stringify({
+        version: 1,
+        thread: {
+          id: 'legacy-thread',
+          project: 'WorkLog CLI',
+          title: 'Legacy',
+          status: 'active',
+          createdAt: '2025-01-01T00:00:00.000Z',
+          updatedAt: '2025-01-01T00:00:00.000Z',
+        },
+        checkpoint: {
+          id: 'legacy-cp',
+          threadId: 'legacy-thread',
+          source: 'git',
+          type: 'finished',
+          summary: 'Merged',
+          createdAt: '2025-01-02T00:00:00.000Z',
+        },
+      }),
+    );
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+
+    expect(await createCheckpointSpool(spoolDir).replay(storage))
+      .toEqual({ applied: 1, duplicates: 0, quarantined: 0, remaining: 0 });
+    await expect(storage.getThreadById('legacy-thread')).resolves.toMatchObject({
+      projectId: 'worklog-cli',
+      status: 'completed',
+    });
+    await expect(storage.getCheckpointById('legacy-cp')).resolves.toMatchObject({ type: 'completed' });
   });
 
   it('drops duplicates, quarantines invalid records, and honours maxRecords', async () => {
     const spool = createCheckpointSpool(spoolDir);
     await spool.enqueue(record('dup', '2025-01-02T00:00:00.000Z'));
     await spool.enqueue({
-      version: 1,
-      checkpoint: checkpoint('orphan', 'missing-thread', { createdAt: '2025-01-03T00:00:00.000Z' }),
+      version: 2,
+      command: checkpointCommand('orphan', 'missing-thread', { createdAt: '2025-01-03T00:00:00.000Z' }),
     });
     await spool.enqueue(record('later', '2025-01-04T00:00:00.000Z'));
     fs.writeFileSync(path.join(spoolDir, 'broken.json'), '{not json');
     const storage = new InMemoryStorageAdapter();
     await storage.init();
-    await storage.upsertThread(thread('other'));
-    await storage.upsertThread(thread('hook-thread'));
-    await storage.appendCheckpoint(checkpoint('dup', 'hook-thread'));
+    await seedThread(storage, 'other');
+    await storage.recordCheckpoint(checkpointCommand('dup', 'other'));
 
     const result = await spool.replay(storage, { maxRecords: 2 });
 
@@ -88,7 +131,7 @@ describe('checkpoint spool', () => {
     const spool = createCheckpointSpool(spoolDir);
     await spool.enqueue(record('same', '2025-01-02T00:00:00.000Z'));
     await spool.enqueue(record('same', '2025-01-02T00:00:00.000Z'));
-    fs.writeFileSync(path.join(spoolDir, 'interrupted.json.tmp-1-abcd'), '{"version":1,"chec');
+    fs.writeFileSync(path.join(spoolDir, 'interrupted.json.tmp-1-abcd'), '{"version":2,"comm');
 
     const names = fs.readdirSync(spoolDir);
     expect(names.filter((name) => name.endsWith('.json'))).toHaveLength(1);
@@ -125,10 +168,21 @@ describe('checkpoint spool', () => {
   });
 
   it('validates record shape without trusting JSON input', () => {
-    expect(parseSpoolRecord(record('ok', '2025-01-02T00:00:00.000Z'))).not.toBeNull();
-    expect(parseSpoolRecord({ version: 2, checkpoint: checkpoint('x', 'y') })).toBeNull();
-    expect(parseSpoolRecord({ version: 1, checkpoint: { ...checkpoint('x', 'y'), type: 'bogus' } })).toBeNull();
-    expect(parseSpoolRecord({ version: 1, thread: { id: 'only' }, checkpoint: checkpoint('x', 'y') })).toBeNull();
+    const valid = record('ok', '2025-01-02T00:00:00.000Z');
+    expect(parseSpoolRecord(valid)).toEqual(valid);
+    expect(parseSpoolRecord({ version: 3, command: valid.command })).toBeNull();
+    expect(parseSpoolRecord({ version: 2, checkpoint: valid.command.checkpoint })).toBeNull();
+    expect(parseSpoolRecord({
+      version: 2,
+      command: { ...valid.command, checkpoint: { ...valid.command.checkpoint, type: 'bogus' } },
+    })).toBeNull();
+    expect(parseSpoolRecord({ version: 2, command: { ...valid.command, status: 'active' } })).toBeNull();
+    expect(parseSpoolRecord({ version: 2, command: { ...valid.command, target: { kind: 'resolve' } } })).toBeNull();
+    expect(parseSpoolRecord({
+      version: 1,
+      thread: { id: 'only' },
+      checkpoint: { ...valid.command.checkpoint, threadId: 'y' },
+    })).toBeNull();
   });
 
   it('replays automatically from openStorage unless disabled', async () => {
