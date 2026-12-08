@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ConflictError,
   ConnectionError,
+  InvalidTransitionError,
   NotFoundError,
   StorageError,
   ValidationError,
@@ -13,6 +14,7 @@ describe('storage errors', () => {
     [ConflictError, 'CONFLICT'],
     [ConnectionError, 'CONNECTION_ERROR'],
     [ValidationError, 'VALIDATION_ERROR'],
+    [InvalidTransitionError, 'INVALID_TRANSITION'],
   ] as const)('sets the correct name, code, and cause for %s', (ErrorType, code) => {
     const cause = new Error('driver failure');
     const error = new ErrorType('storage operation failed', { cause });

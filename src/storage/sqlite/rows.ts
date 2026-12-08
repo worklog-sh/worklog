@@ -1,5 +1,5 @@
 import { StorageError } from '../errors.js';
-import type { Checkpoint, Thread } from '../types.js';
+import type { Checkpoint, Project, Thread } from '../types.js';
 import { isCheckpointSource, isCheckpointType, isThreadStatus } from '../validation.js';
 
 type Row = Record<string, unknown>;
@@ -16,13 +16,30 @@ const text = (row: Row, column: string): string => {
 
 const optionalText = (row: Row, column: string): string | undefined => {
   const value = row[column];
-  if (value === null) {
+  if (value === null || value === undefined) {
     return undefined;
   }
   if (typeof value !== 'string') {
     throw new StorageError(`Stored column "${column}" has an unexpected type.`);
   }
   return value;
+};
+
+/** Spreads { [key]: value } only when value is defined, keeping absent fields absent. */
+const optional = <K extends string>(key: K, value: string | undefined): Partial<Record<K, string>> => {
+  return value === undefined ? {} : ({ [key]: value } as Record<K, string>);
+};
+
+export const projectFromRow = (value: unknown): Project => {
+  if (!isRow(value)) {
+    throw new StorageError('Stored project row is malformed.');
+  }
+  return {
+    id: text(value, 'id'),
+    displayName: text(value, 'display_name'),
+    ...optional('remoteUrl', optionalText(value, 'remote_url')),
+    createdAt: text(value, 'created_at'),
+  };
 };
 
 export const threadFromRow = (value: unknown): Thread => {
@@ -33,18 +50,52 @@ export const threadFromRow = (value: unknown): Thread => {
   if (!isThreadStatus(status)) {
     throw new StorageError('Stored thread has an unrecognized status.');
   }
-  const branch = optionalText(value, 'branch');
 
   return {
     id: text(value, 'id'),
-    project: text(value, 'project'),
+    projectId: text(value, 'project_id'),
     title: text(value, 'title'),
     status,
-    ...(branch === undefined ? {} : { branch }),
+    ...optional('branch', optionalText(value, 'branch')),
+    ...optional('latestCheckpointId', optionalText(value, 'latest_checkpoint_id')),
+    ...optional('latestSummary', optionalText(value, 'latest_summary')),
+    ...optional('latestNextStep', optionalText(value, 'latest_next_step')),
     createdAt: text(value, 'created_at'),
     updatedAt: text(value, 'updated_at'),
+    ...optional('completedAt', optionalText(value, 'completed_at')),
+    ...optional('archivedAt', optionalText(value, 'archived_at')),
   };
 };
+
+/** Positional parameters matching THREAD_COLUMNS (INSERT_THREAD_SQL). */
+export const threadParams = (thread: Thread): (string | null)[] => [
+  thread.id,
+  thread.projectId,
+  thread.title,
+  thread.branch ?? null,
+  thread.status,
+  thread.latestCheckpointId ?? null,
+  thread.latestSummary ?? null,
+  thread.latestNextStep ?? null,
+  thread.createdAt,
+  thread.updatedAt,
+  thread.completedAt ?? null,
+  thread.archivedAt ?? null,
+];
+
+/** Positional parameters for UPDATE_THREAD_SQL. */
+export const threadUpdateParams = (thread: Thread): (string | null)[] => [
+  thread.title,
+  thread.branch ?? null,
+  thread.status,
+  thread.latestCheckpointId ?? null,
+  thread.latestSummary ?? null,
+  thread.latestNextStep ?? null,
+  thread.updatedAt,
+  thread.completedAt ?? null,
+  thread.archivedAt ?? null,
+  thread.id,
+];
 
 export const checkpointFromRow = (value: unknown): Checkpoint => {
   if (!isRow(value)) {
@@ -55,7 +106,6 @@ export const checkpointFromRow = (value: unknown): Checkpoint => {
   if (!isCheckpointSource(source) || !isCheckpointType(type)) {
     throw new StorageError('Stored checkpoint has an unrecognized source or type.');
   }
-  const nextStep = optionalText(value, 'next_step');
 
   return {
     id: text(value, 'id'),
@@ -63,7 +113,7 @@ export const checkpointFromRow = (value: unknown): Checkpoint => {
     source,
     type,
     summary: text(value, 'summary'),
-    ...(nextStep === undefined ? {} : { nextStep }),
+    ...optional('nextStep', optionalText(value, 'next_step')),
     createdAt: text(value, 'created_at'),
   };
 };

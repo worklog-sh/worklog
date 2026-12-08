@@ -1,9 +1,5 @@
 # src/__tests__
 
-Architecture tests that scan the whole source tree.
+Tests that check the whole codebase follows the project rules. For example, nothing outside `storage/sqlite/` is allowed to use SQLite directly.
 
-- `architecture.test.ts` ? fails if production code outside `src/storage/sqlite/` imports a SQLite driver.
-
-## Rules
-
-- Add a test here when a rule in AGENTS.md can be checked mechanically.
+**Rule:** if a rule in `AGENTS.md` can be checked automatically, add a test for it here.

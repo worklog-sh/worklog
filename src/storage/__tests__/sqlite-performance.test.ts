@@ -2,7 +2,7 @@ import path from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
-import { checkpoint, makeTempDir, openRaw, p95, removeDir, thread } from './sqlite-helpers.js';
+import { checkpointCommand, makeTempDir, newThread, openRaw, p95, removeDir } from './sqlite-helpers.js';
 
 const LATENCY_BUDGET_MS = 50;
 const SEEDED_THREADS = 200;
@@ -35,12 +35,28 @@ describe(`SQLite latency with ${SEEDED_CHECKPOINTS} checkpoints`, () => {
     await setup.close();
 
     const raw = openRaw(dbPath);
-    const insertThread = raw.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, NULL, ?, ?)');
-    const insertCheckpoint = raw.prepare('INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, NULL, ?)');
+    const insertProject = raw.prepare('INSERT INTO projects (id, display_name, remote_url, created_at) VALUES (?, ?, NULL, ?)');
+    const insertThread = raw.prepare(
+      'INSERT INTO threads (id, project_id, title, branch, status, created_at, updated_at, completed_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)',
+    );
+    const insertCheckpoint = raw.prepare(
+      'INSERT INTO checkpoints (id, thread_id, source, type, summary, next_step, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
+    );
     raw.transaction(() => {
+      for (let index = 0; index < 10; index += 1) {
+        insertProject.run(`project-${index}`, `Project ${index}`, isoAt(0));
+      }
       for (let index = 0; index < SEEDED_THREADS; index += 1) {
-        const status = index % 4 === 0 ? 'finished' : 'active';
-        insertThread.run(`t-${index}`, `project-${index % 10}`, `Thread ${index}`, status, isoAt(0), isoAt(index));
+        const completed = index % 4 === 0;
+        insertThread.run(
+          `t-${index}`,
+          `project-${index % 10}`,
+          `Thread ${index}`,
+          completed ? 'completed' : 'in_progress',
+          isoAt(0),
+          isoAt(index),
+          completed ? isoAt(index) : null,
+        );
       }
       for (let index = 0; index < SEEDED_CHECKPOINTS; index += 1) {
         const source = index % 3 === 0 ? 'git' : 'agent';
@@ -60,11 +76,25 @@ describe(`SQLite latency with ${SEEDED_CHECKPOINTS} checkpoints`, () => {
 
   it(`keeps p95 under ${LATENCY_BUDGET_MS}ms for every adapter operation`, async () => {
     const results = {
-      upsertThread: await measure((index) => adapter.upsertThread(thread(`perf-${index}`))),
+      createThread: await measure((index) =>
+        adapter.createThread({ ...newThread(`perf-${index}`), projectId: `project-${index % 10}` }),
+      ),
       getThreadById: await measure((index) => adapter.getThreadById(`t-${index}`)),
-      listThreads: await measure((index) => adapter.listThreads({ project: `project-${index % 10}`, status: 'active' })),
-      appendCheckpoint: await measure((index) =>
-        adapter.appendCheckpoint(checkpoint(`sample-${index}`, `t-${index}`, { createdAt: isoAt(SEEDED_CHECKPOINTS + index) })),
+      listThreads: await measure((index) => adapter.listThreads({ projectId: `project-${index % 10}`, status: 'in_progress' })),
+      recordCheckpoint: await measure((index) =>
+        adapter.recordCheckpoint(
+          checkpointCommand(`sample-${index}`, `t-${index * 4 + 1}`, { createdAt: isoAt(SEEDED_CHECKPOINTS + index) }),
+        ),
+      ),
+      resolveAndRecord: await measure((index) =>
+        adapter.recordCheckpoint({
+          checkpoint: { id: `resolve-${index}`, source: 'git', type: 'progress', summary: 'commit', createdAt: isoAt(SEEDED_CHECKPOINTS + index) },
+          target: {
+            kind: 'resolve',
+            project: { key: `project-${index % 10}`, displayName: 'p' },
+            newThread: { id: `new-${index}`, title: 'New' },
+          },
+        }),
       ),
       getCheckpointById: await measure((index) => adapter.getCheckpointById(`seed-${index * 97}`)),
       listByThread: await measure((index) => adapter.listCheckpoints({ threadId: `t-${index}`, limit: 50 })),
@@ -72,7 +102,7 @@ describe(`SQLite latency with ${SEEDED_CHECKPOINTS} checkpoints`, () => {
         adapter.listCheckpoints({ since: isoAt(index * 100), until: isoAt(index * 100 + 3600), limit: 100 }),
       ),
       listBySource: await measure(() => adapter.listCheckpoints({ source: 'git', limit: 50 })),
-      archiveFinishedThreads: await measure((index) => adapter.archiveFinishedThreads(isoAt(index * 4))),
+      archiveCompletedThreads: await measure((index) => adapter.archiveCompletedThreads(isoAt(index * 4), isoAt(SEEDED_CHECKPOINTS))),
     };
 
     for (const [operation, value] of Object.entries(results)) {

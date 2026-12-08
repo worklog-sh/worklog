@@ -3,9 +3,11 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openStorage } from '../open.js';
 import { createCheckpointSpool } from '../spool.js';
+import { openDatabase } from '../sqlite/connection.js';
+import { loadDriver } from '../sqlite/driver.js';
+import { MIGRATIONS } from '../sqlite/migrations.js';
 import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
 import {
-  checkpoint,
   makeTempDir,
   numberArrayField,
   numberField,
@@ -13,7 +15,7 @@ import {
   p95,
   removeDir,
   runWorker,
-  thread,
+  seedThread,
   workerOutput,
   type WorkerResult,
 } from './sqlite-helpers.js';
@@ -62,7 +64,7 @@ describe('SQLite multi-process concurrency', () => {
   const seedSharedThread = async (): Promise<void> => {
     const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
     await adapter.init();
-    await adapter.upsertThread(thread('shared'));
+    await seedThread(adapter, 'shared');
     await adapter.close();
   };
 
@@ -74,8 +76,33 @@ describe('SQLite multi-process concurrency', () => {
     }
     const db = openRaw(dbPath, { readonly: true });
     try {
-      expect(db.pragma('user_version', { simple: true })).toBe(1);
+      expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
       expect(db.pragma('integrity_check', { simple: true })).toBe('ok');
+    } finally {
+      db.close();
+    }
+  }, 60_000);
+
+  it('upgrades a WL-05 (v1) database exactly once when several processes open it at once', async () => {
+    const v1 = openDatabase(await loadDriver(), { type: 'sqlite', dbPath }, MIGRATIONS.slice(0, 1));
+    v1.prepare('INSERT INTO threads VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('t-legacy', 'WorkLog', 'Legacy', 'finished', null, '2025-01-01T00:00:00.000Z', '2025-01-02T00:00:00.000Z');
+    v1.prepare('INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run('c-legacy', 't-legacy', 'git', 'finished', 'done', null, '2025-01-02T00:00:00.000Z');
+    v1.close();
+
+    const results = await Promise.all(Array.from({ length: 4 }, () => runWorker(['init', dbPath])));
+    for (const result of results) {
+      expect(expectSuccess(result)).toEqual({ initialized: true });
+    }
+
+    const db = openRaw(dbPath, { readonly: true });
+    try {
+      expect(db.pragma('user_version', { simple: true })).toBe(MIGRATIONS.length);
+      expect(db.pragma('foreign_key_check')).toEqual([]);
+      expect(db.prepare('SELECT id, project_id, status FROM threads').all())
+        .toEqual([{ id: 't-legacy', project_id: 'worklog', status: 'completed' }]);
+      expect(db.prepare('SELECT count(*) AS n FROM checkpoints').get()).toEqual({ n: 1 });
     } finally {
       db.close();
     }
@@ -191,15 +218,24 @@ describe('SQLite multi-process concurrency', () => {
   it('replays one spool from several processes without duplicates or overwritten thread state', async () => {
     const records = 30;
     const spool = createCheckpointSpool(path.join(directory, 'spool'));
-    const spooledThread = thread('spooled', { createdAt: '2025-01-01T00:00:00.000Z' });
     for (let index = 0; index < records; index += 1) {
       await spool.enqueue({
-        version: 1,
-        thread: spooledThread,
-        checkpoint: checkpoint(`replayed-${String(index).padStart(3, '0')}`, 'spooled', {
-          type: index === records - 1 ? 'finished' : 'progress',
-          createdAt: new Date(Date.UTC(2025, 0, 2, 0, 0, index)).toISOString(),
-        }),
+        version: 2,
+        command: {
+          checkpoint: {
+            id: `replayed-${String(index).padStart(3, '0')}`,
+            source: 'git',
+            type: index === records - 1 ? 'completed' : 'progress',
+            summary: `Replayed ${index}`,
+            createdAt: new Date(Date.UTC(2025, 0, 2, 0, 0, index)).toISOString(),
+          },
+          target: {
+            kind: 'resolve',
+            project: { key: 'worklog', displayName: 'worklog' },
+            branch: 'main',
+            newThread: { id: 'spooled', title: 'Spooled' },
+          },
+        },
       });
     }
 
@@ -215,8 +251,9 @@ describe('SQLite multi-process concurrency', () => {
     await adapter.init();
     try {
       expect(await adapter.listCheckpoints({ threadId: 'spooled', limit: 100 })).toHaveLength(records);
+      expect(await adapter.listThreads({ includeArchived: true })).toHaveLength(1);
       expect(await adapter.getThreadById('spooled')).toMatchObject({
-        status: 'finished',
+        status: 'completed',
         updatedAt: new Date(Date.UTC(2025, 0, 2, 0, 0, records - 1)).toISOString(),
       });
     } finally {

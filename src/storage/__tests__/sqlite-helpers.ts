@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import Database from 'better-sqlite3';
-import type { Checkpoint, Thread } from '../types.js';
+import type { StorageAdapter } from '../adapter.js';
+import type { NewThread, RecordCheckpointCommand, Thread } from '../types.js';
 
 export const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const WORKER_PATH = path.join(REPO_ROOT, 'src', 'storage', '__tests__', 'fixtures', 'concurrent-worker.ts');
@@ -19,28 +20,42 @@ export const openRaw = (dbPath: string, options: Database.Options = {}): Databas
   return new Database(dbPath, options);
 };
 
-export const thread = (id: string, overrides: Partial<Thread> = {}): Thread => ({
+export const T0 = '2025-01-01T00:00:00.000Z';
+
+export const newThread = (id: string, overrides: Partial<NewThread> = {}): NewThread => ({
   id,
-  project: 'worklog',
+  projectId: 'worklog',
   title: `Thread ${id}`,
-  status: 'active',
-  createdAt: '2025-01-01T00:00:00.000Z',
-  updatedAt: '2025-01-01T00:00:00.000Z',
+  createdAt: T0,
   ...overrides,
 });
 
-export const checkpoint = (
+/** Ensures the project exists, then creates the thread. */
+export const seedThread = async (
+  storage: Pick<StorageAdapter, 'ensureProject' | 'createThread'>,
+  id: string,
+  overrides: Partial<NewThread> = {},
+): Promise<Thread> => {
+  const thread = newThread(id, overrides);
+  await storage.ensureProject({ key: thread.projectId, displayName: thread.projectId }, T0);
+  return storage.createThread(thread);
+};
+
+/** A command appending to an existing thread. */
+export const checkpointCommand = (
   id: string,
   threadId: string,
-  overrides: Partial<Checkpoint> = {},
-): Checkpoint => ({
-  id,
-  threadId,
-  source: 'git',
-  type: 'progress',
-  summary: `Checkpoint ${id}`,
-  createdAt: '2025-01-02T00:00:00.000Z',
-  ...overrides,
+  overrides: Partial<RecordCheckpointCommand['checkpoint']> = {},
+): RecordCheckpointCommand => ({
+  checkpoint: {
+    id,
+    source: 'git',
+    type: 'progress',
+    summary: `Checkpoint ${id}`,
+    createdAt: '2025-01-02T00:00:00.000Z',
+    ...overrides,
+  },
+  target: { kind: 'thread', threadId },
 });
 
 export type WorkerResult = {

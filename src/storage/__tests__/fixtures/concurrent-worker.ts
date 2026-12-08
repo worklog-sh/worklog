@@ -17,13 +17,15 @@ const writeCheckpoints = async (path: string, id: string, count: number, pauseMs
   });
   try {
     for (let index = 0; index < count; index += 1) {
-      await storage.appendCheckpoint({
-        id: `cp-${id}-${String(index).padStart(5, '0')}`,
-        threadId: 'shared',
-        source: 'agent',
-        type: 'progress',
-        summary: `worker ${id} write ${index}`,
-        createdAt: new Date(Date.UTC(2025, 0, 2, 0, 0, 0, index)).toISOString(),
+      await storage.recordCheckpoint({
+        checkpoint: {
+          id: `cp-${id}-${String(index).padStart(5, '0')}`,
+          source: 'agent',
+          type: 'progress',
+          summary: `worker ${id} write ${index}`,
+          createdAt: new Date(Date.UTC(2025, 0, 2, 0, 0, 0, index)).toISOString(),
+        },
+        target: { kind: 'thread', threadId: 'shared' },
       });
       if (pauseMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, pauseMs));
@@ -48,7 +50,6 @@ const readCheckpoints = async (path: string, count: number): Promise<void> => {
   print({ reads: count, lastRows: rows });
 };
 
-/** Mirrors the Git hook path: open without replay, append, spool on ConnectionError. */
 /** Polls until other workers have written `rows` checkpoints, so timing starts under real contention. */
 const waitForRows = async (path: string, rows: number): Promise<void> => {
   const { storage } = await openStorage({ type: 'sqlite', dbPath: path }, { replaySpool: false });
@@ -61,6 +62,7 @@ const waitForRows = async (path: string, rows: number): Promise<void> => {
   }
 };
 
+/** Mirrors the Git hook path: open without replay, record, spool on ConnectionError. */
 const hookWrites = async (path: string, id: string, count: number, startAfterRows: number): Promise<void> => {
   const config: SqliteStorageConfig = { type: 'sqlite', dbPath: path, busyTimeoutMs: GIT_HOOK_BUSY_TIMEOUT_MS };
   if (startAfterRows > 0) {
@@ -71,21 +73,23 @@ const hookWrites = async (path: string, id: string, count: number, startAfterRow
 
   for (let index = 0; index < count; index += 1) {
     const record: SpoolRecord = {
-      version: 1,
-      checkpoint: {
-        id: `hook-${id}-${String(index).padStart(5, '0')}`,
-        threadId: 'shared',
-        source: 'git',
-        type: 'progress',
-        summary: `hook ${id} commit ${index}`,
-        createdAt: new Date(Date.UTC(2025, 0, 3, 0, 0, 0, index)).toISOString(),
+      version: 2,
+      command: {
+        checkpoint: {
+          id: `hook-${id}-${String(index).padStart(5, '0')}`,
+          source: 'git',
+          type: 'progress',
+          summary: `hook ${id} commit ${index}`,
+          createdAt: new Date(Date.UTC(2025, 0, 3, 0, 0, 0, index)).toISOString(),
+        },
+        target: { kind: 'thread', threadId: 'shared' },
       },
     };
     const start = performance.now();
     try {
       const { storage } = await openStorage(config, { replaySpool: false });
       try {
-        await storage.appendCheckpoint(record.checkpoint);
+        await storage.recordCheckpoint(record.command);
       } finally {
         await storage.close();
       }

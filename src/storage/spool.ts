@@ -2,8 +2,15 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { StorageAdapter } from './adapter.js';
-import { ConflictError, ConnectionError, StorageError } from './errors.js';
-import type { Checkpoint, Thread } from './types.js';
+import { ConflictError, ConnectionError, StorageError, ValidationError } from './errors.js';
+import { normalizeProjectKey, projectDisplayName } from './project-key.js';
+import type {
+  Checkpoint,
+  CheckpointType,
+  ProjectRef,
+  RecordCheckpointCommand,
+  RecordCheckpointTarget,
+} from './types.js';
 import {
   compareIds,
   isCheckpointSource,
@@ -14,14 +21,28 @@ import {
 export const MAX_SPOOL_FILES = 1000;
 export const DEFAULT_REPLAY_LIMIT = 500;
 const SPOOL_EXTENSION = '.json';
+const LEGACY_PROJECT_KEY = 'legacy-project';
 
 /** A checkpoint a Git hook could not write because the database was locked. Already redacted. */
 export type SpoolRecord = {
-  readonly version: 1;
-  /** Thread to create if it does not exist yet; never overwrites an existing thread. */
-  readonly thread?: Thread;
-  readonly checkpoint: Checkpoint;
+  readonly version: 2;
+  readonly command: RecordCheckpointCommand;
 };
+
+/** WL-05 record shape; still replayed so spools written before an upgrade are not lost. */
+export type LegacySpoolRecord = {
+  readonly version: 1;
+  readonly thread?: {
+    readonly id: string;
+    readonly project: string;
+    readonly title: string;
+    readonly branch?: string;
+    readonly createdAt: string;
+  };
+  readonly checkpoint: Omit<Checkpoint, 'type'> & { readonly type: CheckpointType | 'finished' };
+};
+
+export type AnySpoolRecord = SpoolRecord | LegacySpoolRecord;
 
 export type SpoolReplayResult = {
   applied: number;
@@ -67,85 +88,185 @@ const stringField = (value: Record<string, unknown>, key: string): string | unde
   return typeof field === 'string' ? field : undefined;
 };
 
-const parseCheckpoint = (value: unknown): Checkpoint | null => {
-  if (!isObject(value)) {
-    return null;
-  }
+type CheckpointFields = Omit<Checkpoint, 'threadId' | 'type'>;
+
+const parseCheckpointFields = (value: Record<string, unknown>): CheckpointFields | null => {
   const id = stringField(value, 'id');
-  const threadId = stringField(value, 'threadId');
   const summary = stringField(value, 'summary');
   const createdAt = stringField(value, 'createdAt');
   const nextStep = stringField(value, 'nextStep');
-  const { source, type } = value;
-  if (
-    id === undefined ||
-    threadId === undefined ||
-    summary === undefined ||
-    createdAt === undefined ||
-    !isCheckpointSource(source) ||
-    !isCheckpointType(type)
-  ) {
+  const { source } = value;
+  if (id === undefined || summary === undefined || createdAt === undefined || !isCheckpointSource(source)) {
     return null;
   }
-  return {
-    id,
-    threadId,
-    source,
-    type,
-    summary,
-    ...(nextStep === undefined ? {} : { nextStep }),
-    createdAt,
-  };
+  return { id, source, summary, ...(nextStep === undefined ? {} : { nextStep }), createdAt };
 };
 
-const parseThread = (value: unknown): Thread | null => {
+const parseProjectRef = (value: unknown): ProjectRef | null => {
   if (!isObject(value)) {
     return null;
   }
-  const id = stringField(value, 'id');
-  const project = stringField(value, 'project');
-  const title = stringField(value, 'title');
-  const createdAt = stringField(value, 'createdAt');
-  const updatedAt = stringField(value, 'updatedAt');
+  const key = stringField(value, 'key');
+  const displayName = stringField(value, 'displayName');
+  const remoteUrl = stringField(value, 'remoteUrl');
+  if (key === undefined || displayName === undefined) {
+    return null;
+  }
+  return { key, displayName, ...(remoteUrl === undefined ? {} : { remoteUrl }) };
+};
+
+const parseTarget = (value: unknown): RecordCheckpointTarget | null => {
+  if (!isObject(value)) {
+    return null;
+  }
+  if (value.kind === 'thread') {
+    const threadId = stringField(value, 'threadId');
+    return threadId === undefined ? null : { kind: 'thread', threadId };
+  }
+  if (value.kind !== 'resolve' || !isObject(value.newThread)) {
+    return null;
+  }
+  const project = parseProjectRef(value.project);
   const branch = stringField(value, 'branch');
-  const { status } = value;
-  if (
-    id === undefined ||
-    project === undefined ||
-    title === undefined ||
-    createdAt === undefined ||
-    updatedAt === undefined ||
-    !isThreadStatus(status)
-  ) {
+  const id = stringField(value.newThread, 'id');
+  const title = stringField(value.newThread, 'title');
+  if (project === null || id === undefined || title === undefined) {
     return null;
   }
   return {
-    id,
+    kind: 'resolve',
     project,
-    title,
-    status,
     ...(branch === undefined ? {} : { branch }),
-    createdAt,
-    updatedAt,
+    newThread: { id, title },
   };
 };
 
-export const parseSpoolRecord = (value: unknown): SpoolRecord | null => {
-  if (!isObject(value) || value.version !== 1) {
+const parseCommand = (value: unknown): RecordCheckpointCommand | null => {
+  if (!isObject(value) || !isObject(value.checkpoint)) {
     return null;
   }
-  const checkpoint = parseCheckpoint(value.checkpoint);
-  if (checkpoint === null) {
+  const fields = parseCheckpointFields(value.checkpoint);
+  const { type } = value.checkpoint;
+  const target = parseTarget(value.target);
+  const { status } = value;
+  if (fields === null || !isCheckpointType(type) || target === null) {
     return null;
   }
+  if (status !== undefined && !isThreadStatus(status)) {
+    return null;
+  }
+  return {
+    checkpoint: { ...fields, type },
+    ...(status === undefined ? {} : { status }),
+    target,
+  };
+};
+
+const parseLegacyRecord = (value: Record<string, unknown>): LegacySpoolRecord | null => {
+  if (!isObject(value.checkpoint)) {
+    return null;
+  }
+  const fields = parseCheckpointFields(value.checkpoint);
+  const threadId = stringField(value.checkpoint, 'threadId');
+  const { type: rawType } = value.checkpoint;
+  if (fields === null || threadId === undefined) {
+    return null;
+  }
+  const type: CheckpointType | 'finished' | null =
+    rawType === 'finished' ? 'finished' : isCheckpointType(rawType) ? rawType : null;
+  if (type === null) {
+    return null;
+  }
+  const checkpoint = { ...fields, threadId, type };
   if (value.thread === undefined) {
     return { version: 1, checkpoint };
   }
-  const thread = parseThread(value.thread);
-  return thread === null ? null : { version: 1, thread, checkpoint };
+  if (!isObject(value.thread)) {
+    return null;
+  }
+  const id = stringField(value.thread, 'id');
+  const project = stringField(value.thread, 'project');
+  const title = stringField(value.thread, 'title');
+  const createdAt = stringField(value.thread, 'createdAt');
+  const branch = stringField(value.thread, 'branch');
+  if (id === undefined || project === undefined || title === undefined || createdAt === undefined) {
+    return null;
+  }
+  return {
+    version: 1,
+    thread: { id, project, title, ...(branch === undefined ? {} : { branch }), createdAt },
+    checkpoint,
+  };
 };
 
-type SpoolEntry = { readonly file: string; readonly record: SpoolRecord };
+/** Shape checks only; the adapter validates values and failures are quarantined. */
+export const parseSpoolRecord = (value: unknown): AnySpoolRecord | null => {
+  if (!isObject(value)) {
+    return null;
+  }
+  if (value.version === 1) {
+    return parseLegacyRecord(value);
+  }
+  if (value.version !== 2) {
+    return null;
+  }
+  const command = parseCommand(value.command);
+  return command === null ? null : { version: 2, command };
+};
+
+const checkpointOf = (record: AnySpoolRecord): { id: string; createdAt: string } => {
+  return record.version === 2 ? record.command.checkpoint : record.checkpoint;
+};
+
+const legacyProjectKey = (project: string): string => {
+  try {
+    return normalizeProjectKey(project);
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return LEGACY_PROJECT_KEY;
+    }
+    throw error;
+  }
+};
+
+const applyLegacyRecord = async (storage: StorageAdapter, record: LegacySpoolRecord): Promise<void> => {
+  const { thread, checkpoint } = record;
+  if (thread !== undefined) {
+    const key = legacyProjectKey(thread.project);
+    const project = await storage.ensureProject(
+      { key, displayName: projectDisplayName(thread.project, key) },
+      thread.createdAt,
+    );
+    try {
+      await storage.createThread({
+        id: thread.id,
+        projectId: project.id,
+        title: thread.title,
+        ...(thread.branch === undefined ? {} : { branch: thread.branch }),
+        createdAt: thread.createdAt,
+      });
+    } catch (error) {
+      if (!(error instanceof ConflictError)) {
+        throw error;
+      }
+    }
+  }
+  const { threadId, type, ...fields } = checkpoint;
+  await storage.recordCheckpoint({
+    checkpoint: { ...fields, type: type === 'finished' ? 'completed' : type },
+    target: { kind: 'thread', threadId },
+  });
+};
+
+const applyRecord = async (storage: StorageAdapter, record: AnySpoolRecord): Promise<void> => {
+  if (record.version === 1) {
+    await applyLegacyRecord(storage, record);
+    return;
+  }
+  await storage.recordCheckpoint(record.command);
+};
+
+type SpoolEntry = { readonly file: string; readonly record: AnySpoolRecord };
 
 export const createCheckpointSpool = (directory: string): CheckpointSpool => {
   const failedDirectory = path.join(directory, 'failed');
@@ -215,25 +336,12 @@ export const createCheckpointSpool = (directory: string): CheckpointSpool => {
         entries.push({ file, record });
       }
     }
-    entries.sort(
-      (left, right) =>
-        compareIds(left.record.checkpoint.createdAt, right.record.checkpoint.createdAt) ||
-        compareIds(left.record.checkpoint.id, right.record.checkpoint.id),
-    );
+    entries.sort((left, right) => {
+      const a = checkpointOf(left.record);
+      const b = checkpointOf(right.record);
+      return compareIds(a.createdAt, b.createdAt) || compareIds(a.id, b.id);
+    });
     return { entries, invalid };
-  };
-
-  const applyRecord = async (storage: StorageAdapter, record: SpoolRecord): Promise<void> => {
-    if (record.thread !== undefined) {
-      try {
-        await storage.createThread(record.thread);
-      } catch (error) {
-        if (!(error instanceof ConflictError)) {
-          throw error;
-        }
-      }
-    }
-    await storage.appendCheckpoint(record.checkpoint);
   };
 
   return {
@@ -245,7 +353,7 @@ export const createCheckpointSpool = (directory: string): CheckpointSpool => {
         if ((await listFiles()).length >= MAX_SPOOL_FILES) {
           throw new StorageError('The WorkLog spool is full.');
         }
-        const target = path.join(directory, fileNameFor(record.checkpoint.id));
+        const target = path.join(directory, fileNameFor(record.command.checkpoint.id));
         const temporary = `${target}.tmp-${process.pid}-${randomBytes(4).toString('hex')}`;
         await fs.writeFile(temporary, JSON.stringify(record), { mode: 0o600, flag: 'wx' });
         await fs.rename(temporary, target);

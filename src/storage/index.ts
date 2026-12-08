@@ -2,13 +2,22 @@ export type { StorageAdapter } from './adapter.js';
 export {
   ConflictError,
   ConnectionError,
+  InvalidTransitionError,
   NotFoundError,
   StorageError,
   type StorageErrorCode,
   ValidationError,
 } from './errors.js';
 export { createStorageAdapter } from './factory.js';
+export { applyCheckpoint, isOpenThread } from './lifecycle.js';
 export { InMemoryStorageAdapter } from './memory-adapter.js';
+export {
+  isProjectKey,
+  normalizeProjectKey,
+  PROJECT_KEY_PATTERN,
+  projectDisplayName,
+  stripUrlCredentials,
+} from './project-key.js';
 export {
   GIT_HOOK_BUSY_TIMEOUT_MS,
   openStorage,
@@ -22,7 +31,9 @@ export {
   createCheckpointSpool,
   MAX_SPOOL_FILES,
   spoolDirectoryFor,
+  type AnySpoolRecord,
   type CheckpointSpool,
+  type LegacySpoolRecord,
   type SpoolRecord,
   type SpoolReplayOptions,
   type SpoolReplayResult,
@@ -34,6 +45,14 @@ export type {
   CheckpointSource,
   CheckpointType,
   MemoryStorageConfig,
+  NewThread,
+  OneOrMany,
+  Page,
+  Project,
+  ProjectRef,
+  RecordCheckpointCommand,
+  RecordCheckpointResult,
+  RecordCheckpointTarget,
   SqliteStorageConfig,
   StorageConfig,
   Thread,

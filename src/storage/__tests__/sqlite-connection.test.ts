@@ -7,7 +7,7 @@ import { inspectPragma, openDatabase } from '../sqlite/connection.js';
 import { isSupportedNodeVersion, loadDriver } from '../sqlite/driver.js';
 import { defaultDatabasePath, resolveDatabasePath } from '../sqlite/paths.js';
 import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
-import { makeTempDir, openRaw, removeDir, thread } from './sqlite-helpers.js';
+import { makeTempDir, openRaw, removeDir, seedThread } from './sqlite-helpers.js';
 
 describe('SQLite connection', () => {
   let directory: string;
@@ -58,7 +58,7 @@ describe('SQLite connection', () => {
     const adapter = new SqliteStorageAdapter();
 
     await adapter.init();
-    await adapter.upsertThread(thread('home-thread'));
+    await seedThread(adapter, 'home-thread');
     await adapter.close();
 
     expect(fs.existsSync(path.join(directory, '.worklog', 'log.db'))).toBe(true);
@@ -68,7 +68,7 @@ describe('SQLite connection', () => {
     const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath: path.join(directory, 'log.db') });
 
     await Promise.all([adapter.init(), adapter.init(), adapter.init()]);
-    await adapter.upsertThread(thread('shared'));
+    await seedThread(adapter, 'shared');
     await adapter.init();
     await adapter.close();
     await adapter.close();

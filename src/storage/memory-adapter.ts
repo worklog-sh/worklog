@@ -5,23 +5,29 @@ import {
   NotFoundError,
   ValidationError,
 } from './errors.js';
+import { applyCheckpoint, assertNotArchived, initialThread, isOpenThread } from './lifecycle.js';
 import type {
   Checkpoint,
   CheckpointFilter,
-  CheckpointSource,
-  CheckpointType,
+  NewThread,
+  Project,
+  ProjectRef,
+  RecordCheckpointCommand,
+  RecordCheckpointResult,
   Thread,
   ThreadFilter,
-  ThreadStatus,
 } from './types.js';
 import {
   compareIds,
   compareThreads,
-  nextThreadStatus,
+  normalizeFilterValues,
   timestampValue,
-  validateCheckpoint,
+  validateNewThread,
   validatePagination,
-  validateThread,
+  validateProjectKey,
+  validateProjectRef,
+  validateRecordCommand,
+  validateThreadFilter,
 } from './validation.js';
 
 const clone = <T>(value: T): T => {
@@ -32,65 +38,33 @@ const clone = <T>(value: T): T => {
   }
 };
 
-const matchesValue = <T extends string>(
-  filter: T | readonly T[] | undefined,
-  value: T,
-): boolean => {
-  if (filter === undefined) {
-    return true;
-  }
-
-  return Array.isArray(filter) ? filter.includes(value) : filter === value;
+const matches = <T extends string>(filter: T | readonly T[] | undefined, value: T): boolean => {
+  const values = normalizeFilterValues(filter);
+  return values === undefined || values.includes(value);
 };
 
 const matchesThreadFilter = (thread: Thread, filter: ThreadFilter): boolean => {
   return (
-    matchesValue<ThreadStatus>(filter.status, thread.status) &&
-    (filter.project === undefined || thread.project === filter.project) &&
-    (filter.branch === undefined || thread.branch === filter.branch)
+    (filter.includeArchived === true || thread.archivedAt === undefined) &&
+    (filter.ids === undefined || filter.ids.includes(thread.id)) &&
+    matches(filter.status, thread.status) &&
+    matches(filter.projectId, thread.projectId) &&
+    (filter.branch === undefined || thread.branch === filter.branch) &&
+    (filter.updatedSince === undefined || thread.updatedAt >= filter.updatedSince) &&
+    (filter.updatedBefore === undefined || thread.updatedAt < filter.updatedBefore)
   );
-};
-
-const matchesCheckpointFilter = (
-  checkpoint: Checkpoint,
-  filter: CheckpointFilter,
-): boolean => {
-  if (filter.threadId !== undefined && checkpoint.threadId !== filter.threadId) {
-    return false;
-  }
-
-  if (!matchesValue<CheckpointSource>(filter.source, checkpoint.source)) {
-    return false;
-  }
-
-  if (!matchesValue<CheckpointType>(filter.type, checkpoint.type)) {
-    return false;
-  }
-
-  const createdAt = timestampValue(checkpoint.createdAt, 'Checkpoint.createdAt');
-  if (
-    filter.since !== undefined &&
-    createdAt < timestampValue(filter.since, 'CheckpointFilter.since')
-  ) {
-    return false;
-  }
-
-  if (
-    filter.until !== undefined &&
-    createdAt > timestampValue(filter.until, 'CheckpointFilter.until')
-  ) {
-    return false;
-  }
-
-  return true;
 };
 
 export class InMemoryStorageAdapter implements StorageAdapter {
   readonly kind = 'memory';
 
-  private readonly threads = new Map<string, Thread>();
+  private projects = new Map<string, Project>();
 
-  private readonly checkpoints = new Map<string, Checkpoint>();
+  private aliases = new Map<string, string>();
+
+  private threads = new Map<string, Thread>();
+
+  private checkpoints = new Map<string, Checkpoint>();
 
   private initialized = false;
 
@@ -102,30 +76,79 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     this.initialized = false;
   }
 
-  async upsertThread(thread: Thread): Promise<Thread> {
+  async ensureProject(ref: ProjectRef, createdAt: string): Promise<Project> {
     this.assertInitialized();
-    validateThread(thread);
-
-    const existing = this.threads.get(thread.id);
-    const storedThread = clone({
-      ...thread,
-      createdAt: existing?.createdAt ?? thread.createdAt,
-    });
-
-    this.threads.set(storedThread.id, storedThread);
-    return clone(storedThread);
+    validateProjectRef(ref);
+    timestampValue(createdAt, 'Project.createdAt');
+    return clone(this.ensureProjectIn(this.projects, ref, createdAt));
   }
 
-  async createThread(thread: Thread): Promise<Thread> {
+  async findProject(key: string): Promise<Project | null> {
     this.assertInitialized();
-    validateThread(thread);
+    const project = this.lookupProject(key);
+    return project === undefined ? null : clone(project);
+  }
+
+  async listProjects(): Promise<Project[]> {
+    this.assertInitialized();
+    return [...this.projects.values()]
+      .sort((left, right) => compareIds(left.id, right.id))
+      .map((project) => clone(project));
+  }
+
+  async addProjectAlias(alias: string, projectId: string, createdAt: string): Promise<void> {
+    this.assertInitialized();
+    validateProjectKey(alias, 'alias');
+    timestampValue(createdAt, 'alias createdAt');
+    if (!this.projects.has(projectId)) {
+      throw new NotFoundError('The referenced project does not exist.');
+    }
+    const existing = this.aliases.get(alias);
+    if (existing === projectId) {
+      return;
+    }
+    if (existing !== undefined || this.projects.has(alias)) {
+      throw new ConflictError('The alias is already used by another project.');
+    }
+    this.aliases.set(alias, projectId);
+  }
+
+  async createThread(thread: NewThread): Promise<Thread> {
+    this.assertInitialized();
+    validateNewThread(thread);
     if (this.threads.has(thread.id)) {
       throw new ConflictError('A thread with the same ID already exists.');
     }
+    if (!this.projects.has(thread.projectId)) {
+      throw new NotFoundError('The referenced project does not exist.');
+    }
 
-    const storedThread = clone(thread);
-    this.threads.set(storedThread.id, storedThread);
-    return clone(storedThread);
+    const stored = initialThread(clone(thread));
+    this.threads.set(stored.id, stored);
+    return clone(stored);
+  }
+
+  async updateThreadDetails(
+    id: string,
+    patch: { title?: string; branch?: string | null },
+  ): Promise<Thread> {
+    this.assertInitialized();
+    const thread = this.threads.get(id);
+    if (thread === undefined) {
+      throw new NotFoundError('The referenced thread does not exist.');
+    }
+    assertNotArchived(thread);
+    const { branch: _branch, ...rest } = thread;
+    const branch = patch.branch === undefined ? thread.branch : patch.branch ?? undefined;
+    const updated: Thread = {
+      ...rest,
+      title: patch.title ?? thread.title,
+      ...(branch === undefined ? {} : { branch }),
+    };
+    validateNewThread(updated);
+
+    this.threads.set(id, updated);
+    return clone(updated);
   }
 
   async getThreadById(id: string): Promise<Thread | null> {
@@ -136,23 +159,32 @@ export class InMemoryStorageAdapter implements StorageAdapter {
 
   async listThreads(filter: ThreadFilter = {}): Promise<Thread[]> {
     this.assertInitialized();
-    return [...this.threads.values()]
+    const { limit, offset } = validatePagination(filter);
+    validateThreadFilter(filter);
+    const sorted = [...this.threads.values()]
       .filter((thread) => matchesThreadFilter(thread, filter))
-      .sort(compareThreads)
-      .map((thread) => clone(thread));
+      .sort(compareThreads);
+    if (filter.order === 'asc') {
+      sorted.sort((left, right) =>
+        compareIds(left.updatedAt, right.updatedAt) || compareIds(left.id, right.id));
+    }
+    return sorted.slice(offset, offset + limit).map((thread) => clone(thread));
   }
 
-  async archiveFinishedThreads(before: string): Promise<number> {
+  async archiveCompletedThreads(completedBefore: string, archivedAt: string): Promise<number> {
     this.assertInitialized();
-    const cutoff = timestampValue(before, 'archive cutoff');
+    timestampValue(completedBefore, 'archive cutoff');
+    timestampValue(archivedAt, 'archivedAt');
     let archivedCount = 0;
 
     for (const thread of this.threads.values()) {
       if (
-        thread.status === 'finished' &&
-        timestampValue(thread.updatedAt, 'Thread.updatedAt') < cutoff
+        thread.status === 'completed' &&
+        thread.archivedAt === undefined &&
+        thread.completedAt !== undefined &&
+        thread.completedAt < completedBefore
       ) {
-        this.threads.set(thread.id, { ...thread, status: 'archived' });
+        this.threads.set(thread.id, { ...thread, archivedAt });
         archivedCount += 1;
       }
     }
@@ -160,33 +192,61 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     return archivedCount;
   }
 
-  async appendCheckpoint(checkpoint: Checkpoint): Promise<Checkpoint> {
+  async recordCheckpoint(command: RecordCheckpointCommand): Promise<RecordCheckpointResult> {
     this.assertInitialized();
-    const checkpointTimestamp = validateCheckpoint(checkpoint);
-
-    if (this.checkpoints.has(checkpoint.id)) {
-      throw new ConflictError(`Checkpoint "${checkpoint.id}" already exists.`);
+    validateRecordCommand(command);
+    const input = clone(command);
+    if (this.checkpoints.has(input.checkpoint.id)) {
+      throw new ConflictError('A checkpoint with the same ID already exists.');
     }
 
-    const thread = this.threads.get(checkpoint.threadId);
-    if (thread === undefined) {
-      throw new NotFoundError(`Thread "${checkpoint.threadId}" does not exist.`);
+    // Stage every change on copies, then commit them together.
+    const projects = new Map(this.projects);
+    let current: Thread;
+    let threadCreated = false;
+
+    if (input.target.kind === 'thread') {
+      const existing = this.threads.get(input.target.threadId);
+      if (existing === undefined) {
+        throw new NotFoundError('The referenced thread does not exist.');
+      }
+      current = existing;
+    } else {
+      const { project: ref, branch, newThread } = input.target;
+      const project = this.ensureProjectIn(projects, ref, input.checkpoint.createdAt);
+      const candidates = [...this.threads.values()]
+        .filter((thread) =>
+          thread.projectId === project.id &&
+          thread.archivedAt === undefined &&
+          (branch === undefined || thread.branch === branch))
+        .sort(compareThreads);
+      // A late checkpoint joins the thread that already moved past it instead of opening a new one.
+      const open = candidates.find(isOpenThread) ??
+        candidates.find((thread) => thread.updatedAt > input.checkpoint.createdAt);
+      if (open === undefined) {
+        if (this.threads.has(newThread.id)) {
+          throw new ConflictError('A thread with the same ID already exists.');
+        }
+        current = initialThread({
+          id: newThread.id,
+          projectId: project.id,
+          title: newThread.title,
+          ...(branch === undefined ? {} : { branch }),
+          createdAt: input.checkpoint.createdAt,
+        });
+        threadCreated = true;
+      } else {
+        current = open;
+      }
     }
 
-    const storedCheckpoint = clone(checkpoint);
-    const threadTimestamp = timestampValue(thread.updatedAt, 'Thread.updatedAt');
-    const updatedAt = new Date(Math.max(threadTimestamp, checkpointTimestamp)).toISOString();
-    const updatedThread = clone({
-      ...thread,
-      status: checkpointTimestamp < threadTimestamp
-        ? thread.status
-        : nextThreadStatus(thread.status, checkpoint.type),
-      updatedAt,
-    });
+    const checkpoint: Checkpoint = { ...input.checkpoint, threadId: current.id };
+    const { thread, reopened } = applyCheckpoint(current, checkpoint, input.status);
 
-    this.checkpoints.set(storedCheckpoint.id, storedCheckpoint);
-    this.threads.set(updatedThread.id, updatedThread);
-    return clone(storedCheckpoint);
+    this.projects = projects;
+    this.threads.set(thread.id, thread);
+    this.checkpoints.set(checkpoint.id, checkpoint);
+    return { thread: clone(thread), checkpoint: clone(checkpoint), threadCreated, reopened };
   }
 
   async getCheckpointById(id: string): Promise<Checkpoint | null> {
@@ -204,21 +264,54 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     const until = filter.until === undefined
       ? undefined
       : timestampValue(filter.until, 'CheckpointFilter.until');
+    const threadIds = normalizeFilterValues(filter.threadId);
+    const projectIds = normalizeFilterValues(filter.projectId);
 
-    if (since !== undefined && until !== undefined && since > until) {
-      return [];
+    const matching = [...this.checkpoints.values()].filter((checkpoint) => {
+      const createdAt = Date.parse(checkpoint.createdAt);
+      const projectId = this.threads.get(checkpoint.threadId)?.projectId ?? '';
+      return (
+        (threadIds === undefined || threadIds.includes(checkpoint.threadId)) &&
+        (projectIds === undefined || projectIds.includes(projectId)) &&
+        matches(filter.source, checkpoint.source) &&
+        matches(filter.type, checkpoint.type) &&
+        (since === undefined || createdAt >= since) &&
+        (until === undefined || createdAt <= until)
+      );
+    });
+    matching.sort((left, right) => {
+      const timeOrder = filter.order === 'asc'
+        ? compareIds(left.createdAt, right.createdAt)
+        : compareIds(right.createdAt, left.createdAt);
+      return timeOrder || compareIds(left.id, right.id);
+    });
+
+    return matching.slice(offset, offset + limit).map((checkpoint) => clone(checkpoint));
+  }
+
+  private lookupProject(key: string): Project | undefined {
+    const aliased = this.aliases.get(key);
+    return this.projects.get(aliased ?? key);
+  }
+
+  private ensureProjectIn(
+    projects: Map<string, Project>,
+    ref: ProjectRef,
+    createdAt: string,
+  ): Project {
+    const aliased = this.aliases.get(ref.key);
+    const existing = projects.get(aliased ?? ref.key);
+    if (existing !== undefined) {
+      return existing;
     }
-
-    const matchingCheckpoints = [...this.checkpoints.values()]
-      .filter((checkpoint) => matchesCheckpointFilter(checkpoint, filter))
-      .sort((left, right) => {
-        const leftTime = timestampValue(left.createdAt, 'Checkpoint.createdAt');
-        const rightTime = timestampValue(right.createdAt, 'Checkpoint.createdAt');
-        const timeOrder = filter.order === 'asc' ? leftTime - rightTime : rightTime - leftTime;
-        return timeOrder || compareIds(left.id, right.id);
-      });
-
-    return matchingCheckpoints.slice(offset, offset + limit).map((checkpoint) => clone(checkpoint));
+    const created: Project = {
+      id: ref.key,
+      displayName: ref.displayName,
+      ...(ref.remoteUrl === undefined ? {} : { remoteUrl: ref.remoteUrl }),
+      createdAt,
+    };
+    projects.set(created.id, created);
+    return created;
   }
 
   private assertInitialized(): void {

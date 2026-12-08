@@ -1,6 +1,6 @@
 # .github
 
-Repository automation and agent guidance.
+GitHub setup for the repo.
 
-- `skills/` ? on-demand agent skills; see [skills/README.md](skills/README.md).
-- `workflows/` ? GitHub Actions; see [workflows/README.md](workflows/README.md).
+- `workflows/` ? CI that runs on every PR
+- `skills/` ? extra instructions that AI agents load when they need them

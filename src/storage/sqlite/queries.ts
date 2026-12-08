@@ -6,30 +6,52 @@ export type SqlQuery = {
   readonly params: readonly (string | number)[];
 };
 
-export const THREAD_COLUMNS = 'id, project, title, status, branch, created_at, updated_at';
+export const PROJECT_COLUMNS = 'id, display_name, remote_url, created_at';
+export const THREAD_COLUMNS =
+  'id, project_id, title, branch, status, latest_checkpoint_id, latest_summary, latest_next_step, ' +
+  'created_at, updated_at, completed_at, archived_at';
 export const CHECKPOINT_COLUMNS = 'id, thread_id, source, type, summary, next_step, created_at';
 
-export const UPSERT_THREAD_SQL = `
-INSERT INTO threads (${THREAD_COLUMNS})
-VALUES (?, ?, ?, ?, ?, ?, ?)
-ON CONFLICT (id) DO UPDATE SET
-  project    = excluded.project,
-  title      = excluded.title,
-  status     = excluded.status,
-  branch     = excluded.branch,
-  updated_at = excluded.updated_at
-RETURNING ${THREAD_COLUMNS}`;
+export const SELECT_PROJECT_BY_KEY_SQL = `
+SELECT ${PROJECT_COLUMNS} FROM projects
+WHERE id = coalesce((SELECT project_id FROM project_aliases WHERE alias = ?), ?)`;
+export const INSERT_PROJECT_SQL = `
+INSERT INTO projects (${PROJECT_COLUMNS}) VALUES (?, ?, ?, ?)
+RETURNING ${PROJECT_COLUMNS}`;
+export const LIST_PROJECTS_SQL = `SELECT ${PROJECT_COLUMNS} FROM projects ORDER BY id`;
+export const PROJECT_EXISTS_SQL = 'SELECT 1 AS found FROM projects WHERE id = ?';
+export const SELECT_ALIAS_SQL = 'SELECT project_id FROM project_aliases WHERE alias = ?';
+export const INSERT_ALIAS_SQL =
+  'INSERT INTO project_aliases (alias, project_id, created_at) VALUES (?, ?, ?)';
 
-export const INSERT_THREAD_SQL = `
-INSERT INTO threads (${THREAD_COLUMNS})
-VALUES (?, ?, ?, ?, ?, ?, ?)
-RETURNING ${THREAD_COLUMNS}`;
-
+const THREAD_PLACEHOLDERS = new Array<string>(12).fill('?').join(', ');
+export const INSERT_THREAD_SQL = `INSERT INTO threads (${THREAD_COLUMNS}) VALUES (${THREAD_PLACEHOLDERS})`;
+export const UPDATE_THREAD_SQL = `
+UPDATE threads SET
+  title = ?, branch = ?, status = ?, latest_checkpoint_id = ?, latest_summary = ?,
+  latest_next_step = ?, updated_at = ?, completed_at = ?, archived_at = ?
+WHERE id = ?`;
 export const SELECT_THREAD_SQL = `SELECT ${THREAD_COLUMNS} FROM threads WHERE id = ?`;
-export const SELECT_THREAD_STATE_SQL = 'SELECT status, updated_at FROM threads WHERE id = ?';
-export const UPDATE_THREAD_STATE_SQL = 'UPDATE threads SET status = ?, updated_at = ? WHERE id = ?';
-export const ARCHIVE_THREADS_SQL =
-  "UPDATE threads SET status = 'archived' WHERE status = 'finished' AND updated_at < ?";
+export const SELECT_OPEN_THREAD_SQL = `
+SELECT ${THREAD_COLUMNS} FROM threads
+WHERE project_id = ? AND archived_at IS NULL AND status <> 'completed'
+ORDER BY updated_at DESC, id ASC LIMIT 1`;
+export const SELECT_OPEN_THREAD_ON_BRANCH_SQL = `
+SELECT ${THREAD_COLUMNS} FROM threads
+WHERE project_id = ? AND branch = ? AND archived_at IS NULL AND status <> 'completed'
+ORDER BY updated_at DESC, id ASC LIMIT 1`;
+/** Newest unarchived thread already past a late checkpoint's time; it absorbs the checkpoint unchanged. */
+export const SELECT_NEWER_THREAD_SQL = `
+SELECT ${THREAD_COLUMNS} FROM threads
+WHERE project_id = ? AND archived_at IS NULL AND updated_at > ?
+ORDER BY updated_at DESC, id ASC LIMIT 1`;
+export const SELECT_NEWER_THREAD_ON_BRANCH_SQL = `
+SELECT ${THREAD_COLUMNS} FROM threads
+WHERE project_id = ? AND branch = ? AND archived_at IS NULL AND updated_at > ?
+ORDER BY updated_at DESC, id ASC LIMIT 1`;
+export const ARCHIVE_THREADS_SQL = `
+UPDATE threads SET archived_at = ?
+WHERE status = 'completed' AND archived_at IS NULL AND completed_at < ?`;
 
 export const CHECKPOINT_EXISTS_SQL = 'SELECT 1 AS found FROM checkpoints WHERE id = ?';
 export const INSERT_CHECKPOINT_SQL = `
@@ -43,35 +65,66 @@ const whereClause = (clauses: readonly string[]): string => {
   return clauses.length === 0 ? '' : ` WHERE ${clauses.join(' AND ')}`;
 };
 
-/** Returns null when the filter can match nothing (an empty status array). */
-export const buildThreadQuery = (filter: ThreadFilter): SqlQuery | null => {
-  const clauses: string[] = [];
-  const params: string[] = [];
-
-  const statuses = normalizeFilterValues(filter.status);
-  if (statuses !== undefined) {
-    if (statuses.length === 0) {
-      return null;
-    }
-    clauses.push(`status IN (${placeholders(statuses.length)})`);
-    params.push(...statuses);
+/** Adds `column IN (...)`; returns false when the list is empty and nothing can match. */
+const addIn = (
+  clauses: string[],
+  params: (string | number)[],
+  column: string,
+  values: readonly string[] | undefined,
+): boolean => {
+  if (values === undefined) {
+    return true;
   }
-  if (filter.project !== undefined) {
-    clauses.push('project = ?');
-    params.push(filter.project);
+  if (values.length === 0) {
+    return false;
+  }
+  clauses.push(`${column} IN (${placeholders(values.length)})`);
+  params.push(...values);
+  return true;
+};
+
+/** Returns null when the filter can match nothing (an empty array). */
+export const buildThreadQuery = (
+  filter: ThreadFilter,
+  pagination: { limit: number; offset: number },
+): SqlQuery | null => {
+  const clauses: string[] = [];
+  const params: (string | number)[] = [];
+
+  if (filter.includeArchived !== true) {
+    clauses.push('archived_at IS NULL');
+  }
+  const ok =
+    addIn(clauses, params, 'id', normalizeFilterValues(filter.ids)) &&
+    addIn(clauses, params, 'status', normalizeFilterValues(filter.status)) &&
+    addIn(clauses, params, 'project_id', normalizeFilterValues(filter.projectId));
+  if (!ok) {
+    return null;
   }
   if (filter.branch !== undefined) {
     clauses.push('branch = ?');
     params.push(filter.branch);
   }
+  if (filter.updatedSince !== undefined) {
+    clauses.push('updated_at >= ?');
+    params.push(filter.updatedSince);
+  }
+  if (filter.updatedBefore !== undefined) {
+    clauses.push('updated_at < ?');
+    params.push(filter.updatedBefore);
+  }
 
+  const direction = filter.order === 'asc' ? 'ASC' : 'DESC';
+  params.push(pagination.limit, pagination.offset);
   return {
-    sql: `SELECT ${THREAD_COLUMNS} FROM threads${whereClause(clauses)} ORDER BY updated_at DESC, id ASC`,
+    sql:
+      `SELECT ${THREAD_COLUMNS} FROM threads${whereClause(clauses)}` +
+      ` ORDER BY updated_at ${direction}, id ASC LIMIT ? OFFSET ?`,
     params,
   };
 };
 
-/** Returns null when the filter can match nothing (an empty source or type array). */
+/** Returns null when the filter can match nothing (an empty array). */
 export const buildCheckpointQuery = (
   filter: CheckpointFilter,
   pagination: { limit: number; offset: number },
@@ -79,27 +132,23 @@ export const buildCheckpointQuery = (
   const clauses: string[] = [];
   const params: (string | number)[] = [];
 
-  if (filter.threadId !== undefined) {
-    clauses.push('thread_id = ?');
-    params.push(filter.threadId);
+  const ok =
+    addIn(clauses, params, 'thread_id', normalizeFilterValues(filter.threadId)) &&
+    addIn(clauses, params, 'source', normalizeFilterValues(filter.source)) &&
+    addIn(clauses, params, 'type', normalizeFilterValues(filter.type));
+  if (!ok) {
+    return null;
   }
 
-  const sources = normalizeFilterValues(filter.source);
-  if (sources !== undefined) {
-    if (sources.length === 0) {
+  const projectIds = normalizeFilterValues(filter.projectId);
+  if (projectIds !== undefined) {
+    if (projectIds.length === 0) {
       return null;
     }
-    clauses.push(`source IN (${placeholders(sources.length)})`);
-    params.push(...sources);
-  }
-
-  const types = normalizeFilterValues(filter.type);
-  if (types !== undefined) {
-    if (types.length === 0) {
-      return null;
-    }
-    clauses.push(`type IN (${placeholders(types.length)})`);
-    params.push(...types);
+    clauses.push(
+      `thread_id IN (SELECT id FROM threads WHERE project_id IN (${placeholders(projectIds.length)}))`,
+    );
+    params.push(...projectIds);
   }
 
   if (filter.since !== undefined) {

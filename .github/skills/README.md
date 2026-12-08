@@ -1,8 +1,7 @@
 # Agent skills
 
-Each subfolder is one skill. Its `SKILL.md` is the folder README: frontmatter `name` and `description` tell agents when to load it.
+Each folder is one skill: a focused set of instructions an AI agent loads only when the topic comes up. Its `SKILL.md` explains what it's for.
 
-## Rules
-
-- Keep `AGENTS.md` short; put detailed, situational guidance in a skill and list it in the AGENTS.md skills table.
-- One topic per skill. Write instructions, not background essays.
+**Rules**
+- Keep `AGENTS.md` short. Detailed guidance belongs in a skill.
+- One topic per skill.

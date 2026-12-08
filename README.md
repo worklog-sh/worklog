@@ -1,23 +1,19 @@
 # WorkLog
 
-Local-first, zero-LLM context memory for developers who work across many repos, terminals, and AI agents.
-Phase 1 ships a CLI, SQLite storage, Git hooks, and a local MCP server.
+WorkLog remembers what you're working on across repos, terminals, and AI agents, so you and your agents always know what's active, blocked, and next. Everything stays on your machine, and WorkLog never calls an AI model.
 
-## Requirements
+## Getting started
 
-- Node.js 22.14 or newer (22 and 24 are tested in CI on Ubuntu and Windows).
+You need Node.js 22.14 or newer.
 
-## Scripts
+```
+npm install
+npm test
+```
 
-- `npm test` runs the Vitest suite (test files run one at a time; see `vitest.config.ts`).
-- `npm run typecheck` runs `tsc --noEmit`.
+## Where things are
 
-## Layout
+- `src/` ? the code
+- `.github/` ? CI and agent skills
 
-- `src/` ? source code; see [src/README.md](src/README.md).
-- `.github/` ? agent skills and CI; see [.github/README.md](.github/README.md).
-
-## Rules
-
-- Agent rules: [AGENTS.md](AGENTS.md). Code style: [CODE_STANDARDS.md](CODE_STANDARDS.md).
-- Every folder has a README with its context and rules. Keep it current when the folder changes.
+Every folder has a short README like this one. Rules for agents are in [AGENTS.md](AGENTS.md).

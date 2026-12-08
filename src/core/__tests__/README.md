@@ -1,7 +1,5 @@
 # core tests
 
-Unit tests for `src/core`, using `vi.fn()` stubs of the `StorageAdapter` methods each service needs.
+Tests for `core/`. They use fake storage, so they're fast and never touch the disk.
 
-## Rules
-
-- Do not touch the filesystem or SQLite here; storage behavior is tested in `src/storage/__tests__`.
+**Rule:** storage behavior is tested in `src/storage/__tests__`, not here.
