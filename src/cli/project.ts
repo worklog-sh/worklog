@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
+import { CliError } from './errors.js';
 
-export const GIT_TIMEOUT_MS = 500;
+export const GIT_TIMEOUT_MS = 3000;
 
 export type GitInfo = {
   readonly root?: string;
@@ -19,24 +20,30 @@ export type ResolvedProject = {
   readonly source: ProjectSource;
 };
 
-const git = (args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): Promise<string | undefined> => {
-  return new Promise((resolve) => {
-    execFile('git', [...args], { cwd, env, timeout: GIT_TIMEOUT_MS, windowsHide: true, encoding: 'utf8' }, (error, stdout) => {
+const git = (args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, timeout: number): Promise<string | undefined> => {
+  return new Promise((resolve, reject) => {
+    execFile('git', [...args], { cwd, env, timeout, windowsHide: true, encoding: 'utf8' }, (error, stdout) => {
+      // A timeout must not look like "not a repo", or the note lands in the wrong project.
+      if (error?.killed === true) {
+        reject(new CliError('Could not read Git info in time; pass --project <name>.', { cause: error }));
+        return;
+      }
       const value = stdout.trim();
       resolve(error === null && value !== '' ? value : undefined);
     });
   });
 };
 
-/** Reads repo root, origin URL, and branch in parallel; any failure (no Git, not a repo) yields {}. */
+/** Reads repo root, origin URL, and branch in parallel; no Git or not a repo yields {}, a timeout throws CliError. */
 export const readGitInfo = async (
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
+  timeout: number = GIT_TIMEOUT_MS,
 ): Promise<GitInfo> => {
   const [root, remoteUrl, branch] = await Promise.all([
-    git(['rev-parse', '--show-toplevel'], cwd, env),
-    git(['config', '--get', 'remote.origin.url'], cwd, env),
-    git(['symbolic-ref', '--short', '-q', 'HEAD'], cwd, env),
+    git(['rev-parse', '--show-toplevel'], cwd, env, timeout),
+    git(['config', '--get', 'remote.origin.url'], cwd, env, timeout),
+    git(['symbolic-ref', '--short', '-q', 'HEAD'], cwd, env, timeout),
   ]);
   if (root === undefined) {
     return {};

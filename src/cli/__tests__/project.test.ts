@@ -38,6 +38,11 @@ describe('readGitInfo', () => {
     expect(info).not.toHaveProperty('remoteUrl');
   });
 
+  it('throws instead of guessing when git times out', async () => {
+    git('init', '-q');
+    await expect(readGitInfo(dir, process.env, 1)).rejects.toThrow('Could not read Git info in time');
+  });
+
   it('returns {} outside a repo and when git is not installed', async () => {
     expect(await readGitInfo(dir, { ...process.env, GIT_CEILING_DIRECTORIES: path.dirname(dir) })).toEqual({});
     expect(await readGitInfo(dir, { PATH: '', Path: '' })).toEqual({});

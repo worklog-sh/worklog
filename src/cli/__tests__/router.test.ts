@@ -83,6 +83,9 @@ describe('router', () => {
       expect(await run(['boom'], { commands: [...COMMANDS, failing(error)] })).toMatchObject({ code, stderr });
     }
     expect(await run(['add', '--bogus'])).toMatchObject({ code: 2 });
+    const dashNote = await run(['--no-verify broke the deploy']);
+    expect(dashNote.code).toBe(2);
+    expect(dashNote.stderr).not.toContain('broke the deploy');
     expect(await run(['boom', 'extra'], { commands: [...COMMANDS, stubEntry('boom')] }))
       .toMatchObject({ code: 2, stderr: 'worklog: "boom" does not take positional arguments.' });
   });

@@ -44,10 +44,12 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
     });
   } catch (error) {
     if (isParseArgsError(error)) {
-      // Positional values may be note text, so they are never echoed.
+      // Node quotes the raw argument, which may be note text, so it is never echoed.
       const message = error.code === 'ERR_PARSE_ARGS_UNEXPECTED_POSITIONAL'
         ? `"${entry.name}" does not take positional arguments.`
-        : error.message;
+        : error.code === 'ERR_PARSE_ARGS_UNKNOWN_OPTION'
+          ? `Unknown option. Run "worklog ${entry.name} --help"; for a note starting with "-", use: wl -- "<note>"`
+          : error.message;
       throw new UsageError(message, { cause: error });
     }
     throw error;
