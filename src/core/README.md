@@ -9,6 +9,7 @@ The main WorkLog logic.
 - `config/` — reads `~/.worklogrc` and `WORKLOG_*` env vars
 - `edit-distance.ts` — "did you mean" suggestions for typos
 - `archive.ts` — hides completed threads after 14 days
+- `views/` — read-only views for `read`, `daily`, and `handoff`, shared by the CLI and MCP server
 
 **Rules**
 - Use the storage interface, never SQLite directly.
