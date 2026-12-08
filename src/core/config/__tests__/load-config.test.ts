@@ -1,0 +1,122 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ConfigError, loadConfig, type LoadConfigOptions } from '../index.js';
+
+let home: string;
+
+beforeEach(() => {
+  home = fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-config-'));
+});
+
+afterEach(() => {
+  fs.rmSync(home, { recursive: true, force: true });
+});
+
+const writeRc = (content: string): void => fs.writeFileSync(path.join(home, '.worklogrc'), content);
+
+const load = (options: Partial<LoadConfigOptions> = {}) => {
+  return loadConfig({ env: {}, homeDir: home, cwd: home, ...options });
+};
+
+const configError = (run: () => unknown): ConfigError => {
+  try {
+    run();
+  } catch (error) {
+    if (error instanceof ConfigError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('expected a ConfigError');
+};
+
+describe('loadConfig', () => {
+  it('uses defaults when no file or env is present', () => {
+    expect(load()).toEqual({
+      dbPath: path.join(home, '.worklog', 'log.db'),
+      archiveAfterDays: 14,
+      telemetryEnabled: true,
+      redact: true,
+    });
+  });
+
+  it('applies flags > env > rc > defaults per key', () => {
+    writeRc(JSON.stringify({
+      dbPath: '~/rc.db', defaultProject: 'From RC', archiveAfterDays: 30, telemetryEnabled: false,
+    }));
+    expect(load()).toMatchObject({
+      dbPath: path.join(home, 'rc.db'), defaultProject: 'From RC', archiveAfterDays: 30, telemetryEnabled: false,
+    });
+
+    const env = {
+      WORKLOG_DB_PATH: path.join(home, 'env.db'),
+      WORKLOG_DEFAULT_PROJECT: 'from-env',
+      WORKLOG_ARCHIVE_AFTER_DAYS: '7',
+      WORKLOG_TELEMETRY: 'true',
+    };
+    expect(load({ env })).toMatchObject({
+      dbPath: path.join(home, 'env.db'), defaultProject: 'from-env', archiveAfterDays: 7, telemetryEnabled: true,
+    });
+
+    expect(load({ env, cwd: path.join(home, 'sub'), overrides: { dbPath: 'flag.db' } }).dbPath)
+      .toBe(path.join(home, 'sub', 'flag.db'));
+  });
+
+  it.each([['DO_NOT_TRACK'], ['WORKLOG_NO_TELEMETRY']])('%s=1 disables telemetry over every layer', (name) => {
+    writeRc(JSON.stringify({ telemetryEnabled: true }));
+    expect(load({ env: { [name]: '1', WORKLOG_TELEMETRY: '1' } }).telemetryEnabled).toBe(false);
+  });
+
+  it('treats empty env values as unset', () => {
+    expect(load({ env: { WORKLOG_DB_PATH: '', WORKLOG_DEFAULT_PROJECT: ' ' } }))
+      .toEqual(load());
+  });
+
+  it('reads WORKLOG_CONFIG instead of ~/.worklogrc and requires it to exist', () => {
+    const custom = path.join(home, 'custom.json');
+    fs.writeFileSync(custom, '\uFEFF{"archiveAfterDays": 3}');
+    expect(load({ env: { WORKLOG_CONFIG: custom } }).archiveAfterDays).toBe(3);
+
+    const error = configError(() => load({ env: { WORKLOG_CONFIG: path.join(home, 'missing.json') } }));
+    expect(error.message).toBe('WORKLOG_CONFIG file was not found.');
+  });
+
+  it('reports malformed JSON by location without echoing content or paths', () => {
+    writeRc('{\n  "dbPath": "secret-value",\n  oops\n}');
+    const error = configError(() => load());
+    expect(error.message).toMatch(/^~\/\.worklogrc is not valid JSON \(line 3, column \d+\)\.$/);
+    expect(error.message).not.toContain('secret-value');
+    expect(error.message).not.toContain(home);
+  });
+
+  it.each([
+    ['[]', '~/.worklogrc must contain a JSON object.'],
+    ['{"dbpath": "x"}', '~/.worklogrc: unknown key "dbpath". Did you mean "dbPath"?'],
+    ['{"colour": 1}', '~/.worklogrc: unknown key "colour".'],
+    ['{"dbPath": "relative.db"}', '~/.worklogrc: "dbPath" must be an absolute path or start with "~/".'],
+    ['{"dbPath": 5}', '~/.worklogrc: "dbPath" must be a non-empty string.'],
+    ['{"defaultProject": "!!!"}', '~/.worklogrc: "defaultProject" must contain at least one ASCII letter or digit.'],
+    ['{"archiveAfterDays": 0}', '~/.worklogrc: "archiveAfterDays" must be an integer from 1 to 3650.'],
+    ['{"archiveAfterDays": 2.5}', '~/.worklogrc: "archiveAfterDays" must be an integer from 1 to 3650.'],
+    ['{"telemetryEnabled": "yes"}', '~/.worklogrc: "telemetryEnabled" must be true or false.'],
+    ['{"redact": false}', '~/.worklogrc: "redact" cannot be false; redaction is always on.'],
+  ])('rejects %s', (content, message) => {
+    writeRc(content);
+    expect(configError(() => load()).message).toBe(message);
+  });
+
+  it('accepts redact: true and ignores $schema', () => {
+    writeRc('{"$schema": "./schema.json", "redact": true}');
+    expect(load().redact).toBe(true);
+  });
+
+  it.each([
+    [{ WORKLOG_ARCHIVE_AFTER_DAYS: 'ten' }, 'WORKLOG_ARCHIVE_AFTER_DAYS: "archiveAfterDays" must be an integer from 1 to 3650.'],
+    [{ WORKLOG_TELEMETRY: 'maybe' }, 'WORKLOG_TELEMETRY must be 1, 0, true, or false.'],
+    [{ WORKLOG_DB_PATH: 'relative.db' }, 'WORKLOG_DB_PATH: "dbPath" must be an absolute path or start with "~/".'],
+  ])('rejects invalid env %o', (env, message) => {
+    expect(configError(() => load({ env })).message).toBe(message);
+  });
+});
