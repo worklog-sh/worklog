@@ -1,0 +1,114 @@
+import fs from 'node:fs';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { WorkLogConfig } from '../core/config/index.js';
+import type { ThreadService } from '../core/thread-service.js';
+import type { ReadTextFile } from '../core/views/index.js';
+import type { StorageAdapter } from '../storage/adapter.js';
+import { createDebugLogger, toToolError, type DebugLogger } from './errors.js';
+import {
+  handleGetHandoff,
+  handleLogCheckpoint,
+  handleReadLogs,
+  type McpHandlerDeps,
+} from './handlers.js';
+import {
+  GET_HANDOFF_INPUT_SHAPE,
+  LOG_CHECKPOINT_INPUT_SHAPE,
+  READ_LOGS_INPUT_SHAPE,
+} from './schemas.js';
+
+export const MCP_SERVER_NAME = 'worklog';
+
+export type McpServerDeps = {
+  readonly config: WorkLogConfig;
+  readonly storage: StorageAdapter;
+  readonly threads: ThreadService;
+  readonly cwd?: string;
+  readonly now?: () => Date;
+  readonly readFile?: ReadTextFile;
+  readonly debug?: DebugLogger;
+};
+
+let cachedVersion: string | undefined;
+
+/** Reads package version from package.json (same relative path from src/ and dist/). */
+export const mcpServerVersion = (): string => {
+  if (cachedVersion === undefined) {
+    try {
+      const raw: unknown = JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+      const version = typeof raw === 'object' && raw !== null && 'version' in raw ? raw.version : undefined;
+      cachedVersion = typeof version === 'string' ? version : '0.0.0';
+    } catch {
+      cachedVersion = '0.0.0';
+    }
+  }
+  return cachedVersion;
+};
+
+/** Builds an unconnected MCP server with the three deterministic WorkLog tools. */
+export const createMcpServer = (deps: McpServerDeps): McpServer => {
+  const debug = deps.debug ?? createDebugLogger();
+  const handlerDeps: McpHandlerDeps = {
+    config: deps.config,
+    storage: deps.storage,
+    threads: deps.threads,
+    cwd: deps.cwd ?? process.cwd(),
+    now: deps.now ?? (() => new Date()),
+    ...(deps.readFile === undefined ? {} : { readFile: deps.readFile }),
+  };
+
+  const server = new McpServer({
+    name: MCP_SERVER_NAME,
+    version: mcpServerVersion(),
+  });
+
+  server.registerTool(
+    'log_checkpoint',
+    {
+      description:
+        'Record a WorkLog checkpoint for meaningful milestones only (decisions, blockers, handoffs, completions, or major progress). Do not call on every edit or routine tool call.',
+      inputSchema: LOG_CHECKPOINT_INPUT_SHAPE,
+    },
+    async (input) => {
+      try {
+        return await handleLogCheckpoint(handlerDeps, input);
+      } catch (error) {
+        return toToolError(error, debug);
+      }
+    },
+  );
+
+  server.registerTool(
+    'read_logs',
+    {
+      description:
+        'List WorkLog threads filtered by active state, status, or project. Use before starting work or when asked what is active or blocked.',
+      inputSchema: READ_LOGS_INPUT_SHAPE,
+    },
+    async (input) => {
+      try {
+        return await handleReadLogs(handlerDeps, input);
+      } catch (error) {
+        return toToolError(error, debug);
+      }
+    },
+  );
+
+  server.registerTool(
+    'get_handoff',
+    {
+      description:
+        'Generate a compact (<500 token) copy-ready handoff summary for resuming work or switching agents.',
+      inputSchema: GET_HANDOFF_INPUT_SHAPE,
+    },
+    async (input) => {
+      try {
+        return await handleGetHandoff(handlerDeps, input);
+      } catch (error) {
+        return toToolError(error, debug);
+      }
+    },
+  );
+
+  return server;
+};
