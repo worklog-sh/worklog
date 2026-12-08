@@ -2,10 +2,10 @@
 
 The WorkLog source code.
 
-- `core/` ? the logic: saving progress notes, hiding secrets, archiving old work
+- `core/` — the logic: saving progress notes, hiding secrets, archiving old work, and the `read`/`daily`/`handoff` views
 - `cli/` — the `worklog` and `wl` commands; `bin.ts` starts them
-- `storage/` ? where data is saved
-- `__tests__/` ? checks that the folders follow the project rules
+- `storage/` — where data is saved
+- `__tests__/` — checks that the folders follow the project rules
 
 **Rules**
 - Never call an AI model.

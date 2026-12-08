@@ -118,4 +118,40 @@ describe('SQLite connection', () => {
     expect(isSupportedNodeVersion('v22.13.1')).toBe(false);
     expect(isSupportedNodeVersion('20.19.0')).toBe(false);
   });
+
+  it('opens a fresh database simultaneously across barrier-synchronized worker threads', async () => {
+    const { Worker } = await import('node:worker_threads');
+    const connectionModuleUrl = new URL('../sqlite/connection.ts', import.meta.url).href;
+    const workerCode = `
+      import { parentPort, workerData } from 'node:worker_threads';
+      import Database from 'better-sqlite3';
+      import { inspectPragma, openDatabase } from ${JSON.stringify(connectionModuleUrl)};
+
+      const barrier = new Int32Array(workerData.barrier);
+      Atomics.add(barrier, 0, 1);
+      while (Atomics.load(barrier, 0) < workerData.count) {}
+
+      const db = openDatabase(Database, { type: 'sqlite', dbPath: workerData.dbPath, busyTimeoutMs: 5000 });
+      const busyTimeout = inspectPragma(db, 'busy_timeout');
+      db.close();
+      parentPort.postMessage({ busyTimeout });
+    `;
+    const count = 6;
+    const dbPath = path.join(directory, 'barrier.db');
+    const barrier = new SharedArrayBuffer(4);
+    const results = await Promise.all(
+      Array.from({ length: count }, () =>
+        new Promise<{ busyTimeout: unknown }>((resolve, reject) => {
+          const worker = new Worker(workerCode, {
+            eval: true,
+            execArgv: ['--import', 'tsx'],
+            workerData: { barrier, count, dbPath },
+          });
+          worker.once('message', (msg: { busyTimeout: unknown }) => resolve(msg));
+          worker.once('error', reject);
+        }),
+      ),
+    );
+    expect(results).toEqual(Array.from({ length: count }, () => ({ busyTimeout: 5000 })));
+  });
 });

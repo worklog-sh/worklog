@@ -2,6 +2,10 @@
 
 The SQLite version of storage. Your data lives in `~/.worklog/log.db`. This is the only folder allowed to use SQLite directly.
 
+## Opening
+
+When several processes open a brand-new database at the same moment, SQLite can return `SQLITE_BUSY` immediately while switching the file into WAL mode instead of waiting for `busy_timeout`. `openDatabase` checks `journal_mode` before requesting WAL and retries busy errors until the configured timeout expires.
+
 ## Migrations
 
 A migration is one numbered change to the database structure.

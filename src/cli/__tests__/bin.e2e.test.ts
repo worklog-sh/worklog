@@ -57,6 +57,10 @@ describe('dist/bin.js', () => {
     }
     const median = timings.map((run) => run.ms).sort((a, b) => a - b)[1] ?? Infinity;
     expect(median).toBeLessThan(MAX_RUN_MS);
+
+    expect(cli('read', '--active', '--jsonl').stdout.split('\n')).toHaveLength(1);
+    expect(cli('daily', '-p', 'e2e').stdout).toContain('## e2e');
+    expect(cli('handoff', '-p', 'e2e').stdout).toContain('## WorkLog handoff:');
   });
 
   it('exits 2 on invalid usage and 1 on a malformed config file', () => {
