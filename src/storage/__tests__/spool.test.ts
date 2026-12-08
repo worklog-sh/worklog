@@ -84,6 +84,35 @@ describe('checkpoint spool', () => {
     expect(result).toEqual({ applied: 0, duplicates: 0, quarantined: 0, remaining: 1 });
   });
 
+  it('writes atomically: one file per checkpoint ID, no leftover temp files, partial writes ignored', async () => {
+    const spool = createCheckpointSpool(spoolDir);
+    await spool.enqueue(record('same', '2025-01-02T00:00:00.000Z'));
+    await spool.enqueue(record('same', '2025-01-02T00:00:00.000Z'));
+    fs.writeFileSync(path.join(spoolDir, 'interrupted.json.tmp-1-abcd'), '{"version":1,"chec');
+
+    const names = fs.readdirSync(spoolDir);
+    expect(names.filter((name) => name.endsWith('.json'))).toHaveLength(1);
+    expect(names.filter((name) => name.includes('.tmp-') && name !== 'interrupted.json.tmp-1-abcd')).toEqual([]);
+
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    expect(await spool.replay(storage)).toEqual({ applied: 1, duplicates: 0, quarantined: 0, remaining: 0 });
+  });
+
+  it.skipIf(process.platform === 'win32')('restricts spool and database file permissions', async () => {
+    const dbPath = path.join(directory, 'log.db');
+    const opened = await openStorage({ type: 'sqlite', dbPath });
+    await opened.storage.close();
+    await createCheckpointSpool(spoolDir).enqueue(record('private', '2025-01-02T00:00:00.000Z'));
+
+    const mode = (target: string): number => fs.statSync(target).mode & 0o777;
+    expect(mode(dbPath)).toBe(0o600);
+    expect(mode(spoolDir)).toBe(0o700);
+    for (const name of fs.readdirSync(spoolDir)) {
+      expect(mode(path.join(spoolDir, name))).toBe(0o600);
+    }
+  });
+
   it('rejects writes once the spool is full', async () => {
     fs.mkdirSync(spoolDir, { recursive: true });
     for (let index = 0; index < MAX_SPOOL_FILES; index += 1) {

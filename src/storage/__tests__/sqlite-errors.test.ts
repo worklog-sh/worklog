@@ -9,7 +9,9 @@ import {
   ValidationError,
 } from '../errors.js';
 import { translateSqliteError } from '../sqlite/errors.js';
+import { buildCheckpointQuery } from '../sqlite/queries.js';
 import { SqliteStorageAdapter } from '../sqlite/sqlite-adapter.js';
+import type { CheckpointFilter } from '../types.js';
 import { checkpoint, makeTempDir, openRaw, removeDir, thread } from './sqlite-helpers.js';
 
 const sqliteError = (code: string): Error => new Database.SqliteError(`synthetic ${code}`, code);
@@ -35,7 +37,20 @@ describe('SQLite error translation', () => {
     expect(translated.cause).toBeInstanceOf(Database.SqliteError);
   });
 
-  it.each(['SQLITE_CORRUPT', 'SQLITE_IOERR_SHORT_READ', 'SQLITE_FULL', 'SQLITE_CONSTRAINT_TRIGGER'])(
+  it.each(['EACCES', 'EROFS', 'ENOTDIR', 'EPERM'])('maps filesystem error %s to ConnectionError', (code) => {
+    expect(translateSqliteError(Object.assign(new Error(code), { code }))).toBeInstanceOf(ConnectionError);
+  });
+
+  it.each([
+    'SQLITE_CORRUPT',
+    'SQLITE_CORRUPT_INDEX',
+    'SQLITE_IOERR_SHORT_READ',
+    'SQLITE_FULL',
+    'SQLITE_NOMEM',
+    'SQLITE_CONSTRAINT_TRIGGER',
+    'SQLITE_CONSTRAINT_COMMITHOOK',
+    'SQLITE_MISUSE',
+  ])(
     'maps %s to a generic StorageError',
     (code) => {
       const translated = translateSqliteError(sqliteError(code));
@@ -91,6 +106,13 @@ describe('SQLite adapter errors', () => {
     }
   });
 
+  it('maps a real primary-key violation to ConflictError', async () => {
+    const error = await adapter.createThread(thread('thread-1')).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ConflictError);
+    expect(error).toMatchObject({ cause: { code: 'SQLITE_CONSTRAINT_PRIMARYKEY' } });
+  });
+
   it('maps a held write lock to ConnectionError after the busy timeout', async () => {
     const raw = openRaw(dbPath);
     raw.exec('BEGIN IMMEDIATE');
@@ -113,6 +135,33 @@ describe('SQLite adapter errors', () => {
     await expect(new SqliteStorageAdapter({ type: 'sqlite', dbPath: garbage }).init()).rejects.toBeInstanceOf(
       ConnectionError,
     );
+  });
+
+  it('never plans a full checkpoints table scan for adapter queries', () => {
+    const raw = openRaw(dbPath, { readonly: true });
+    try {
+      const filters: CheckpointFilter[] = [
+        {},
+        { threadId: 'thread-1' },
+        { threadId: 'thread-1', order: 'asc' },
+        { since: '2025-01-01T00:00:00.000Z', until: '2025-02-01T00:00:00.000Z' },
+        { source: ['git', 'agent'], type: 'progress' },
+      ];
+      for (const filter of filters) {
+        const query = buildCheckpointQuery(filter, { limit: 50, offset: 0 });
+        expect(query).not.toBeNull();
+        const details = raw
+          .prepare(`EXPLAIN QUERY PLAN ${query?.sql ?? ''}`)
+          .all(...(query?.params ?? []))
+          .map((row) => (typeof row === 'object' && row !== null && 'detail' in row ? String(row.detail) : ''));
+        expect(details, JSON.stringify(filter)).not.toContain('SCAN checkpoints');
+        // A full sort is forbidden. Ascending order may add "USE TEMP B-TREE FOR LAST TERM OF ORDER BY",
+        // which only reorders equal-timestamp rows to keep the ID ASC tie-break contract.
+        expect(details.join('\n'), JSON.stringify(filter)).not.toMatch(/USE TEMP B-TREE FOR ORDER BY/);
+      }
+    } finally {
+      raw.close();
+    }
   });
 
   it('uses the indexes for hot queries', () => {

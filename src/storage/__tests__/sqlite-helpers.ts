@@ -79,3 +79,29 @@ export const workerOutput = (result: WorkerResult): unknown => {
     throw new Error(`Worker output was not JSON (exit ${result.exitCode}): ${result.stdout}\n${result.stderr}`);
   }
 };
+
+export const p95 = (samples: readonly number[]): number => {
+  const sorted = [...samples].sort((left, right) => left - right);
+  return sorted[Math.ceil(sorted.length * 0.95) - 1] ?? Number.POSITIVE_INFINITY;
+};
+
+/** Reads a numeric array field from parsed worker output. */
+export const numberArrayField = (value: unknown, key: string): number[] => {
+  if (typeof value !== 'object' || value === null || !(key in value)) {
+    throw new Error(`Worker output has no ${key} field.`);
+  }
+  const field: unknown = Reflect.get(value, key);
+  if (!Array.isArray(field) || !field.every((item) => typeof item === 'number')) {
+    throw new Error(`Worker output field ${key} is not a number array.`);
+  }
+  return field.filter((item): item is number => typeof item === 'number');
+};
+
+/** Reads a numeric field from parsed worker output. */
+export const numberField = (value: unknown, key: string): number => {
+  const field: unknown = typeof value === 'object' && value !== null ? Reflect.get(value, key) : undefined;
+  if (typeof field !== 'number') {
+    throw new Error(`Worker output field ${key} is not a number.`);
+  }
+  return field;
+};
