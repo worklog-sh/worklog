@@ -1,12 +1,26 @@
 {
-  "name": "worklog-storage",
+  "name": "@worklog-sh/worklog",
   "version": "0.1.0",
-  "private": true,
+  "description": "Local-first context memory for developers and their AI agents.",
+  "license": "Apache-2.0",
   "type": "module",
+  "bin": {
+    "worklog": "./dist/bin.js",
+    "wl": "./dist/bin.js"
+  },
+  "files": [
+    "dist"
+  ],
   "engines": {
     "node": ">=22.14.0"
   },
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "build": "npm run clean && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

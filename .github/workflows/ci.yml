@@ -27,3 +27,37 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
+
+  # Installs the packed tarball globally and runs the real `worklog`/`wl` commands (shebang, bin shims, native driver).
+  package-smoke:
+    name: package smoke / ${{ matrix.os }} / Node ${{ matrix.node }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: [22, 24]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm pack
+      - name: Check shebang line ending
+        run: |
+          tar -xzf worklog-sh-worklog-*.tgz package/dist/bin.js
+          if head -n 1 package/dist/bin.js | grep -q $'\r'; then echo "dist/bin.js shebang has CRLF"; exit 1; fi
+      - run: npm install -g ./worklog-sh-worklog-*.tgz
+      - name: Run installed commands
+        env:
+          WORKLOG_DB_PATH: ${{ runner.temp }}/worklog-smoke/log.db
+        run: |
+          worklog --version
+          wl --help
+          wl "ci smoke note" -p smoke
+          worklog add "ci smoke done" -p smoke -s completed

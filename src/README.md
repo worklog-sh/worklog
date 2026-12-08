@@ -3,7 +3,7 @@
 The WorkLog source code.
 
 - `core/` ? the logic: saving progress notes, hiding secrets, archiving old work
-- `cli/` — the `worklog` and `wl` commands
+- `cli/` — the `worklog` and `wl` commands; `bin.ts` starts them
 - `storage/` ? where data is saved
 - `__tests__/` ? checks that the folders follow the project rules
 
