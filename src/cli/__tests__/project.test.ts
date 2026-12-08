@@ -12,7 +12,8 @@ const git = (...args: string[]): void => {
 };
 
 beforeEach(() => {
-  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-git-')));
+  // .native expands Windows 8.3 short names (e.g. RUNNER~1) the way Git reports them.
+  dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-git-')));
 });
 
 afterEach(() => {
