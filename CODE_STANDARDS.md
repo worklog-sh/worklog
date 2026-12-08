@@ -33,7 +33,7 @@ These standards guide the TypeScript CLI package as it is built. Revisit open de
 - Keep functions focused, make side effects visible, and avoid hidden global state.
 - Prefer clear control flow over clever or overly compact code.
 - Add comments only to explain non-obvious intent or constraints. One line max; if more is needed, write it in the folder README and reference it (`see src/storage/README.md#git-hooks`).
-- Every folder has a `README.md` with its context and rules. Update it in the same change as the folder.
+- Every folder has a short, plain-language `README.md` with its context and rules. Write it for a human reader and update it in the same change as the folder.
 
 ## Errors and process lifecycle
 
