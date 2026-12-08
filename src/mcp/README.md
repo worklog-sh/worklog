@@ -1,0 +1,10 @@
+# MCP Server (`src/mcp/`)
+
+Local stdio Model Context Protocol server exposing WorkLog's deterministic tools (`log_checkpoint`, `read_logs`, `get_handoff`) to external AI agents (Cursor, Claude Code, Copilot, Gemini, etc.).
+
+## Rules
+
+- **Zero LLM calls.** Every tool is a thin, deterministic adapter over `ThreadService` and `src/core/views/`.
+- **Storage isolation.** Never import SQLite or call `openStorage` directly; `startMcpServer` opens storage through `openApp(config)` in `src/core/app.ts` unless a `StorageAdapter` is injected.
+- **Strict stdio hygiene.** `stdout` carries only JSON-RPC frames from `StdioServerTransport`. Never write logs, banners, or warnings to `stdout`. Diagnostics go to `stderr` only when `WORKLOG_DEBUG=1` and omit user text and file paths.
+- **Graceful shutdown.** `SIGINT`, `SIGTERM`, and `stdin` EOF close the MCP server and owned storage cleanly without hanging the process.
