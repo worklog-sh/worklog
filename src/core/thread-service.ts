@@ -9,7 +9,7 @@ import type {
   RecordCheckpointResult,
   ThreadStatus,
 } from '../storage/types.js';
-import { redactText, type RedactionOptions } from './redaction.js';
+import { redactWithReport, type RedactionOptions } from './redaction/index.js';
 
 const TITLE_MAX_LENGTH = 80;
 
@@ -42,8 +42,12 @@ export type ThreadServiceOptions = {
   redaction?: RedactionOptions;
 };
 
+export type RecordResult = RecordCheckpointResult & {
+  readonly redactedRules?: readonly string[];
+};
+
 export type ThreadService = {
-  record(input: RecordInput): Promise<RecordCheckpointResult>;
+  record(input: RecordInput): Promise<RecordResult>;
 };
 
 const DEFAULT_TYPE_FOR_STATUS: Record<ThreadStatus, CheckpointType> = {
@@ -56,14 +60,22 @@ const defaultTitle = (summary: string): string => {
   return summary.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX_LENGTH);
 };
 
-/** Pure mapping from capture input to a storage command; redacts all free text. */
-export const toRecordCommand = (
+const buildRecordCommand = (
   input: RecordInput,
   context: { id: string; threadId: string; createdAt: string; redaction?: RedactionOptions },
-): RecordCheckpointCommand => {
-  const redact = (text: string): string => redactText(text, context.redaction);
+): { command: RecordCheckpointCommand; redactedRules: readonly string[] } => {
+  const matchedRules = new Set<string>();
+  const redact = (text: string): string => {
+    const report = redactWithReport(text, context.redaction);
+    for (const ruleId of report.ruleIds) {
+      matchedRules.add(ruleId);
+    }
+    return report.text;
+  };
+
   const summary = redact(input.summary);
-  const nextStep = input.nextStep === undefined ? undefined : redact(input.nextStep);
+  const rawNextStep = input.nextStep?.trim();
+  const nextStep = rawNextStep === undefined || rawNextStep === '' ? undefined : redact(rawNextStep);
   const type = input.type ?? (input.status === undefined ? 'progress' : DEFAULT_TYPE_FOR_STATUS[input.status]);
 
   const checkpoint = {
@@ -77,7 +89,10 @@ export const toRecordCommand = (
   const status = input.status === undefined ? {} : { status: input.status };
 
   if (input.threadId !== undefined) {
-    return { checkpoint, ...status, target: { kind: 'thread', threadId: input.threadId } };
+    return {
+      command: { checkpoint, ...status, target: { kind: 'thread', threadId: input.threadId } },
+      redactedRules: [...matchedRules],
+    };
   }
 
   const remoteUrl = input.remoteUrl === undefined ? undefined : stripUrlCredentials(input.remoteUrl);
@@ -87,37 +102,48 @@ export const toRecordCommand = (
   }
   const key = normalizeProjectKey(rawProject);
   const displayName = projectDisplayName(input.project ?? rawProject, key);
+  const title = input.title === undefined ? defaultTitle(summary) : redact(input.title);
   return {
-    checkpoint,
-    ...status,
-    target: {
-      kind: 'resolve',
-      project: {
-        key,
-        displayName,
-        ...(remoteUrl === undefined ? {} : { remoteUrl }),
-      },
-      ...(input.branch === undefined ? {} : { branch: input.branch }),
-      newThread: {
-        id: context.threadId,
-        title: input.title === undefined ? defaultTitle(summary) : redact(input.title),
+    command: {
+      checkpoint,
+      ...status,
+      target: {
+        kind: 'resolve',
+        project: {
+          key,
+          displayName,
+          ...(remoteUrl === undefined ? {} : { remoteUrl }),
+        },
+        ...(input.branch === undefined ? {} : { branch: input.branch }),
+        newThread: {
+          id: context.threadId,
+          title,
+        },
       },
     },
+    redactedRules: [...matchedRules],
   };
 };
+
+/** Pure mapping from capture input to a storage command; redacts all free text. */
+export const toRecordCommand = (
+  input: RecordInput,
+  context: { id: string; threadId: string; createdAt: string; redaction?: RedactionOptions },
+): RecordCheckpointCommand => buildRecordCommand(input, context).command;
 
 export const createThreadService = (options: ThreadServiceOptions): ThreadService => {
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? randomUUID;
   return {
-    record(input) {
-      const command = toRecordCommand(input, {
+    async record(input) {
+      const { command, redactedRules } = buildRecordCommand(input, {
         id: input.id ?? newId(),
         threadId: newId(),
         createdAt: input.createdAt ?? now().toISOString(),
         ...(options.redaction === undefined ? {} : { redaction: options.redaction }),
       });
-      return options.storage.recordCheckpoint(command);
+      const result = await options.storage.recordCheckpoint(command);
+      return redactedRules.length === 0 ? result : { ...result, redactedRules };
     },
   };
 };

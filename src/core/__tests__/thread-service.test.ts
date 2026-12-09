@@ -21,7 +21,7 @@ describe('redactText', () => {
     expect(result).not.toContain('developer@example.test');
     expect(result).not.toContain('private-material');
     expect(result).not.toContain('WORKLOG_TOKEN=example-value');
-    expect(result.match(/\[REDACTED\]/g)).toHaveLength(5);
+    expect(result.match(/\[REDACTED:[A-Z0-9_]+\]/g)).toHaveLength(5);
   });
 
   it('applies configured custom patterns', () => {
@@ -29,7 +29,7 @@ describe('redactText', () => {
       redactText('ticket-12345 ticket-67890', {
         customPatterns: [/ticket-\d+/],
       }),
-    ).toBe('[REDACTED] [REDACTED]');
+    ).toBe('[REDACTED:CUSTOM] [REDACTED:CUSTOM]');
   });
 
   it('redacts values under quoted credential keys in JSON', () => {
@@ -39,7 +39,7 @@ describe('redactText', () => {
     expect(result).not.toContain('example-secret');
     expect(result).not.toContain('suffix');
     expect(result).not.toContain('other-secret');
-    expect(result.match(/\[REDACTED\]/g)).toHaveLength(2);
+    expect(result.match(/\[REDACTED:SECRET\]/g)).toHaveLength(2);
   });
 
   it('redacts recognizable AWS, Google, and provider API-key formats', () => {
@@ -51,7 +51,7 @@ describe('redactText', () => {
     ].join(' ');
 
     expect(redactText(credentials)).toBe(
-    '[REDACTED] [REDACTED] [REDACTED] [REDACTED]',
+    '[REDACTED:AWS_KEY] [REDACTED:GOOGLE_KEY] [REDACTED:OPENAI_KEY] [REDACTED:GITHUB_TOKEN]',
     );
   });
 });
@@ -72,10 +72,18 @@ describe('toRecordCommand', () => {
     );
 
     expect(command.checkpoint).toMatchObject({
-      summary: 'Contact [REDACTED]',
-      nextStep: 'Use api_key=[REDACTED]',
+      summary: 'Contact [REDACTED:EMAIL]',
+      nextStep: 'Use api_key=[REDACTED:SECRET]',
     });
-    expect(command.target).toMatchObject({ newThread: { title: 'Mail [REDACTED]' } });
+    expect(command.target).toMatchObject({ newThread: { title: 'Mail [REDACTED:EMAIL]' } });
+  });
+
+  it('normalizes omitted or blank nextStep to undefined', () => {
+    const blank = toRecordCommand(
+      { source: 'manual', project: 'worklog', summary: 'Quick note', nextStep: '   ' },
+      CONTEXT,
+    );
+    expect('nextStep' in blank.checkpoint).toBe(false);
   });
 
   it('defaults the type from the status and the title from the redacted summary', () => {
@@ -172,5 +180,21 @@ describe('createThreadService', () => {
       id: 'git-commit-abc123',
       createdAt: '2025-03-01T00:00:00.000Z',
     });
+  });
+
+  it('surfaces redactedRules when redaction occurs and omits it when clean', async () => {
+    const recordCheckpoint = vi.fn(async (command: RecordCheckpointCommand) => ({ command }) as unknown as RecordCheckpointResult);
+    const service = createThreadService({ storage: { recordCheckpoint }, newId: () => 'id-1' });
+
+    const clean = await service.record({ source: 'manual', project: 'worklog', summary: 'Clean note' });
+    expect('redactedRules' in clean).toBe(false);
+
+    const redacted = await service.record({
+      source: 'manual',
+      project: 'worklog',
+      summary: 'Connected to 10.0.0.5',
+      nextStep: 'Email dev@example.com',
+    });
+    expect(redacted.redactedRules).toEqual(['PRIVATE_IPV4', 'EMAIL_ADDRESS']);
   });
 });

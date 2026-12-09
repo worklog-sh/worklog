@@ -41,7 +41,8 @@ describe('buildDailyView', () => {
     await seed(storage, { thread: 'api-1', project: 'api', at: hoursAgo(1) });
 
     const view = await buildDailyView(storage, { project: 'WorkLog' }, NOW);
-    expect(renderDailyMarkdown(view, NOW)).toBe([
+    const markdown = renderDailyMarkdown(view, NOW);
+    expect(markdown).toBe([
       '# Daily briefing · 2026-12-08 · 1 blocked · 1 in progress · 1 stale',
       '## worklog',
       '- [BLOCKED] Fix spool (wl-block) · updated 2026-12-07 10:00Z (26h)',
@@ -49,9 +50,10 @@ describe('buildDailyView', () => {
       '  Next: Add retry',
       '- [IN PROGRESS] [STALE] Read engine (wl-stale) · updated 2026-12-04 12:00Z (4d)',
       '  Summary: Draft types',
-      '  Next: (none set)',
       '',
     ].join('\n'));
+    expect(markdown).not.toContain('null');
+    expect(markdown).not.toContain('undefined');
   });
 
   it('renders an empty state when nothing is active', async () => {

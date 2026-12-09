@@ -55,18 +55,20 @@ describe('buildReadView', () => {
 });
 
 describe('read formatting', () => {
-  it('renders compact Markdown with placeholders', async () => {
+  it('renders compact Markdown and omits missing next steps', async () => {
     const view = await buildReadView(await seeded(), { statuses: ['in_progress', 'blocked'], project: 'worklog' }, NOW);
-    expect(renderReadMarkdown(view)).toBe([
+    const markdown = renderReadMarkdown(view);
+    expect(markdown).toBe([
       '# WorkLog read · 2 threads · status: in_progress,blocked · project: worklog',
       '- [in_progress] worklog · Title wl-progress · 2026-12-08 10:00Z · wl-progr',
       '  summary: Drafting views',
-      '  next: (none set)',
       '- [blocked] worklog · Title wl-blocked · 2026-12-08 07:00Z · wl-block',
       '  summary: Spool replay drops rows',
       '  next: Add retry',
       '',
     ].join('\n'));
+    expect(markdown).not.toContain('null');
+    expect(markdown).not.toContain('undefined');
   });
 
   it('renders an empty state', async () => {

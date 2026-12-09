@@ -44,14 +44,16 @@ describe('buildHandoffView', () => {
     expect(view.budget.usedChars).toBe(codePointLength(view.markdown));
   });
 
-  it('respects --limit and marks missing next steps', async () => {
+  it('respects --limit and omits the Next step section when nextStep is null', async () => {
     const storage = await createStorage();
     for (let index = 0; index < 8; index += 1) {
       await seed(storage, { thread: 't1', summary: `Step ${index}`, at: hoursAgo(20 - index) });
     }
     const view = await buildHandoffView(storage, { threadId: 't1' }, { limit: 2 }, NOW);
     expect(view.checkpoints.map(({ summary }) => summary)).toEqual(['Step 6', 'Step 5']);
-    expect(view.markdown).toContain('### Next step\n(none set)\n');
+    expect(view.markdown).not.toContain('### Next step');
+    expect(view.markdown).not.toContain('null');
+    expect(view.markdown).toContain('Review the latest summary above and confirm next actions with the user.');
     expect(view.thread?.nextStep).toBeNull();
   });
 

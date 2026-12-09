@@ -6,7 +6,6 @@ const READ_TEXT_MAX = 160;
 const DAILY_TEXT_MAX = 200;
 
 export const NO_SUMMARY = '(no summary)';
-export const NO_NEXT_STEP = '(none set)';
 
 const STATUS_LABEL: Record<ThreadView['status'], string> = {
   blocked: 'BLOCKED',
@@ -39,10 +38,11 @@ export const renderReadMarkdown = (view: ReadView): string => {
       ...(thread.stale ? ['[STALE]'] : []),
       ...(thread.archived ? ['[archived]'] : []),
     ].join(' ');
+    const nextStep = thread.nextStep?.trim();
     return [
       `- ${flags} ${thread.projectName} · ${clip(thread.title, 80)} · ${formatTimestamp(thread.updatedAt)} · ${shortId(thread.id)}`,
       `  summary: ${textOr(thread.summary, NO_SUMMARY, READ_TEXT_MAX)}`,
-      `  next: ${textOr(thread.nextStep, NO_NEXT_STEP, READ_TEXT_MAX)}`,
+      ...(nextStep === undefined || nextStep === '' ? [] : [`  next: ${clip(nextStep, READ_TEXT_MAX)}`]),
     ];
   });
   return lines([
@@ -64,11 +64,14 @@ export const renderDailyMarkdown = (view: DailyView, now: Date): string => {
   const { blocked, inProgress, stale } = view.totals;
   const body = view.projects.flatMap((project) => [
     `## ${projectLabel(project.projectName, project.projectId)}`,
-    ...project.threads.flatMap((thread) => [
-      `- [${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)}) · updated ${formatTimestamp(thread.updatedAt)} (${formatAge(thread.updatedAt, now)})`,
-      `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
-      `  Next: ${textOr(thread.nextStep, NO_NEXT_STEP, DAILY_TEXT_MAX)}`,
-    ]),
+    ...project.threads.flatMap((thread) => {
+      const nextStep = thread.nextStep?.trim();
+      return [
+        `- [${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)}) · updated ${formatTimestamp(thread.updatedAt)} (${formatAge(thread.updatedAt, now)})`,
+        `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
+        ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, DAILY_TEXT_MAX)}`]),
+      ];
+    }),
   ]);
   return lines([
     `# Daily briefing · ${view.generatedAt.slice(0, 10)} · ${blocked} blocked · ${inProgress} in progress · ${stale} stale`,
