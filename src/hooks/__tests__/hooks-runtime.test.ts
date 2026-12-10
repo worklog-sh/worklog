@@ -149,11 +149,18 @@ describe('post-commit hook runtime', () => {
     git(repo, ['commit', '-m', 'skip during rebase'], baseEnv);
     await fs.rm(rebaseDir, { recursive: true, force: true });
 
+    const applyDir = path.join(repo, '.git', 'rebase-apply');
+    await fs.mkdir(applyDir, { recursive: true });
+    await fs.writeFile(path.join(repo, 'apply.txt'), '3\n', 'utf8');
+    git(repo, ['add', 'apply.txt'], baseEnv);
+    git(repo, ['commit', '-m', 'skip during git am'], baseEnv);
+    await fs.rm(applyDir, { recursive: true, force: true });
+
     expect(await readCalls(logFile)).toEqual([]);
   });
 
   it('exits 0 silently when worklog is missing from PATH or exits non-zero', async () => {
-    const { repo } = await initRepoWithHook();
+    const { repo, hookPath } = await initRepoWithHook();
     const emptyBin = await makeTempDir('worklog-empty-bin-');
 
     await fs.writeFile(path.join(repo, 'missing.txt'), '1\n', 'utf8');
@@ -176,6 +183,13 @@ describe('post-commit hook runtime', () => {
         WORKLOG_HOOK_SYNC: '1',
       });
     }).not.toThrow();
+
+    const output = execFileSync(hookPath, [], {
+      cwd: repo,
+      env: { ...process.env, PATH: `${failBin}:${process.env.PATH ?? ''}`, WORKLOG_HOOK_SYNC: '1' },
+      encoding: 'utf8',
+    });
+    expect(output).toBe('');
   });
 
   it('completes in under 200ms in default backgrounded mode', async () => {

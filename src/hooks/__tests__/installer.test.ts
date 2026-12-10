@@ -162,6 +162,25 @@ describe('hook installer', () => {
     expect(git(repo, ['status', '--porcelain'])).toBe('');
   });
 
+  it('skips installation when core.hooksPath points to the repo root (.) and allows gitignored dirs', async () => {
+    const repo = await initRepo();
+    git(repo, ['config', 'core.hooksPath', '.']);
+
+    const rootRes = await installHooks(repo);
+    expect(rootRes.results[0]?.action).toBe('skipped');
+    expect(rootRes.results[0]?.skipReason).toBe('tracked-hooks-path');
+    await expect(fs.access(path.join(repo, 'post-commit'))).rejects.toThrow();
+
+    await fs.writeFile(path.join(repo, '.gitignore'), '.local-hooks/\n', 'utf8');
+    git(repo, ['add', '.gitignore']);
+    git(repo, ['commit', '-m', 'chore: ignore local hooks']);
+    git(repo, ['config', 'core.hooksPath', '.local-hooks']);
+
+    const ignoredRes = await installHooks(repo);
+    expect(ignoredRes.results[0]?.action).toBe('created');
+    expect(git(repo, ['status', '--porcelain'])).toBe('');
+  });
+
   it('installs normally when core.hooksPath points outside the repository', async () => {
     const repo = await initRepo();
     const externalHooks = await makeTempDir('worklog-ext-hooks-');

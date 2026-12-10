@@ -22,6 +22,7 @@ type GitExecResult = {
   readonly ok: boolean;
   readonly stdout: string;
   readonly exitCode: number | null;
+  readonly error?: Error;
 };
 
 const runGit = (args: readonly string[], cwd: string): Promise<GitExecResult> => {
@@ -36,7 +37,7 @@ const runGit = (args: readonly string[], cwd: string): Promise<GitExecResult> =>
           return;
         }
         const exitCode = typeof error.code === 'number' ? error.code : null;
-        resolve({ ok: false, stdout: stdout.trim(), exitCode });
+        resolve({ ok: false, stdout: stdout.trim(), exitCode, error });
       },
     );
   });
@@ -108,6 +109,9 @@ const isTrackedCustomHooksPath = async (repoPath: string, hooksDir: string): Pro
     realpathOrNearest(hooksDir),
   ]);
 
+  if (realHooksDir === realRoot) {
+    return true;
+  }
   if (!isPathInside(realRoot, realHooksDir)) {
     return false;
   }
@@ -122,7 +126,7 @@ const isTrackedCustomHooksPath = async (repoPath: string, hooksDir: string): Pro
     return true;
   }
 
-  const ignored = await runGit(['check-ignore', '-q', '--', relPosix], realRoot);
+  const ignored = await runGit(['check-ignore', '-q', '--', `${relPosix}/`], realRoot);
   return !ignored.ok;
 };
 
@@ -130,9 +134,14 @@ const isTrackedCustomHooksPath = async (repoPath: string, hooksDir: string): Pro
 export const resolveHooksDir = async (repoPath: string): Promise<ResolvedHooksDir> => {
   const result = await runGit(['rev-parse', '--git-path', 'hooks'], repoPath);
   if (!result.ok || result.stdout === '') {
+    const code = result.exitCode === 128 ? 'NOT_A_GIT_REPO' : 'GIT_ERROR';
+    const message = code === 'NOT_A_GIT_REPO'
+      ? 'Target directory is not a Git repository.'
+      : 'Failed to resolve Git hooks directory.';
     throw new HookInstallerError(
-      'NOT_A_GIT_REPO',
-      'Target directory is not a Git repository.',
+      code,
+      message,
+      result.error === undefined ? undefined : { cause: result.error },
     );
   }
 
