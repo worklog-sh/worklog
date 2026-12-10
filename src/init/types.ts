@@ -1,0 +1,92 @@
+import type { AppContext, ConfigOverrides, WorkLogConfig } from '../core/index.js';
+import type { ResolvedHooksDir } from '../hooks/types.js';
+
+export type GitCommandResult = {
+  readonly ok: boolean;
+  readonly stdout: string;
+};
+
+export type InitRuntime = {
+  readonly cwd: string;
+  readonly homeDir: string;
+  readonly env: Readonly<Record<string, string | undefined>>;
+  readonly isTty?: boolean;
+  readonly promptConfirm?: (question: string, plannedSteps: readonly WireStepResult[]) => Promise<boolean>;
+  readonly findBinary?: (
+    name: string,
+    env: Readonly<Record<string, string | undefined>>,
+  ) => Promise<string | null>;
+  readonly runGit?: (args: readonly string[], cwd: string) => Promise<GitCommandResult>;
+  readonly resolveHooksDir?: (repoPath: string) => Promise<ResolvedHooksDir>;
+  readonly loadConfig?: (overrides?: ConfigOverrides) => WorkLogConfig;
+  readonly openApp?: (config: WorkLogConfig) => Promise<AppContext>;
+  readonly skillTemplatePath?: string;
+  readonly hooksTemplatesDir?: string;
+};
+
+export type DetectedGit = {
+  readonly inRepo: boolean;
+  readonly root?: string;
+  readonly hooksDir?: string;
+  readonly isTrackedHooksPath: boolean;
+};
+
+export type DetectedCursor = {
+  readonly detected: boolean;
+  readonly mcpPath: string;
+  readonly rulesPath?: string;
+};
+
+export type DetectedClaudeCode = {
+  readonly detected: boolean;
+  readonly mcpPath: string;
+};
+
+export type DetectedCopilot = {
+  readonly detected: boolean;
+  readonly instructionsPath?: string;
+};
+
+export type DetectedGemini = {
+  readonly detected: boolean;
+  readonly instructionsPath: string;
+};
+
+export type DetectedEnvironment = {
+  readonly git: DetectedGit;
+  readonly worklogOnPath: boolean;
+  readonly cursor: DetectedCursor;
+  readonly claudeCode: DetectedClaudeCode;
+  readonly copilot: DetectedCopilot;
+  readonly gemini: DetectedGemini;
+};
+
+export type InitOptions = {
+  readonly yes?: boolean;
+  readonly dryRun?: boolean;
+  readonly prompt?: boolean;
+  readonly skipHooks?: boolean;
+  readonly skipMcp?: boolean;
+  readonly skipSkills?: boolean;
+  readonly dbPath?: string;
+};
+
+export type StepStatus = 'wired' | 'already_configured' | 'skipped' | 'warning';
+
+export type StepCategory = 'config' | 'db' | 'hooks' | 'mcp' | 'skills';
+
+export type WireStepResult = {
+  readonly category: StepCategory;
+  readonly target: string;
+  readonly path?: string;
+  readonly status: StepStatus;
+  readonly detail: string;
+};
+
+export type InitResult = {
+  readonly dryRun: boolean;
+  readonly cancelled: boolean;
+  readonly detected: DetectedEnvironment;
+  readonly steps: readonly WireStepResult[];
+  readonly prompt?: string;
+};

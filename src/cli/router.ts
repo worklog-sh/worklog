@@ -9,7 +9,7 @@ import { cliVersion } from './version.js';
 
 /** Planned commands; they never fall through to `wl "<note>"`. */
 export const RESERVED_COMMANDS: readonly string[] = [
-  'init', 'mcp', 'cloud',
+  'mcp', 'cloud',
 ];
 
 const DEFAULT_COMMAND = 'add';
