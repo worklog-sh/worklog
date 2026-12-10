@@ -53,3 +53,4 @@ Detailed guidance lives in on-demand skills. If your agent does not support skil
 | `spec-authoring` | Creating or revising any spec or design doc (**mandatory**: ask design questions first) | [.github/skills/spec-authoring/SKILL.md](.github/skills/spec-authoring/SKILL.md) |
 | `worklog-domain` | Working on the data model, storage, core, CLI, hooks, or MCP | [.github/skills/worklog-domain/SKILL.md](.github/skills/worklog-domain/SKILL.md) |
 | `privacy-telemetry` | Touching redaction, telemetry, error messages, or anything that stores or sends user data | [.github/skills/privacy-telemetry/SKILL.md](.github/skills/privacy-telemetry/SKILL.md) |
+| `pr-review-workflow` | After completing any implementation (**mandatory**: open a PR to `main` from a new branch and run a DoD-only senior code-reviewer subagent) | [.github/skills/pr-review-workflow/SKILL.md](.github/skills/pr-review-workflow/SKILL.md) |
