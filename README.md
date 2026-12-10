@@ -42,6 +42,10 @@ Settings come from, in order: flags, environment variables, `~/.worklogrc` (JSON
 
 `WORKLOG_CONFIG` points to a different settings file.
 
+## Telemetry
+
+WorkLog sends anonymous CLI command counts (`event`, `command`, `cliVersion`, `os`, `arch`, `nodeVersion`) with a `<500ms` non-blocking timeout. It never collects repo names, project names, file paths, summaries, `next_step`, Git metadata, CLI flags, or persistent user IDs. Opt out anytime with `worklog telemetry off`, `WORKLOG_NO_TELEMETRY=1`, or `DO_NOT_TRACK=1`.
+
 ## Develop
 
 ```

@@ -1,6 +1,6 @@
 import { clip } from './budget.js';
 import { formatAge, formatTimestamp, shortId } from './time.js';
-import type { DailyView, HandoffView, ReadView, ThreadView } from './types.js';
+import type { DailyView, HandoffView, ReadView, RecapView, ThreadView } from './types.js';
 
 const READ_TEXT_MAX = 160;
 const DAILY_TEXT_MAX = 200;
@@ -82,9 +82,61 @@ export const renderDailyMarkdown = (view: DailyView, now: Date): string => {
 };
 
 /** Pretty JSON; views are built with a fixed key order, so output is byte-stable. */
-export const renderJson = (view: ReadView | DailyView | HandoffView): string => `${JSON.stringify(view, null, 2)}\n`;
+export const renderJson = (view: ReadView | DailyView | HandoffView | RecapView): string => `${JSON.stringify(view, null, 2)}\n`;
 
 /** One compact thread per line; an empty result prints nothing. */
 export const renderJsonl = (view: ReadView): string => {
   return view.threads.map((thread) => `${JSON.stringify(thread)}\n`).join('');
+};
+
+export const renderRecapMarkdown = (view: RecapView): string => {
+  if (view.projects.length === 0) {
+    return lines([
+      view.projectId === null
+        ? `No activity in the last ${plural(view.days, 'day')}. Log one with: wl "<note>"`
+        : `No activity in the last ${plural(view.days, 'day')} for project ${view.projectId}. Log one with: wl "<note>"`,
+    ]);
+  }
+
+  const { completed, blocked, inProgress, checkpoints } = view.totals;
+  const body = view.projects.flatMap((project) => {
+    const completedLines = project.completed.length === 0
+      ? []
+      : [
+          '### Completed',
+          ...project.completed.flatMap((thread) => [
+            `- [COMPLETED] ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${thread.branch}`} · ${plural(thread.checkpointCount, 'checkpoint')}`,
+            ...(thread.highlights.length === 0 ? [] : [`  Highlights: ${thread.highlights.join('; ')}`]),
+          ]),
+        ];
+    const activeLines = project.active.length === 0
+      ? []
+      : [
+          '### Active',
+          ...project.active.flatMap((thread) => {
+            const nextStep = thread.nextStep?.trim();
+            return [
+              `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${thread.branch}`} · ${plural(thread.checkpointCount, 'checkpoint')}`,
+              `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
+              ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, DAILY_TEXT_MAX)}`]),
+            ];
+          }),
+        ];
+    return [
+      `## ${projectLabel(project.projectName, project.projectId)}`,
+      ...completedLines,
+      ...activeLines,
+    ];
+  });
+
+  return lines([
+    `# WorkLog recap · last ${plural(view.days, 'day')} (${view.since.slice(0, 10)}..${view.generatedAt.slice(0, 10)}) · ${completed} completed · ${blocked} blocked · ${inProgress} in progress · ${plural(checkpoints, 'checkpoint')}`,
+    ...body,
+  ]);
+};
+
+/** One compact recap thread per line across projects (completed then active); empty prints nothing. */
+export const renderRecapJsonl = (view: RecapView): string => {
+  const items = view.projects.flatMap((project) => [...project.completed, ...project.active]);
+  return items.map((item) => `${JSON.stringify(item)}\n`).join('');
 };

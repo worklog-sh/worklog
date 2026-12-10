@@ -9,4 +9,7 @@ export const COMMANDS: readonly CommandEntry[] = [
   { name: 'read', usage: 'read', summary: 'List threads filtered by status or project.', load: async () => (await import('./read.js')).handler },
   { name: 'daily', usage: 'daily', summary: 'Morning briefing of blocked, active, and stale work.', load: async () => (await import('./daily.js')).handler },
   { name: 'handoff', usage: 'handoff', summary: 'Copy-ready context summary for a fresh agent session.', load: async () => (await import('./handoff.js')).handler },
+  { name: 'recap', usage: 'recap [--week | --days <n>]', summary: 'Summarize completed and active work over a time window.', load: async () => (await import('./recap.js')).handler },
+  { name: 'telemetry', usage: 'telemetry <on|off|status>', summary: 'Inspect or toggle anonymous CLI usage telemetry.', load: async () => (await import('./telemetry.js')).handler },
+  { name: 'feedback', usage: 'feedback', summary: 'Open a pre-filled GitHub issue URL.', load: async () => (await import('./feedback.js')).handler },
 ];

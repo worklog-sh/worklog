@@ -9,6 +9,9 @@ One file per CLI command, registered lazily in `index.ts`.
 - `read.ts`: `worklog read [--active | --status <s>] [--project <name>] [--limit <n>] [--json | --jsonl] [--include-archived]`
 - `daily.ts`: `worklog daily [--project <name>] [--json]`
 - `handoff.ts`: `worklog handoff [--thread <id> | --project <name>] [--limit <n>] [--json]`
+- `recap.ts`: `worklog recap [--week | --days <n>] [--project <name>] [--json | --jsonl]`
+- `telemetry.ts`: `worklog telemetry <on|off|status>`
+- `feedback.ts`: `worklog feedback [--title <text>] [--bug | --feature] [--no-open]`
 - `io.ts`: shared option helpers, storage lifecycle runner, and direct test I/O
 
 **Exit codes:** `0` success (including "nothing found"), `1` unknown project, missing thread, or storage/config error, `2` bad flags.

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildDailyView } from '../daily-view.js';
 import { buildHandoffView } from '../handoff-view.js';
 import { buildReadView } from '../read-view.js';
+import { buildRecapView } from '../recap.js';
 import { createStorage, hoursAgo, NOW, seed } from './fixtures.js';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -40,6 +41,7 @@ describe('view purity', () => {
     await buildReadView(storage, {}, NOW);
     await buildDailyView(storage, {}, NOW);
     await buildHandoffView(storage, { inferredProject: null }, {}, NOW);
+    await buildRecapView(storage, {}, NOW);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 });

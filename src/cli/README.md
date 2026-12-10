@@ -5,6 +5,7 @@ The `worklog` and `wl` commands. This folder reads the command line, calls core,
 - `router.ts` picks the command and turns errors into exit codes
 - `commands/` has one file per command, listed in `commands/index.ts`
 - `project.ts` works out the project from `--project`, Git, `defaultProject`, or the folder name
+- `browser.ts` opens URLs in the default browser with headless and error fallbacks
 - `help.ts`, `version.ts`, `errors.ts`, `types.ts` are small helpers
 
 ## How a command is picked
@@ -12,7 +13,7 @@ The `worklog` and `wl` commands. This folder reads the command line, calls core,
 1. Nothing, `-h`, `--help`, or `help` shows help. `help <command>` shows that command's help.
 2. `-v` or `--version` shows the version.
 3. A registered command name runs that command.
-4. A planned command that isn't built yet (`recap`, `init`, `mcp`, `telemetry`, `feedback`, `cloud`) says "not available yet".
+4. A planned command that isn't built yet (`init`, `mcp`, `cloud`) says "not available yet".
 5. `--` logs everything after it as a note: `wl -- daily standup`.
 6. Anything else is a note for `add`, so `wl "fixed the build"` works. A single word that looks like a typo of a command (`wl daly`) is rejected instead.
 

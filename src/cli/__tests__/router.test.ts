@@ -15,12 +15,12 @@ const stubEntry = (name: string, run: CommandHandler['run'] = async () => {}): C
 describe('router', () => {
   it('prints global help listing registered commands', async () => {
     const { run } = createHarness();
-    const recap = stubEntry('recap');
+    const cloud = stubEntry('cloud');
     for (const argv of [[], ['--help'], ['-h'], ['help']]) {
-      const result = await run(argv, { commands: [...COMMANDS, recap] });
+      const result = await run(argv, { commands: [...COMMANDS, cloud] });
       expect(result.code).toBe(0);
       expect(result.stdout).toContain('Usage: worklog <command>');
-      expect(result.stdout).toContain('Stub recap');
+      expect(result.stdout).toContain('Stub cloud');
     }
   });
 
@@ -41,7 +41,7 @@ describe('router', () => {
   it('dispatches registered commands before the note fallback', async () => {
     const { run, storage } = createHarness();
     const handler = vi.fn(async () => {});
-    const result = await run(['recap'], { commands: [...COMMANDS, stubEntry('recap', handler)] });
+    const result = await run(['cloud'], { commands: [...COMMANDS, stubEntry('cloud', handler)] });
     expect(result.code).toBe(0);
     expect(handler).toHaveBeenCalledOnce();
     expect(await storage.listCheckpoints()).toEqual([]);
@@ -57,7 +57,16 @@ describe('router', () => {
 
   it('rejects reserved commands that are not registered yet', async () => {
     const { run } = createHarness();
-    expect(await run(['recap'])).toMatchObject({ code: 2, stderr: 'worklog: "recap" is not available yet.' });
+    expect(await run(['cloud'])).toMatchObject({ code: 2, stderr: 'worklog: "cloud" is not available yet.' });
+  });
+
+  it('dispatches recap, telemetry, and feedback through the default registry', async () => {
+    const { run } = createHarness();
+    expect((await run(['recap', '--week'])).code).toBe(0);
+    expect((await run(['telemetry', 'status'])).stdout).toContain('Collected fields:');
+    const feedback = await run(['feedback', '--bug', '--no-open']);
+    expect(feedback.code).toBe(0);
+    expect(feedback.stdout).toContain('https://github.com/worklog-sh/worklog/issues/new?');
   });
 
   it('dispatches read, daily, and handoff through the default registry', async () => {

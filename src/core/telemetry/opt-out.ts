@@ -1,0 +1,82 @@
+import path from 'node:path';
+import { ENV, RC_FILE_NAME, type WorkLogConfig } from '../config/schema.js';
+import { DEFAULT_TELEMETRY_ENDPOINT, TELEMETRY_ENDPOINT_ENV } from './constants.js';
+
+export type EnvRecord = Readonly<Record<string, string | undefined>>;
+
+export type TelemetryStatusReason =
+  | 'enabled'
+  | 'config_disabled'
+  | 'env_do_not_track'
+  | 'env_no_telemetry'
+  | 'env_telemetry_false';
+
+export type TelemetryStatus = {
+  readonly enabled: boolean;
+  readonly reason: TelemetryStatusReason;
+  readonly rcPath: string;
+  readonly endpointConfigured: boolean;
+};
+
+const TRUE_VALUES = new Set(['1', 'true']);
+const FALSE_VALUES = new Set(['0', 'false']);
+
+const trimmedEnv = (env: EnvRecord, name: string): string | undefined => {
+  const value = env[name]?.trim();
+  return value === undefined || value === '' ? undefined : value;
+};
+
+const isTruthyEnv = (env: EnvRecord, name: string): boolean => {
+  const value = trimmedEnv(env, name);
+  return value !== undefined && TRUE_VALUES.has(value.toLowerCase());
+};
+
+const isFalsyEnv = (env: EnvRecord, name: string): boolean => {
+  const value = trimmedEnv(env, name);
+  return value !== undefined && FALSE_VALUES.has(value.toLowerCase());
+};
+
+const expandHome = (value: string, homeDir: string): string => {
+  if (value === '~' || value.startsWith('~/') || value.startsWith('~\\')) {
+    return path.join(homeDir, value.slice(1));
+  }
+  return value;
+};
+
+/** Resolves the active ~/.worklogrc path, honoring WORKLOG_CONFIG when set. */
+export const resolveRcPath = (env: EnvRecord, homeDir: string, cwd: string): string => {
+  const custom = trimmedEnv(env, ENV.config);
+  return custom === undefined
+    ? path.join(homeDir, RC_FILE_NAME)
+    : path.resolve(cwd, expandHome(custom, homeDir));
+};
+
+export const resolveTelemetryEndpoint = (env: EnvRecord): string | null => {
+  const override = trimmedEnv(env, TELEMETRY_ENDPOINT_ENV);
+  const candidate = override ?? DEFAULT_TELEMETRY_ENDPOINT.trim();
+  return candidate === '' ? null : candidate;
+};
+
+export const evaluateTelemetryStatus = (
+  config: Pick<WorkLogConfig, 'telemetryEnabled'>,
+  env: EnvRecord,
+  homeDir: string,
+  cwd: string,
+): TelemetryStatus => {
+  const rcPath = resolveRcPath(env, homeDir, cwd);
+  const endpointConfigured = resolveTelemetryEndpoint(env) !== null;
+
+  if (isTruthyEnv(env, ENV.doNotTrack)) {
+    return { enabled: false, reason: 'env_do_not_track', rcPath, endpointConfigured };
+  }
+  if (isTruthyEnv(env, ENV.noTelemetry)) {
+    return { enabled: false, reason: 'env_no_telemetry', rcPath, endpointConfigured };
+  }
+  if (isFalsyEnv(env, ENV.telemetry)) {
+    return { enabled: false, reason: 'env_telemetry_false', rcPath, endpointConfigured };
+  }
+  if (!config.telemetryEnabled) {
+    return { enabled: false, reason: 'config_disabled', rcPath, endpointConfigured };
+  }
+  return { enabled: true, reason: 'enabled', rcPath, endpointConfigured };
+};
