@@ -17,9 +17,23 @@ export const LOG_CHECKPOINT_INPUT_SHAPE = {
   project: nonEmptyString().optional().describe('Project name, path, or git remote; inferred from cwd/config if omitted.'),
   status: z.enum(THREAD_STATUS_VALUES).optional().describe('Target thread status (default: in_progress).'),
   nextStep: nonEmptyString().optional().describe('Explicit next action for handoff.'),
-  threadId: nonEmptyString().optional().describe('Existing thread UUID to append to.'),
+  threadId: nonEmptyString().optional().describe('Existing thread UUID to append to; otherwise appends to the project active thread.'),
+  title: nonEmptyString().optional().describe('Title used only if no active thread exists and a new one is auto-created.'),
   type: z.enum(CHECKPOINT_TYPE_VALUES).optional().describe('Checkpoint kind: start, progress, blocked, decision, handoff, or completed.'),
-  branch: nonEmptyString().optional().describe('Optional Git branch for thread resolution.'),
+  branch: nonEmptyString().optional().describe('Optional Git branch metadata (auto-detected from .git/HEAD if omitted).'),
+};
+
+export const START_THREAD_INPUT_SHAPE = {
+  title: nonEmptyString().describe('Short human-readable task or user-story title.'),
+  project: nonEmptyString().optional().describe('Project name, path, or git remote; inferred from cwd/config if omitted.'),
+  note: nonEmptyString().optional().describe('Optional initial checkpoint summary.'),
+  nextStep: nonEmptyString().optional().describe('Optional initial next step for handoff.'),
+  branch: nonEmptyString().optional().describe('Optional Git branch metadata (auto-detected from .git/HEAD if omitted).'),
+};
+
+export const SWITCH_THREAD_INPUT_SHAPE = {
+  query: nonEmptyString().optional().describe('Thread ID, ID prefix, or case-insensitive title substring. Omit to list open threads.'),
+  project: nonEmptyString().optional().describe('Project name, path, or git remote; inferred from cwd/config if omitted.'),
 };
 
 export const READ_LOGS_INPUT_SHAPE = {
@@ -33,16 +47,20 @@ export const READ_LOGS_INPUT_SHAPE = {
 
 export const GET_HANDOFF_INPUT_SHAPE = {
   threadId: nonEmptyString().optional().describe('Target a specific thread UUID.'),
-  project: nonEmptyString().optional().describe('Target newest open thread in this project.'),
+  project: nonEmptyString().optional().describe('Target the active (or newest open) thread in this project.'),
   limit: z.number().int().min(1).max(MCP_HANDOFF_MAX_LIMIT).default(MCP_HANDOFF_DEFAULT_LIMIT).describe('Recent checkpoints to include (1..20, default 5).'),
   format: z.enum(FORMAT_VALUES).default('markdown').describe('Output format: markdown or json.'),
 };
 
 export const logCheckpointInputSchema = z.object(LOG_CHECKPOINT_INPUT_SHAPE);
+export const startThreadInputSchema = z.object(START_THREAD_INPUT_SHAPE);
+export const switchThreadInputSchema = z.object(SWITCH_THREAD_INPUT_SHAPE);
 export const readLogsInputSchema = z.object(READ_LOGS_INPUT_SHAPE);
 export const getHandoffInputSchema = z.object(GET_HANDOFF_INPUT_SHAPE);
 
 export type LogCheckpointInput = z.infer<typeof logCheckpointInputSchema>;
+export type StartThreadInput = z.infer<typeof startThreadInputSchema>;
+export type SwitchThreadInput = z.infer<typeof switchThreadInputSchema>;
 export type ReadLogsInput = z.infer<typeof readLogsInputSchema>;
 export type GetHandoffInput = z.infer<typeof getHandoffInputSchema>;
 
@@ -50,7 +68,43 @@ export type LogCheckpointOutput = {
   readonly threadId: string;
   readonly checkpointId: string;
   readonly projectId: string;
+  readonly title: string;
   readonly status: ThreadStatus;
+  readonly branch: string | null;
   readonly threadCreated: boolean;
   readonly reopened: boolean;
+  readonly activeThreadCleared: boolean;
 };
+
+export type StartThreadOutput = {
+  readonly threadId: string;
+  readonly projectId: string;
+  readonly title: string;
+  readonly status: ThreadStatus;
+  readonly checkpointId: string | null;
+  readonly branch: string | null;
+};
+
+export type OpenThreadSummary = {
+  readonly threadId: string;
+  readonly title: string;
+  readonly status: ThreadStatus;
+  readonly active: boolean;
+  readonly branch: string | null;
+  readonly updatedAt: string;
+};
+
+export type SwitchThreadOutput =
+  | {
+      readonly kind: 'list';
+      readonly projectId: string | null;
+      readonly activeThreadId: string | null;
+      readonly threads: readonly OpenThreadSummary[];
+    }
+  | {
+      readonly kind: 'switched';
+      readonly projectId: string;
+      readonly threadId: string;
+      readonly title: string;
+      readonly status: ThreadStatus;
+    };

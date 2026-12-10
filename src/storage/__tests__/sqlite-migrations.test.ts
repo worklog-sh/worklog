@@ -55,7 +55,7 @@ describe('SQLite migrations', () => {
       'projects',
       'threads',
       'threads_archive_due_idx',
-      'threads_open_resolve_idx',
+      'threads_open_project_idx',
       'threads_project_updated_idx',
       'threads_status_updated_idx',
     ]);
@@ -101,7 +101,7 @@ describe('SQLite migrations', () => {
         id: 't-active',
         projectId: 'worklog',
         title: 'Active',
-        branch: 'main',
+        latestBranch: 'main',
         status: 'in_progress',
         latestCheckpointId: 'c2',
         latestSummary: 'second',
@@ -196,7 +196,7 @@ describe('SQLite migrations', () => {
       foreignKeysOff: true,
       up: (db) => {
         db.exec(
-          "INSERT INTO checkpoints VALUES ('orphan', 'missing', 'git', 'start', 's', NULL, '2025-01-01T00:00:00.000Z')",
+          "INSERT INTO checkpoints VALUES ('orphan', 'missing', 'git', 'start', 's', NULL, NULL, '2025-01-01T00:00:00.000Z')",
         );
       },
     };
@@ -220,5 +220,43 @@ describe('SQLite migrations', () => {
     await expect(new SqliteStorageAdapter({ type: 'sqlite', dbPath }).init()).rejects.toBeInstanceOf(
       ConnectionError,
     );
+  });
+
+  it('migrates a v2 database forward to v3 with active-thread backfill and checkpoint branch', async () => {
+    const Driver = await loadDriver();
+    const v2 = openDatabase(Driver, { type: 'sqlite', dbPath }, MIGRATIONS.slice(0, 2));
+    v2.prepare('INSERT INTO projects (id, display_name, remote_url, created_at) VALUES (?, ?, NULL, ?)').run('alpha', 'Alpha', at(1));
+    v2.prepare('INSERT INTO projects (id, display_name, remote_url, created_at) VALUES (?, ?, NULL, ?)').run('beta', 'Beta', at(1));
+    v2.prepare(
+      'INSERT INTO threads (id, project_id, title, branch, status, latest_checkpoint_id, latest_summary, latest_next_step, created_at, updated_at, completed_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run('t-old', 'alpha', 'Older task', 'feat/old', 'in_progress', 'c1', 'old', null, at(1), at(2), null, null);
+    v2.prepare(
+      'INSERT INTO threads (id, project_id, title, branch, status, latest_checkpoint_id, latest_summary, latest_next_step, created_at, updated_at, completed_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run('t-new', 'alpha', 'Newest task', 'feat/new', 'blocked', 'c2', 'new', 'unblock', at(1), at(4), null, null);
+    v2.prepare(
+      'INSERT INTO threads (id, project_id, title, branch, status, latest_checkpoint_id, latest_summary, latest_next_step, created_at, updated_at, completed_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run('t-done', 'beta', 'Done task', 'main', 'completed', 'c3', 'done', null, at(1), at(3), at(3), null);
+    v2.prepare('INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?)').run('c1', 't-old', 'manual', 'start', 'old', null, at(2));
+    v2.prepare('INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?)').run('c2', 't-new', 'agent', 'blocked', 'new', 'unblock', at(4));
+    v2.prepare('INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?)').run('c3', 't-done', 'git', 'completed', 'done', null, at(3));
+    v2.close();
+
+    const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
+    await adapter.init();
+    try {
+      expect((await adapter.findProject('alpha'))?.activeThreadId).toBe('t-new');
+      expect((await adapter.findProject('beta'))?.activeThreadId).toBeNull();
+      expect(await adapter.getActiveThread('alpha')).toMatchObject({ id: 't-new', latestBranch: 'feat/new' });
+      expect(await adapter.getCheckpointById('c2')).toMatchObject({ id: 'c2', summary: 'new' });
+      expect((await adapter.getCheckpointById('c2'))?.branch).toBeUndefined();
+    } finally {
+      await adapter.close();
+    }
+
+    // Re-opening is idempotent.
+    const reopened = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
+    await reopened.init();
+    expect((await reopened.findProject('alpha'))?.activeThreadId).toBe('t-new');
+    await reopened.close();
   });
 });

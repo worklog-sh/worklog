@@ -210,9 +210,100 @@ export const migrateToThreadModel = (db: Database): void => {
   db.exec(V2_REBUILD_SQL);
 };
 
+const V3_MIGRATION_SQL = `
+DROP TRIGGER checkpoints_no_update;
+DROP TRIGGER checkpoints_no_delete;
+
+CREATE TABLE projects_v3 (
+  id                TEXT NOT NULL PRIMARY KEY,
+  display_name      TEXT NOT NULL,
+  remote_url        TEXT,
+  active_thread_id  TEXT REFERENCES threads (id) ON UPDATE RESTRICT ON DELETE SET NULL,
+  created_at        TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE threads_v3 (
+  id                    TEXT NOT NULL PRIMARY KEY,
+  project_id            TEXT NOT NULL REFERENCES projects (id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  title                 TEXT NOT NULL,
+  latest_branch         TEXT,
+  status                TEXT NOT NULL CHECK (status IN ('in_progress', 'blocked', 'completed')),
+  latest_checkpoint_id  TEXT,
+  latest_summary        TEXT,
+  latest_next_step      TEXT,
+  created_at            TEXT NOT NULL,
+  updated_at            TEXT NOT NULL,
+  completed_at          TEXT,
+  archived_at           TEXT,
+  CHECK ((status = 'completed') = (completed_at IS NOT NULL)),
+  CHECK (archived_at IS NULL OR status = 'completed')
+) STRICT;
+
+CREATE TABLE checkpoints_v3 (
+  id          TEXT NOT NULL PRIMARY KEY,
+  thread_id   TEXT NOT NULL REFERENCES threads (id) ON UPDATE RESTRICT ON DELETE RESTRICT,
+  source      TEXT NOT NULL CHECK (source IN ('git', 'agent', 'manual')),
+  type        TEXT NOT NULL
+              CHECK (type IN ('start', 'progress', 'blocked', 'decision', 'handoff', 'completed')),
+  summary     TEXT NOT NULL,
+  next_step   TEXT,
+  branch      TEXT,
+  created_at  TEXT NOT NULL
+) STRICT;
+
+INSERT INTO projects_v3 (id, display_name, remote_url, active_thread_id, created_at)
+SELECT
+  p.id,
+  p.display_name,
+  p.remote_url,
+  (
+    SELECT t.id FROM threads t
+    WHERE t.project_id = p.id AND t.archived_at IS NULL AND t.status <> 'completed'
+    ORDER BY t.updated_at DESC, t.id ASC LIMIT 1
+  ),
+  p.created_at
+FROM projects p;
+
+INSERT INTO threads_v3 (
+  id, project_id, title, latest_branch, status, latest_checkpoint_id, latest_summary, latest_next_step,
+  created_at, updated_at, completed_at, archived_at
+)
+SELECT
+  id, project_id, title, branch, status, latest_checkpoint_id, latest_summary, latest_next_step,
+  created_at, updated_at, completed_at, archived_at
+FROM threads;
+
+INSERT INTO checkpoints_v3 (id, thread_id, source, type, summary, next_step, branch, created_at)
+SELECT id, thread_id, source, type, summary, next_step, NULL, created_at
+FROM checkpoints;
+
+DROP TABLE checkpoints;
+DROP TABLE threads;
+DROP TABLE projects;
+ALTER TABLE projects_v3 RENAME TO projects;
+ALTER TABLE threads_v3 RENAME TO threads;
+ALTER TABLE checkpoints_v3 RENAME TO checkpoints;
+
+CREATE INDEX threads_open_project_idx ON threads (project_id, updated_at DESC, id)
+  WHERE archived_at IS NULL AND status <> 'completed';
+CREATE INDEX threads_status_updated_idx ON threads (status, updated_at DESC, id)
+  WHERE archived_at IS NULL;
+CREATE INDEX threads_project_updated_idx ON threads (project_id, updated_at DESC, id);
+CREATE INDEX threads_archive_due_idx ON threads (status, completed_at) WHERE archived_at IS NULL;
+CREATE INDEX checkpoints_thread_created_idx ON checkpoints (thread_id, created_at DESC, id);
+CREATE INDEX checkpoints_created_idx ON checkpoints (created_at DESC, id);
+
+CREATE TRIGGER checkpoints_no_update BEFORE UPDATE ON checkpoints
+BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
+
+CREATE TRIGGER checkpoints_no_delete BEFORE DELETE ON checkpoints
+BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial_schema', up: (db) => db.exec(INITIAL_SCHEMA_SQL) },
   { version: 2, name: 'thread_checkpoint_model', foreignKeysOff: true, up: migrateToThreadModel },
+  { version: 3, name: 'active_thread_and_checkpoint_branch', foreignKeysOff: true, up: (db) => db.exec(V3_MIGRATION_SQL) },
 ];
 
 export const readIntegerPragma = (db: Database, name: string): number => {

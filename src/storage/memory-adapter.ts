@@ -2,6 +2,7 @@ import type { StorageAdapter } from './adapter.js';
 import {
   ConflictError,
   ConnectionError,
+  InvalidTransitionError,
   NotFoundError,
   ValidationError,
 } from './errors.js';
@@ -49,7 +50,6 @@ const matchesThreadFilter = (thread: Thread, filter: ThreadFilter): boolean => {
     (filter.ids === undefined || filter.ids.includes(thread.id)) &&
     matches(filter.status, thread.status) &&
     matches(filter.projectId, thread.projectId) &&
-    (filter.branch === undefined || thread.branch === filter.branch) &&
     (filter.updatedSince === undefined || thread.updatedAt >= filter.updatedSince) &&
     (filter.updatedBefore === undefined || thread.updatedAt < filter.updatedBefore)
   );
@@ -119,18 +119,22 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     if (this.threads.has(thread.id)) {
       throw new ConflictError('A thread with the same ID already exists.');
     }
-    if (!this.projects.has(thread.projectId)) {
+    const project = this.projects.get(thread.projectId);
+    if (project === undefined) {
       throw new NotFoundError('The referenced project does not exist.');
     }
 
     const stored = initialThread(clone(thread));
     this.threads.set(stored.id, stored);
+    if (thread.activate === true) {
+      this.projects.set(project.id, { ...project, activeThreadId: stored.id });
+    }
     return clone(stored);
   }
 
   async updateThreadDetails(
     id: string,
-    patch: { title?: string; branch?: string | null },
+    patch: { title?: string },
   ): Promise<Thread> {
     this.assertInitialized();
     const thread = this.threads.get(id);
@@ -138,17 +142,47 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       throw new NotFoundError('The referenced thread does not exist.');
     }
     assertNotArchived(thread);
-    const { branch: _branch, ...rest } = thread;
-    const branch = patch.branch === undefined ? thread.branch : patch.branch ?? undefined;
     const updated: Thread = {
-      ...rest,
+      ...thread,
       title: patch.title ?? thread.title,
-      ...(branch === undefined ? {} : { branch }),
     };
     validateNewThread(updated);
 
     this.threads.set(id, updated);
     return clone(updated);
+  }
+
+  async getActiveThread(projectId: string): Promise<Thread | null> {
+    this.assertInitialized();
+    const project = this.lookupProject(projectId);
+    if (project === undefined || project.activeThreadId === null) {
+      return null;
+    }
+    const thread = this.threads.get(project.activeThreadId);
+    return thread === undefined ? null : clone(thread);
+  }
+
+  async setActiveThread(projectId: string, threadId: string | null): Promise<void> {
+    this.assertInitialized();
+    const project = this.lookupProject(projectId);
+    if (project === undefined) {
+      throw new NotFoundError('The referenced project does not exist.');
+    }
+    if (threadId === null) {
+      this.projects.set(project.id, { ...project, activeThreadId: null });
+      return;
+    }
+    const thread = this.threads.get(threadId);
+    if (thread === undefined) {
+      throw new NotFoundError('The referenced thread does not exist.');
+    }
+    if (thread.projectId !== project.id) {
+      throw new ValidationError('The thread belongs to a different project.');
+    }
+    if (!isOpenThread(thread)) {
+      throw new InvalidTransitionError('Only open threads can be set as active.');
+    }
+    this.projects.set(project.id, { ...project, activeThreadId: thread.id });
   }
 
   async getThreadById(id: string): Promise<Thread | null> {
@@ -212,36 +246,47 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       }
       current = existing;
     } else {
-      const { project: ref, branch, newThread } = input.target;
+      const { project: ref, newThread } = input.target;
       const project = this.ensureProjectIn(projects, ref, input.checkpoint.createdAt);
-      const candidates = [...this.threads.values()]
-        .filter((thread) =>
-          thread.projectId === project.id &&
-          thread.archivedAt === undefined &&
-          (branch === undefined || thread.branch === branch))
-        .sort(compareThreads);
-      // A late checkpoint joins the thread that already moved past it instead of opening a new one.
-      const open = candidates.find(isOpenThread) ??
-        candidates.find((thread) => thread.updatedAt > input.checkpoint.createdAt);
-      if (open === undefined) {
-        if (this.threads.has(newThread.id)) {
-          throw new ConflictError('A thread with the same ID already exists.');
-        }
-        current = initialThread({
-          id: newThread.id,
-          projectId: project.id,
-          title: newThread.title,
-          ...(branch === undefined ? {} : { branch }),
-          createdAt: input.checkpoint.createdAt,
-        });
-        threadCreated = true;
+      const active = project.activeThreadId === null ? undefined : this.threads.get(project.activeThreadId);
+      if (active !== undefined && isOpenThread(active)) {
+        current = active;
       } else {
-        current = open;
+        // A late checkpoint joins the thread that already moved past it instead of opening a new one.
+        const newer = [...this.threads.values()]
+          .filter((thread) =>
+            thread.projectId === project.id &&
+            thread.archivedAt === undefined &&
+            thread.updatedAt > input.checkpoint.createdAt)
+          .sort(compareThreads)[0];
+        if (newer !== undefined) {
+          current = newer;
+        } else {
+          if (this.threads.has(newThread.id)) {
+            throw new ConflictError('A thread with the same ID already exists.');
+          }
+          current = initialThread({
+            id: newThread.id,
+            projectId: project.id,
+            title: newThread.title,
+            createdAt: input.checkpoint.createdAt,
+          });
+          threadCreated = true;
+        }
       }
     }
 
     const checkpoint: Checkpoint = { ...input.checkpoint, threadId: current.id };
     const { thread, reopened } = applyCheckpoint(current, checkpoint, input.status);
+
+    const project = projects.get(thread.projectId);
+    if (project !== undefined) {
+      if (threadCreated && thread.status !== 'completed') {
+        projects.set(project.id, { ...project, activeThreadId: thread.id });
+      } else if (thread.status === 'completed' && project.activeThreadId === thread.id) {
+        projects.set(project.id, { ...project, activeThreadId: null });
+      }
+    }
 
     this.projects = projects;
     this.threads.set(thread.id, thread);
@@ -308,6 +353,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       id: ref.key,
       displayName: ref.displayName,
       ...(ref.remoteUrl === undefined ? {} : { remoteUrl: ref.remoteUrl }),
+      activeThreadId: null,
       createdAt,
     };
     projects.set(created.id, created);

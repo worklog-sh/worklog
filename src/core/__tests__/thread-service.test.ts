@@ -89,7 +89,7 @@ describe('toRecordCommand', () => {
     expect(command.target).toMatchObject({ newThread: { id: 'thread-1', title: 'Waiting on review' } });
   });
 
-  it('normalizes the project, preferring the remote URL for the key', () => {
+  it('normalizes the project, preferring the remote URL for the key, and stamps branch on checkpoint', () => {
     const command = toRecordCommand(
       {
         source: 'git',
@@ -101,10 +101,10 @@ describe('toRecordCommand', () => {
       CONTEXT,
     );
 
+    expect(command.checkpoint).toMatchObject({ branch: 'main' });
     expect(command.target).toEqual({
       kind: 'resolve',
       project: { key: 'worklog', displayName: 'WorkLog CLI', remoteUrl: 'git@github.com:worklog-sh/WorkLog.git' },
-      branch: 'main',
       newThread: { id: 'thread-1', title: 'Commit' },
     });
   });
@@ -137,12 +137,24 @@ describe('toRecordCommand', () => {
   });
 });
 
+const stubStorage = (
+  recordCheckpoint: (command: RecordCheckpointCommand) => Promise<RecordCheckpointResult>,
+) => ({
+  recordCheckpoint,
+  ensureProject: vi.fn(),
+  findProject: vi.fn(),
+  createThread: vi.fn(),
+  getActiveThread: vi.fn(),
+  setActiveThread: vi.fn(),
+  listThreads: vi.fn(),
+});
+
 describe('createThreadService', () => {
   it('stamps IDs and time, then delegates one atomic recordCheckpoint call', async () => {
     const recordCheckpoint = vi.fn(async (command: RecordCheckpointCommand) => ({ command }) as unknown as RecordCheckpointResult);
     const ids = ['cp-generated', 'thread-generated'];
     const service = createThreadService({
-      storage: { recordCheckpoint },
+      storage: stubStorage(recordCheckpoint),
       now: () => new Date('2025-02-01T10:00:00.000Z'),
       newId: () => ids.shift() ?? 'unexpected',
     });
@@ -158,7 +170,7 @@ describe('createThreadService', () => {
 
   it('keeps a caller-supplied checkpoint ID and timestamp for deterministic hook retries', async () => {
     const recordCheckpoint = vi.fn(async (command: RecordCheckpointCommand) => ({ command }) as unknown as RecordCheckpointResult);
-    const service = createThreadService({ storage: { recordCheckpoint }, newId: () => 'thread-generated' });
+    const service = createThreadService({ storage: stubStorage(recordCheckpoint), newId: () => 'thread-generated' });
 
     await service.record({
       source: 'git',

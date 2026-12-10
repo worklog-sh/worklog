@@ -80,7 +80,7 @@ describe('read formatting', () => {
     const json = renderJson(view);
     expect(json).toBe(renderJson(await buildReadView(await seeded(), { statuses: ['in_progress'] }, NOW)));
     expect(Object.keys(JSON.parse(json).threads[0])).toEqual([
-      'id', 'projectId', 'projectName', 'title', 'status', 'branch', 'summary', 'nextStep', 'updatedAt', 'archived', 'stale',
+      'id', 'projectId', 'projectName', 'title', 'status', 'active', 'branch', 'summary', 'nextStep', 'updatedAt', 'archived', 'stale',
     ]);
     const lines = renderJsonl(view).trimEnd().split('\n');
     expect(lines).toHaveLength(1);

@@ -94,7 +94,6 @@ export const validateNewThread = (thread: NewThread): void => {
   validateId(thread.id, 'Thread.id');
   validateProjectKey(thread.projectId, 'Thread.projectId');
   requireText(thread.title, 'Thread.title');
-  requireOptionalString(thread.branch, 'Thread.branch');
   timestampValue(thread.createdAt, 'Thread.createdAt');
 };
 
@@ -102,6 +101,7 @@ export const validateCheckpointFields = (checkpoint: Omit<Checkpoint, 'threadId'
   validateId(checkpoint.id, 'Checkpoint.id');
   requireText(checkpoint.summary, 'Checkpoint.summary');
   requireOptionalString(checkpoint.nextStep, 'Checkpoint.nextStep');
+  requireOptionalString(checkpoint.branch, 'Checkpoint.branch');
   if (!isCheckpointSource(checkpoint.source)) {
     throw new ValidationError('Checkpoint.source is not a supported source.');
   }
@@ -144,7 +144,6 @@ export const validateRecordCommand = (command: RecordCheckpointCommand): void =>
     validateId(target.threadId, 'target.threadId');
   } else if (target.kind === 'resolve') {
     validateProjectRef(target.project);
-    requireOptionalString(target.branch, 'target.branch');
     validateId(target.newThread.id, 'target.newThread.id');
     requireText(target.newThread.title, 'target.newThread.title');
   } else {

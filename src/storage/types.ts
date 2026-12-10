@@ -16,6 +16,7 @@ export type Project = {
   readonly id: string;
   displayName: string;
   remoteUrl?: string;
+  activeThreadId: string | null;
   readonly createdAt: string;
 };
 
@@ -32,7 +33,7 @@ export type Thread = {
   projectId: string;
   title: string;
   status: ThreadStatus;
-  branch?: string;
+  latestBranch?: string;
   latestCheckpointId?: string;
   latestSummary?: string;
   latestNextStep?: string;
@@ -47,7 +48,7 @@ export type NewThread = {
   readonly id: string;
   readonly projectId: string;
   readonly title: string;
-  readonly branch?: string;
+  readonly activate?: boolean;
   readonly createdAt: string;
 };
 
@@ -59,6 +60,7 @@ export type Checkpoint = {
   readonly type: CheckpointType;
   readonly summary: string;
   readonly nextStep?: string;
+  readonly branch?: string;
   readonly createdAt: string;
 };
 
@@ -67,8 +69,7 @@ export type RecordCheckpointTarget =
   | {
       readonly kind: 'resolve';
       readonly project: ProjectRef;
-      readonly branch?: string;
-      /** Used only when no open thread matches. */
+      /** Used only when no active thread exists for the project. */
       readonly newThread: { readonly id: string; readonly title: string };
     };
 
@@ -103,7 +104,6 @@ export type ThreadFilter = Page & {
   ids?: readonly string[];
   status?: OneOrMany<ThreadStatus>;
   projectId?: OneOrMany<string>;
-  branch?: string;
   /** Inclusive lower bound on updatedAt. */
   updatedSince?: string;
   /** Exclusive upper bound on updatedAt. */

@@ -7,15 +7,14 @@ import { openStorage, spoolForConfig } from '../open.js';
 import { createCheckpointSpool, MAX_SPOOL_FILES, parseSpoolRecord, spoolDirectoryFor, type SpoolRecord } from '../spool.js';
 import { checkpointCommand, makeTempDir, removeDir, seedThread } from './sqlite-helpers.js';
 
-/** A Git hook record that resolves the open thread for worklog@main. */
+/** A Git hook record that resolves the active thread for worklog. */
 const record = (id: string, createdAt: string): SpoolRecord => ({
   version: 2,
   command: {
-    checkpoint: { id, source: 'git', type: 'progress', summary: `Commit ${id}`, createdAt },
+    checkpoint: { id, source: 'git', type: 'progress', summary: `Commit ${id}`, branch: 'main', createdAt },
     target: {
       kind: 'resolve',
       project: { key: 'worklog', displayName: 'WorkLog' },
-      branch: 'main',
       newThread: { id: 'hook-thread', title: 'Hook thread' },
     },
   },

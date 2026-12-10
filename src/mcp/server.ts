@@ -9,12 +9,16 @@ import {
   handleGetHandoff,
   handleLogCheckpoint,
   handleReadLogs,
+  handleStartThread,
+  handleSwitchThread,
   type McpHandlerDeps,
 } from './handlers.js';
 import {
   GET_HANDOFF_INPUT_SHAPE,
   LOG_CHECKPOINT_INPUT_SHAPE,
   READ_LOGS_INPUT_SHAPE,
+  START_THREAD_INPUT_SHAPE,
+  SWITCH_THREAD_INPUT_SHAPE,
 } from './schemas.js';
 
 export const MCP_SERVER_NAME = 'worklog';
@@ -72,6 +76,38 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     async (input) => {
       try {
         return await handleLogCheckpoint(handlerDeps, input);
+      } catch (error) {
+        return toToolError(error, debug);
+      }
+    },
+  );
+
+  server.registerTool(
+    'start_thread',
+    {
+      description:
+        'Start a new in-progress WorkLog thread for a distinct task or user story and set it as the project active thread.',
+      inputSchema: START_THREAD_INPUT_SHAPE,
+    },
+    async (input) => {
+      try {
+        return await handleStartThread(handlerDeps, input);
+      } catch (error) {
+        return toToolError(error, debug);
+      }
+    },
+  );
+
+  server.registerTool(
+    'switch_thread',
+    {
+      description:
+        'List open threads for a project (when query is omitted) or switch the active thread by ID prefix or title substring.',
+      inputSchema: SWITCH_THREAD_INPUT_SHAPE,
+    },
+    async (input) => {
+      try {
+        return await handleSwitchThread(handlerDeps, input);
       } catch (error) {
         return toToolError(error, debug);
       }

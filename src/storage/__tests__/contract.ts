@@ -41,6 +41,7 @@ type CheckpointInput = {
   source?: Checkpoint['source'];
   summary?: string;
   nextStep?: string;
+  branch?: string;
   createdAt?: string;
   status?: ThreadStatus;
 };
@@ -53,6 +54,7 @@ const checkpointFields = (input: CheckpointInput): RecordCheckpointCommand['chec
     type: input.type ?? 'progress',
     summary: input.summary ?? `Checkpoint ${id}`,
     ...(input.nextStep === undefined ? {} : { nextStep: input.nextStep }),
+    ...(input.branch === undefined ? {} : { branch: input.branch }),
     createdAt: input.createdAt ?? at(1),
   };
 };
@@ -69,7 +71,7 @@ export const runStorageAdapterContractTests = (
     };
 
     const seedThread = async (
-      overrides: { id?: string; projectId?: string; branch?: string; createdAt?: string } = {},
+      overrides: { id?: string; projectId?: string; activate?: boolean; createdAt?: string } = {},
     ): Promise<Thread> => {
       const projectId = overrides.projectId ?? 'worklog';
       await seedProject(projectId);
@@ -77,7 +79,7 @@ export const runStorageAdapterContractTests = (
         id: overrides.id ?? nextId('thread'),
         projectId,
         title: 'Seeded thread',
-        ...(overrides.branch === undefined ? {} : { branch: overrides.branch }),
+        ...(overrides.activate === undefined ? {} : { activate: overrides.activate }),
         createdAt: overrides.createdAt ?? T0,
       });
     };
@@ -92,7 +94,7 @@ export const runStorageAdapterContractTests = (
 
     const resolveOn = (
       project: string,
-      input: CheckpointInput & { branch?: string; newThreadId?: string } = {},
+      input: CheckpointInput & { newThreadId?: string } = {},
     ) => {
       return adapter.recordCheckpoint({
         checkpoint: checkpointFields(input),
@@ -100,7 +102,6 @@ export const runStorageAdapterContractTests = (
         target: {
           kind: 'resolve',
           project: { key: project, displayName: project },
-          ...(input.branch === undefined ? {} : { branch: input.branch }),
           newThread: { id: input.newThreadId ?? nextId('thread'), title: 'Resolved thread' },
         },
       });
@@ -140,6 +141,7 @@ export const runStorageAdapterContractTests = (
           id: 'worklog',
           displayName: 'WorkLog',
           remoteUrl: 'https://example.test/worklog.git',
+          activeThreadId: null,
           createdAt: T0,
         });
         expect(second).toEqual(first);
@@ -174,19 +176,42 @@ export const runStorageAdapterContractTests = (
 
     describe('threads', () => {
       it('creates an in_progress thread and rejects duplicates', async () => {
-        const thread = await seedThread({ id: 'thread-a', branch: 'main' });
+        const thread = await seedThread({ id: 'thread-a', activate: true });
 
         expect(thread).toEqual({
           id: 'thread-a',
           projectId: 'worklog',
           title: 'Seeded thread',
-          branch: 'main',
           status: 'in_progress',
           createdAt: T0,
           updatedAt: T0,
         });
         await expect(adapter.getThreadById('thread-a')).resolves.toEqual(thread);
+        await expect(adapter.getActiveThread('worklog')).resolves.toEqual(thread);
         await expect(seedThread({ id: 'thread-a' })).rejects.toBeInstanceOf(ConflictError);
+      });
+
+      it('manages the per-project active thread pointer with validation', async () => {
+        const t1 = await seedThread({ id: 't1' });
+        const t2 = await seedThread({ id: 't2' });
+        const other = await seedThread({ id: 'other-t', projectId: 'other' });
+
+        await expect(adapter.getActiveThread('worklog')).resolves.toBeNull();
+        await adapter.setActiveThread('worklog', t1.id);
+        await expect(adapter.getActiveThread('worklog')).resolves.toEqual(t1);
+
+        await adapter.setActiveThread('worklog', t2.id);
+        await expect(adapter.getActiveThread('worklog')).resolves.toEqual(t2);
+
+        await adapter.setActiveThread('worklog', null);
+        await expect(adapter.getActiveThread('worklog')).resolves.toBeNull();
+
+        await expect(adapter.setActiveThread('missing', t1.id)).rejects.toBeInstanceOf(NotFoundError);
+        await expect(adapter.setActiveThread('worklog', 'missing')).rejects.toBeInstanceOf(NotFoundError);
+        await expect(adapter.setActiveThread('worklog', other.id)).rejects.toBeInstanceOf(ValidationError);
+
+        await recordOn(t1.id, { type: 'completed', createdAt: at(1) });
+        await expect(adapter.setActiveThread('worklog', t1.id)).rejects.toBeInstanceOf(InvalidTransitionError);
       });
 
       it('rejects a thread for a missing project', async () => {
@@ -199,11 +224,11 @@ export const runStorageAdapterContractTests = (
         await expect(adapter.getThreadById('missing')).resolves.toBeNull();
       });
 
-      it('updates title and branch without touching status', async () => {
-        const thread = await seedThread({ branch: 'main' });
+      it('updates title without touching status', async () => {
+        const thread = await seedThread();
 
-        await expect(adapter.updateThreadDetails(thread.id, { title: 'Renamed', branch: null }))
-          .resolves.toEqual({ ...thread, title: 'Renamed', branch: undefined });
+        await expect(adapter.updateThreadDetails(thread.id, { title: 'Renamed' }))
+          .resolves.toEqual({ ...thread, title: 'Renamed' });
         const stored = await adapter.getThreadById(thread.id);
         expect(stored).toEqual({
           id: thread.id,
@@ -217,10 +242,10 @@ export const runStorageAdapterContractTests = (
           .rejects.toBeInstanceOf(NotFoundError);
       });
 
-      it('filters by ids, status, project, branch, and updatedAt bounds', async () => {
-        await seedThread({ id: 'a', branch: 'main' });
-        await seedThread({ id: 'b', branch: 'feature' });
-        await seedThread({ id: 'c', projectId: 'other', branch: 'main' });
+      it('filters by ids, status, project, and updatedAt bounds', async () => {
+        await seedThread({ id: 'a' });
+        await seedThread({ id: 'b' });
+        await seedThread({ id: 'c', projectId: 'other' });
         await recordOn('b', { type: 'blocked', createdAt: at(2) });
         await recordOn('c', { type: 'completed', createdAt: at(3) });
 
@@ -228,7 +253,6 @@ export const runStorageAdapterContractTests = (
         expect(sortedIds(await adapter.listThreads({ status: ['blocked', 'completed'] })))
           .toEqual(['b', 'c']);
         expect(sortedIds(await adapter.listThreads({ projectId: 'worklog' }))).toEqual(['a', 'b']);
-        expect(sortedIds(await adapter.listThreads({ branch: 'main' }))).toEqual(['a', 'c']);
         expect(sortedIds(await adapter.listThreads({ ids: ['a', 'c', 'zzz'] }))).toEqual(['a', 'c']);
         expect(sortedIds(await adapter.listThreads({ ids: [] }))).toEqual([]);
         expect(sortedIds(await adapter.listThreads({ updatedSince: at(2) }))).toEqual(['b', 'c']);
@@ -381,49 +405,45 @@ export const runStorageAdapterContractTests = (
     });
 
     describe('thread resolution', () => {
-      it('creates the project and thread when nothing is open', async () => {
+      it('creates the project and active thread when nothing is active', async () => {
         const result = await resolveOn('fresh', { newThreadId: 'new-thread', branch: 'main' });
 
         expect(result.threadCreated).toBe(true);
         expect(result.thread).toMatchObject({
           id: 'new-thread',
           projectId: 'fresh',
-          branch: 'main',
+          latestBranch: 'main',
           title: 'Resolved thread',
           status: 'in_progress',
           createdAt: at(1),
         });
-        await expect(adapter.findProject('fresh')).resolves.toMatchObject({ id: 'fresh' });
-      });
-
-      it('reuses the newest open thread so status updates never duplicate active rows', async () => {
-        await resolveOn('worklog', { newThreadId: 'first', createdAt: at(1) });
-        const blocked = await resolveOn('worklog', { type: 'blocked', createdAt: at(2) });
-        const resumed = await resolveOn('worklog', { createdAt: at(3) });
-
-        expect(blocked.thread.id).toBe('first');
-        expect(resumed.thread).toMatchObject({ id: 'first', status: 'in_progress' });
-        expect(sortedIds(await adapter.listThreads({ status: ['in_progress', 'blocked'] })))
-          .toEqual(['first']);
-        await expect(adapter.listCheckpoints({ threadId: 'first' })).resolves.toHaveLength(3);
-      });
-
-      it('matches branch when given and starts a new thread after completion', async () => {
-        await resolveOn('worklog', { newThreadId: 'main-thread', branch: 'main', createdAt: at(1) });
-        await resolveOn('worklog', { newThreadId: 'feature-thread', branch: 'feature', createdAt: at(2) });
-
-        await expect(resolveOn('worklog', { branch: 'main', createdAt: at(3) }))
-          .resolves.toMatchObject({ thread: { id: 'main-thread' } });
-        await expect(resolveOn('worklog', { createdAt: at(4) }))
-          .resolves.toMatchObject({ thread: { id: 'main-thread' } });
-
-        await resolveOn('worklog', { branch: 'feature', type: 'completed', createdAt: at(5) });
-        const next = await resolveOn('worklog', {
-          branch: 'feature',
-          newThreadId: 'feature-2',
-          createdAt: at(6),
+        expect(result.checkpoint.branch).toBe('main');
+        await expect(adapter.findProject('fresh')).resolves.toMatchObject({
+          id: 'fresh',
+          activeThreadId: 'new-thread',
         });
-        expect(next).toMatchObject({ threadCreated: true, thread: { id: 'feature-2' } });
+      });
+
+      it('reuses the active thread across branch hops without splitting, and clears active pointer on completion', async () => {
+        await resolveOn('worklog', { newThreadId: 'task-1', branch: 'feat/auth', createdAt: at(1) });
+        const hopped = await resolveOn('worklog', { branch: 'pre-prod', createdAt: at(2) });
+        const dev = await resolveOn('worklog', { branch: 'dev', createdAt: at(3) });
+
+        expect(hopped.thread.id).toBe('task-1');
+        expect(dev.thread).toMatchObject({ id: 'task-1', latestBranch: 'dev' });
+        expect((await adapter.listCheckpoints({ threadId: 'task-1', order: 'asc' })).map((c) => c.branch))
+          .toEqual(['feat/auth', 'pre-prod', 'dev']);
+
+        await resolveOn('worklog', { type: 'completed', branch: 'dev', createdAt: at(4) });
+        await expect(adapter.getActiveThread('worklog')).resolves.toBeNull();
+
+        const next = await resolveOn('worklog', {
+          branch: 'feat/next',
+          newThreadId: 'task-2',
+          createdAt: at(5),
+        });
+        expect(next).toMatchObject({ threadCreated: true, thread: { id: 'task-2', latestBranch: 'feat/next' } });
+        await expect(adapter.getActiveThread('worklog')).resolves.toMatchObject({ id: 'task-2' });
       });
 
       it('attaches a late checkpoint to the thread that already moved past it', async () => {

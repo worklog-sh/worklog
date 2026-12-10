@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
-import { CliError } from './errors.js';
+import { ValidationError } from '../storage/errors.js';
+import { normalizeProjectKey } from '../storage/project-key.js';
+import { CliError, UsageError } from './errors.js';
+import type { CommandContext, ParsedArgs } from './types.js';
 
 export const GIT_TIMEOUT_MS = 3000;
 
@@ -77,4 +80,55 @@ export const resolveProject = (input: {
     return { project: input.defaultProject, source: 'default' };
   }
   return { project: path.basename(path.resolve(input.cwd)), source: 'cwd' };
+};
+
+export const optionalText = (values: ParsedArgs['values'], name: string): string | undefined => {
+  const value = values[name];
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  if (trimmed === '') {
+    throw new UsageError(`--${name} cannot be empty.`);
+  }
+  return trimmed;
+};
+
+const isNormalizable = (raw: string): boolean => {
+  try {
+    normalizeProjectKey(raw);
+    return true;
+  } catch (error) {
+    if (error instanceof ValidationError) {
+      return false;
+    }
+    throw error;
+  }
+};
+
+/** Drops an unusable remote, then checks the project name can become a key. */
+export const checkProject = (resolved: ResolvedProject): ResolvedProject => {
+  const { remoteUrl, ...withoutRemote } = resolved;
+  const usable: ResolvedProject = remoteUrl !== undefined && isNormalizable(remoteUrl) ? resolved : withoutRemote;
+  if (usable.remoteUrl === undefined && !isNormalizable(usable.project)) {
+    throw new UsageError(resolved.source === 'flag'
+      ? '--project must contain at least one ASCII letter or digit.'
+      : 'Could not derive a project name here; pass --project <name>.');
+  }
+  return usable;
+};
+
+/** Resolves and validates the target project from --project, Git, defaultProject, or cwd. */
+export const resolveCliProject = async (
+  ctx: Pick<CommandContext, 'cwd' | 'env'>,
+  options: { readonly flag?: string; readonly defaultProject?: string },
+): Promise<Omit<ResolvedProject, 'source'>> => {
+  const gitInfo = options.flag === undefined ? await readGitInfo(ctx.cwd, ctx.env) : {};
+  const { source: _source, ...project } = checkProject(resolveProject({
+    ...(options.flag === undefined ? {} : { flag: options.flag }),
+    git: gitInfo,
+    ...(options.defaultProject === undefined ? {} : { defaultProject: options.defaultProject }),
+    cwd: ctx.cwd,
+  }));
+  return project;
 };

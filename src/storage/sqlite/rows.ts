@@ -38,6 +38,7 @@ export const projectFromRow = (value: unknown): Project => {
     id: text(value, 'id'),
     displayName: text(value, 'display_name'),
     ...optional('remoteUrl', optionalText(value, 'remote_url')),
+    activeThreadId: optionalText(value, 'active_thread_id') ?? null,
     createdAt: text(value, 'created_at'),
   };
 };
@@ -56,7 +57,7 @@ export const threadFromRow = (value: unknown): Thread => {
     projectId: text(value, 'project_id'),
     title: text(value, 'title'),
     status,
-    ...optional('branch', optionalText(value, 'branch')),
+    ...optional('latestBranch', optionalText(value, 'latest_branch')),
     ...optional('latestCheckpointId', optionalText(value, 'latest_checkpoint_id')),
     ...optional('latestSummary', optionalText(value, 'latest_summary')),
     ...optional('latestNextStep', optionalText(value, 'latest_next_step')),
@@ -72,7 +73,7 @@ export const threadParams = (thread: Thread): (string | null)[] => [
   thread.id,
   thread.projectId,
   thread.title,
-  thread.branch ?? null,
+  thread.latestBranch ?? null,
   thread.status,
   thread.latestCheckpointId ?? null,
   thread.latestSummary ?? null,
@@ -86,7 +87,7 @@ export const threadParams = (thread: Thread): (string | null)[] => [
 /** Positional parameters for UPDATE_THREAD_SQL. */
 export const threadUpdateParams = (thread: Thread): (string | null)[] => [
   thread.title,
-  thread.branch ?? null,
+  thread.latestBranch ?? null,
   thread.status,
   thread.latestCheckpointId ?? null,
   thread.latestSummary ?? null,
@@ -114,6 +115,7 @@ export const checkpointFromRow = (value: unknown): Checkpoint => {
     type,
     summary: text(value, 'summary'),
     ...optional('nextStep', optionalText(value, 'next_step')),
+    ...optional('branch', optionalText(value, 'branch')),
     createdAt: text(value, 'created_at'),
   };
 };

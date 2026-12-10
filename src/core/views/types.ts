@@ -14,6 +14,7 @@ export type ThreadView = {
   projectName: string;
   title: string;
   status: ThreadStatus;
+  active: boolean;
   branch: string | null;
   summary: string | null;
   nextStep: string | null;
@@ -27,6 +28,7 @@ export type CheckpointView = {
   type: CheckpointType;
   source: CheckpointSource;
   summary: string;
+  branch: string | null;
   createdAt: string;
 };
 

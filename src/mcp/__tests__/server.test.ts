@@ -86,7 +86,13 @@ describe('MCP server (in-memory)', () => {
     const { client } = await setup();
     const { tools } = await client.listTools();
 
-    expect(tools.map((t) => t.name)).toEqual(['log_checkpoint', 'read_logs', 'get_handoff']);
+    expect(tools.map((t) => t.name)).toEqual([
+      'log_checkpoint',
+      'start_thread',
+      'switch_thread',
+      'read_logs',
+      'get_handoff',
+    ]);
     for (const tool of tools) {
       expect(tool.description).toBeTruthy();
       expect(tool.inputSchema.type).toBe('object');
@@ -326,5 +332,57 @@ describe('MCP server (in-memory)', () => {
     const silent = createDebugLogger({}, (line) => silentLines.push(line));
     silent('should not write');
     expect(silentLines).toEqual([]);
+  });
+
+  it('start_thread, switch_thread, and log_checkpoint manage named threads and active-thread routing', async () => {
+    const { client, storage } = await setup({ cwd: '/workspace/alpha' });
+
+    const startedA = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: 'start_thread',
+          arguments: { title: 'OAuth PKCE flow', project: 'alpha', note: 'Bootstrapped', branch: 'feat/oauth' },
+        }),
+      ),
+    ) as { threadId: string; title: string; branch: string | null; checkpointId: string | null };
+    expect(startedA.title).toBe('OAuth PKCE flow');
+    expect(startedA.branch).toBe('feat/oauth');
+    expect(startedA.checkpointId).toBeTruthy();
+
+    const startedB = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: 'start_thread',
+          arguments: { title: 'Billing retries', project: 'alpha' },
+        }),
+      ),
+    ) as { threadId: string; checkpointId: string | null };
+    expect(startedB.checkpointId).toBeNull();
+
+    // List open threads via switch_thread without query.
+    const listed = JSON.parse(
+      textOf(await client.callTool({ name: 'switch_thread', arguments: { project: 'alpha' } })),
+    ) as { kind: string; activeThreadId: string; threads: Array<{ threadId: string; active: boolean }> };
+    expect(listed.kind).toBe('list');
+    expect(listed.activeThreadId).toBe(startedB.threadId);
+    expect(listed.threads).toHaveLength(2);
+
+    // Switch back to OAuth thread by title substring.
+    const switched = JSON.parse(
+      textOf(await client.callTool({ name: 'switch_thread', arguments: { project: 'alpha', query: 'oauth' } })),
+    ) as { kind: string; threadId: string };
+    expect(switched).toMatchObject({ kind: 'switched', threadId: startedA.threadId });
+
+    // Completing via log_checkpoint clears active_thread_id.
+    const completed = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: 'log_checkpoint',
+          arguments: { project: 'alpha', summary: 'Shipped OAuth', status: 'completed', branch: 'dev' },
+        }),
+      ),
+    ) as { threadId: string; branch: string | null; activeThreadCleared: boolean };
+    expect(completed).toMatchObject({ threadId: startedA.threadId, branch: 'dev', activeThreadCleared: true });
+    expect(await storage.getActiveThread('alpha')).toBeNull();
   });
 });

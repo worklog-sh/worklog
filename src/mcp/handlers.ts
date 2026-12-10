@@ -1,5 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { WorkLogConfig } from '../core/config/index.js';
+import { readGitBranch } from '../core/git-branch.js';
 import type { ThreadService } from '../core/thread-service.js';
 import {
   ALL_STATUSES,
@@ -13,12 +14,19 @@ import {
   type HandoffTarget,
   type ViewStorage,
 } from '../core/views/index.js';
+import { shortId } from '../core/views/time.js';
 import { ValidationError } from '../storage/errors.js';
+import type { Thread } from '../storage/types.js';
 import type {
   GetHandoffInput,
   LogCheckpointInput,
   LogCheckpointOutput,
+  OpenThreadSummary,
   ReadLogsInput,
+  StartThreadInput,
+  StartThreadOutput,
+  SwitchThreadInput,
+  SwitchThreadOutput,
 } from './schemas.js';
 
 export type McpHandlerDeps = {
@@ -38,6 +46,23 @@ const inferProject = (deps: McpHandlerDeps): string | undefined => {
   return inferProjectFromCwd(deps.cwd, deps.readFile) ?? deps.config.defaultProject;
 };
 
+const inferBranch = (deps: McpHandlerDeps, explicit?: string): string | undefined => {
+  return explicit ?? readGitBranch(deps.cwd, deps.readFile) ?? undefined;
+};
+
+const toOpenSummary = (thread: Thread, activeId: string | null): OpenThreadSummary => ({
+  threadId: thread.id,
+  title: thread.title,
+  status: thread.status,
+  active: thread.id === activeId,
+  branch: thread.latestBranch ?? null,
+  updatedAt: thread.updatedAt,
+});
+
+const candidateSummary = (candidates: readonly Thread[]): string => {
+  return candidates.map((thread) => `${shortId(thread.id)} [${thread.status}] ${thread.title}`).join('; ');
+};
+
 export const handleLogCheckpoint = async (
   deps: McpHandlerDeps,
   input: LogCheckpointInput,
@@ -46,6 +71,7 @@ export const handleLogCheckpoint = async (
   if (input.threadId === undefined && project === undefined) {
     throw new ValidationError('Provide a project or threadId, or run inside a project directory.');
   }
+  const branch = inferBranch(deps, input.branch);
 
   const result = await deps.threads.record({
     source: 'agent',
@@ -54,19 +80,98 @@ export const handleLogCheckpoint = async (
     ...(input.nextStep === undefined ? {} : { nextStep: input.nextStep }),
     ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
     ...(project === undefined ? {} : { project }),
+    ...(input.title === undefined ? {} : { title: input.title }),
     ...(input.type === undefined ? {} : { type: input.type }),
-    ...(input.branch === undefined ? {} : { branch: input.branch }),
+    ...(branch === undefined ? {} : { branch }),
   });
 
   const payload: LogCheckpointOutput = {
     threadId: result.thread.id,
     checkpointId: result.checkpoint.id,
     projectId: result.thread.projectId,
+    title: result.thread.title,
     status: result.thread.status,
+    branch: result.checkpoint.branch ?? null,
     threadCreated: result.threadCreated,
     reopened: result.reopened,
+    activeThreadCleared: result.thread.status === 'completed',
   };
   return textResult(JSON.stringify(payload, null, 2));
+};
+
+export const handleStartThread = async (
+  deps: McpHandlerDeps,
+  input: StartThreadInput,
+): Promise<CallToolResult> => {
+  const project = input.project ?? inferProject(deps);
+  if (project === undefined) {
+    throw new ValidationError('Provide a project or run inside a project directory.');
+  }
+  const branch = inferBranch(deps, input.branch);
+
+  const result = await deps.threads.startThread({
+    source: 'agent',
+    title: input.title,
+    project,
+    ...(input.note === undefined ? {} : { note: input.note }),
+    ...(input.nextStep === undefined ? {} : { nextStep: input.nextStep }),
+    ...(branch === undefined ? {} : { branch }),
+  });
+
+  const payload: StartThreadOutput = {
+    threadId: result.thread.id,
+    projectId: result.thread.projectId,
+    title: result.thread.title,
+    status: result.thread.status,
+    checkpointId: result.checkpoint?.id ?? null,
+    branch: result.checkpoint?.branch ?? result.thread.latestBranch ?? null,
+  };
+  return textResult(JSON.stringify(payload, null, 2));
+};
+
+export const handleSwitchThread = async (
+  deps: McpHandlerDeps,
+  input: SwitchThreadInput,
+): Promise<CallToolResult> => {
+  const project = input.project ?? inferProject(deps);
+  if (project === undefined) {
+    throw new ValidationError('Provide a project or run inside a project directory.');
+  }
+
+  if (input.query === undefined) {
+    const listed = await deps.threads.listOpenThreads({ project });
+    const payload: SwitchThreadOutput = listed === null
+      ? { kind: 'list', projectId: null, activeThreadId: null, threads: [] }
+      : {
+          kind: 'list',
+          projectId: listed.project.id,
+          activeThreadId: listed.activeThreadId,
+          threads: listed.threads.map((thread) => toOpenSummary(thread, listed.activeThreadId)),
+        };
+    return textResult(JSON.stringify(payload, null, 2));
+  }
+
+  const switched = await deps.threads.switchThread({ project, query: input.query });
+  if (switched.kind === 'switched') {
+    const payload: SwitchThreadOutput = {
+      kind: 'switched',
+      projectId: switched.project.id,
+      threadId: switched.thread.id,
+      title: switched.thread.title,
+      status: switched.thread.status,
+    };
+    return textResult(JSON.stringify(payload, null, 2));
+  }
+  if (switched.kind === 'ambiguous') {
+    throw new ValidationError(
+      `Multiple open threads match in project "${switched.project.id}": ${candidateSummary(switched.candidates)}`,
+    );
+  }
+  const projectLabel = switched.project?.id ?? project;
+  const suffix = switched.candidates.length === 0
+    ? 'No open threads exist.'
+    : `Open threads: ${candidateSummary(switched.candidates)}`;
+  throw new ValidationError(`No open thread matched in project "${projectLabel}". ${suffix}`);
 };
 
 export const handleReadLogs = async (

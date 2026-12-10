@@ -1,10 +1,10 @@
-import { InvalidTransitionError, NotFoundError, ValidationError } from '../../storage/errors.js';
-import { normalizeProjectKey } from '../../storage/project-key.js';
+import { readGitBranch } from '../../core/git-branch.js';
+import { InvalidTransitionError, NotFoundError } from '../../storage/errors.js';
 import type { RecordCheckpointResult } from '../../storage/types.js';
-import { isThreadStatus } from '../../storage/validation.js';
+import { isCheckpointSource, isThreadStatus } from '../../storage/validation.js';
 import { CliError, UsageError } from '../errors.js';
-import { readGitInfo, resolveProject, type ResolvedProject } from '../project.js';
-import type { CommandHandler, ParsedArgs } from '../types.js';
+import { optionalText, resolveCliProject, type ResolvedProject } from '../project.js';
+import type { CommandHandler } from '../types.js';
 
 export const SUMMARY_PREVIEW_LENGTH = 72;
 
@@ -19,47 +19,13 @@ export const ADD_HELP = [
   '  -s, --status <status>  in_progress | blocked | completed (default: in_progress)',
   '  -n, --next <text>      Next step',
   '  -t, --thread <id>      Append to this thread instead of the active one',
+  '  -b, --branch <name>    Git branch metadata (default: auto-detected from .git/HEAD)',
+  '      --source <source>  manual | git | agent (default: manual)',
   '      --db <path>        Database path for this run',
   '  -h, --help             Show this help',
   '',
   'Use "wl -- <note>" when the note starts with a command name or a dash.',
 ].join('\n');
-
-const optionalText = (values: ParsedArgs['values'], name: string): string | undefined => {
-  const value = values[name];
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  if (trimmed === '') {
-    throw new UsageError(`--${name} cannot be empty.`);
-  }
-  return trimmed;
-};
-
-const isNormalizable = (raw: string): boolean => {
-  try {
-    normalizeProjectKey(raw);
-    return true;
-  } catch (error) {
-    if (error instanceof ValidationError) {
-      return false;
-    }
-    throw error;
-  }
-};
-
-/** Drops an unusable remote, then checks the project name can become a key. */
-const checkProject = (resolved: ResolvedProject): ResolvedProject => {
-  const { remoteUrl, ...withoutRemote } = resolved;
-  const usable: ResolvedProject = remoteUrl !== undefined && isNormalizable(remoteUrl) ? resolved : withoutRemote;
-  if (usable.remoteUrl === undefined && !isNormalizable(usable.project)) {
-    throw new UsageError(resolved.source === 'flag'
-      ? '--project must contain at least one ASCII letter or digit.'
-      : 'Could not derive a project name here; pass --project <name>.');
-  }
-  return usable;
-};
 
 export const formatConfirmation = (result: RecordCheckpointResult): string => {
   const oneLine = result.checkpoint.summary.replace(/\s+/g, ' ').trim();
@@ -77,6 +43,8 @@ export const handler: CommandHandler = {
     status: { type: 'string', short: 's' },
     next: { type: 'string', short: 'n' },
     thread: { type: 'string', short: 't' },
+    branch: { type: 'string', short: 'b' },
+    source: { type: 'string' },
     db: { type: 'string' },
   },
   allowPositionals: true,
@@ -90,9 +58,14 @@ export const handler: CommandHandler = {
     if (!isThreadStatus(status)) {
       throw new UsageError('--status must be one of: in_progress, blocked, completed.');
     }
+    const source = optionalText(values, 'source') ?? 'manual';
+    if (!isCheckpointSource(source)) {
+      throw new UsageError('--source must be one of: manual, git, agent.');
+    }
     const nextStep = optionalText(values, 'next');
     const threadId = optionalText(values, 'thread');
     const projectFlag = optionalText(values, 'project');
+    const branchFlag = optionalText(values, 'branch');
     const dbPath = optionalText(values, 'db');
     if (threadId !== undefined && projectFlag !== undefined) {
       throw new UsageError('--thread and --project cannot be used together.');
@@ -101,27 +74,26 @@ export const handler: CommandHandler = {
     const config = ctx.loadConfig(dbPath === undefined ? {} : { dbPath });
     let target: { threadId: string } | Omit<ResolvedProject, 'source'>;
     if (threadId === undefined) {
-      const gitInfo = projectFlag === undefined ? await readGitInfo(ctx.cwd, ctx.env) : {};
-      const { source: _source, ...project } = checkProject(resolveProject({
+      target = await resolveCliProject(ctx, {
         ...(projectFlag === undefined ? {} : { flag: projectFlag }),
-        git: gitInfo,
         ...(config.defaultProject === undefined ? {} : { defaultProject: config.defaultProject }),
-        cwd: ctx.cwd,
-      }));
-      target = project;
+      });
     } else {
       target = { threadId };
     }
+
+    const detectedBranch = branchFlag ?? ('branch' in target ? target.branch : undefined) ?? readGitBranch(ctx.cwd) ?? undefined;
 
     const app = await ctx.openApp(config);
     let result: RecordCheckpointResult;
     try {
       result = await app.threads.record({
-        source: 'manual',
+        source,
         summary,
         status,
         ...(nextStep === undefined ? {} : { nextStep }),
         ...target,
+        ...(detectedBranch === undefined ? {} : { branch: detectedBranch }),
       });
     } catch (error) {
       if (error instanceof NotFoundError && threadId !== undefined) {
