@@ -30,3 +30,8 @@ Launch a read-only review subagent to audit the PR branch against `main`:
 1. Fix all valid `Critical` and `Important` findings (and clean `Minor` items).
 2. Re-run `npm run typecheck`, `npm test`, and `npm run build`.
 3. Commit and push the review fixes to the open PR branch.
+
+## 4. Merge & Branch Cleanup
+
+1. Once the PR is merged into `main`, always delete **both** the remote branch (`git push origin --delete <branch>`) and the local branch (`git branch -d <branch>`).
+2. Fast-forward local `main` (`git checkout main && git pull --ff-only origin main`).
