@@ -55,7 +55,7 @@ export const threadFromRow = (value: unknown): Thread => {
   return {
     id: text(value, 'id'),
     projectId: text(value, 'project_id'),
-    title: text(value, 'title'),
+    title: optionalText(value, 'title') ?? '',
     status,
     ...optional('latestBranch', optionalText(value, 'latest_branch')),
     ...optional('latestCheckpointId', optionalText(value, 'latest_checkpoint_id')),

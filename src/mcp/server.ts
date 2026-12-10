@@ -49,7 +49,7 @@ export const mcpServerVersion = (): string => {
   return cachedVersion;
 };
 
-/** Builds an unconnected MCP server with the three deterministic WorkLog tools. */
+/** Builds an unconnected MCP server with the five deterministic WorkLog tools. */
 export const createMcpServer = (deps: McpServerDeps): McpServer => {
   const debug = deps.debug ?? createDebugLogger();
   const handlerDeps: McpHandlerDeps = {

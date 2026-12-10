@@ -14,7 +14,7 @@ import type {
   Thread,
   ThreadStatus,
 } from '../storage/types.js';
-import { OPEN_THREAD_STATUSES } from '../storage/validation.js';
+import { MAX_PAGE_LIMIT, OPEN_THREAD_STATUSES, timestampValue } from '../storage/validation.js';
 import { redactText, type RedactionOptions } from './redaction.js';
 
 const TITLE_MAX_LENGTH = 80;
@@ -119,6 +119,16 @@ const DEFAULT_TYPE_FOR_STATUS: Record<ThreadStatus, CheckpointType> = {
 
 const defaultTitle = (summary: string): string => {
   return summary.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX_LENGTH);
+};
+
+/** Safe human-readable title with fallback for blank or legacy null titles. */
+export const displayTitle = (thread: Pick<Thread, 'title' | 'latestSummary'>): string => {
+  const title = typeof thread.title === 'string' ? thread.title.replace(/\s+/g, ' ').trim() : '';
+  if (title !== '') {
+    return title;
+  }
+  const summary = thread.latestSummary?.replace(/\s+/g, ' ').trim() ?? '';
+  return summary !== '' ? summary : '(untitled)';
 };
 
 /** Strips control characters, drops empty/HEAD placeholders, and redacts any embedded secrets. */
@@ -226,33 +236,41 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
     },
 
     async startThread(input) {
-      const title = redact(input.title).trim();
+      const title = redact(input.title).replace(/\s+/g, ' ').trim();
       if (title === '') {
         throw new ValidationError('Thread title cannot be empty.');
       }
       const createdAt = input.createdAt ?? now().toISOString();
+      timestampValue(createdAt, 'Thread.createdAt');
       const projectRef = toProjectRef(input);
+      const branch = sanitizeBranch(input.branch, options.redaction);
+
+      const hasInitialCheckpoint = input.note !== undefined || input.nextStep !== undefined;
+      const initialSummary = hasInitialCheckpoint ? redact(input.note ?? `Started: ${title}`).trim() : undefined;
+      if (hasInitialCheckpoint && (initialSummary === undefined || initialSummary === '')) {
+        throw new ValidationError('Initial checkpoint note cannot be empty.');
+      }
+      const initialNextStep = input.nextStep === undefined ? undefined : redact(input.nextStep);
+
       const project = await options.storage.ensureProject(projectRef, createdAt);
       let thread = await options.storage.createThread({
         id: newId(),
         projectId: project.id,
         title,
+        ...(branch === undefined ? {} : { latestBranch: branch }),
         activate: true,
         createdAt,
       });
 
       let checkpoint: Checkpoint | null = null;
-      if (input.note !== undefined || input.nextStep !== undefined) {
-        const summary = redact(input.note ?? `Started: ${title}`);
-        const nextStep = input.nextStep === undefined ? undefined : redact(input.nextStep);
-        const branch = sanitizeBranch(input.branch, options.redaction);
+      if (initialSummary !== undefined) {
         const recorded = await options.storage.recordCheckpoint({
           checkpoint: {
             id: newId(),
             source: input.source,
             type: 'start',
-            summary,
-            ...(nextStep === undefined ? {} : { nextStep }),
+            summary: initialSummary,
+            ...(initialNextStep === undefined ? {} : { nextStep: initialNextStep }),
             ...(branch === undefined ? {} : { branch }),
             createdAt,
           },
@@ -279,6 +297,7 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
       const threads = await options.storage.listThreads({
         projectId: project.id,
         status: OPEN_THREAD_STATUSES,
+        limit: MAX_PAGE_LIMIT,
       });
       return { project, threads, activeThreadId: project.activeThreadId };
     },
@@ -292,6 +311,7 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
       const openThreads = await options.storage.listThreads({
         projectId: project.id,
         status: OPEN_THREAD_STATUSES,
+        limit: MAX_PAGE_LIMIT,
       });
       const matches = matchOpenThreads(openThreads, input.query);
       if (matches.length === 0) {
@@ -319,7 +339,7 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
         return null;
       }
       const createdAt = input.createdAt ?? now().toISOString();
-      const summary = redact(input.note ?? `Completed: ${active.title}`);
+      const summary = redact(input.note ?? `Completed: ${displayTitle(active)}`);
       const branch = sanitizeBranch(input.branch, options.redaction);
       return options.storage.recordCheckpoint({
         checkpoint: {

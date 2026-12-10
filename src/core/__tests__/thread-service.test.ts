@@ -1,7 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../storage/errors.js';
 import type { RecordCheckpointCommand, RecordCheckpointResult } from '../../storage/types.js';
-import { createThreadService, toRecordCommand } from '../thread-service.js';
+import {
+  createThreadService,
+  displayTitle,
+  matchOpenThreads,
+  sanitizeBranch,
+  toRecordCommand,
+} from '../thread-service.js';
 import { redactText } from '../redaction.js';
 
 describe('redactText', () => {
@@ -184,5 +190,36 @@ describe('createThreadService', () => {
       id: 'git-commit-abc123',
       createdAt: '2025-03-01T00:00:00.000Z',
     });
+  });
+});
+
+describe('sanitizeBranch, displayTitle, and matchOpenThreads', () => {
+  it('sanitizes branch names, strips control chars, drops HEAD/empty, and redacts secrets', () => {
+    expect(sanitizeBranch('  feat/auth\n\t ')).toBe('feat/auth');
+    expect(sanitizeBranch('HEAD')).toBeUndefined();
+    expect(sanitizeBranch('   ')).toBeUndefined();
+    expect(sanitizeBranch(`feat/${'a'.repeat(300)}`)?.length).toBe(255);
+    expect(sanitizeBranch('feat/user@example.test')).toBe('feat/[REDACTED]');
+  });
+
+  it('falls back cleanly when legacy thread titles are blank or missing', () => {
+    expect(displayTitle({ title: '  OAuth\nflow  ', latestSummary: 'ignored' })).toBe('OAuth flow');
+    expect(displayTitle({ title: '   ', latestSummary: 'Fallback summary' })).toBe('Fallback summary');
+    expect(displayTitle({ title: '', latestSummary: undefined })).toBe('(untitled)');
+  });
+
+  it('matches open threads by exact ID, then ID prefix, then case-insensitive title substring', () => {
+    const threads = [
+      { id: 'abc111', projectId: 'p', title: 'Auth login', status: 'in_progress', createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-01-01T00:00:00.000Z' },
+      { id: 'abc222', projectId: 'p', title: 'Auth logout', status: 'blocked', createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-01-01T00:00:00.000Z' },
+      { id: 'def333', projectId: 'p', title: 'Billing', status: 'in_progress', createdAt: '2025-01-01T00:00:00.000Z', updatedAt: '2025-01-01T00:00:00.000Z' },
+    ] as const;
+
+    expect(matchOpenThreads(threads, 'abc111').map((t) => t.id)).toEqual(['abc111']);
+    expect(matchOpenThreads(threads, 'DEF').map((t) => t.id)).toEqual(['def333']);
+    expect(matchOpenThreads(threads, 'abc').map((t) => t.id)).toEqual(['abc111', 'abc222']);
+    expect(matchOpenThreads(threads, 'LOGIN').map((t) => t.id)).toEqual(['abc111']);
+    expect(matchOpenThreads(threads, 'auth').map((t) => t.id)).toEqual(['abc111', 'abc222']);
+    expect(matchOpenThreads(threads, 'missing')).toEqual([]);
   });
 });

@@ -1,7 +1,8 @@
+import { displayTitle } from '../../core/thread-service.js';
 import { shortId } from '../../core/views/time.js';
 import type { Thread } from '../../storage/types.js';
 import { UsageError } from '../errors.js';
-import { optionalText, resolveCliProject } from '../project.js';
+import { optionalText, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';
 
 export const USE_HELP = [
@@ -18,7 +19,7 @@ export const USE_HELP = [
 
 const formatThreadLine = (thread: Thread, activeId: string | null): string => {
   const marker = thread.id === activeId ? '*' : ' ';
-  return `${marker} ${shortId(thread.id)} [${thread.status}] ${thread.title}`;
+  return `${marker} ${shortId(thread.id)} [${thread.status}] ${displayTitle(thread)}`;
 };
 
 const formatCandidates = (candidates: readonly Thread[], activeId: string | null): string => {
@@ -38,14 +39,12 @@ export const handler: CommandHandler = {
     const projectFlag = optionalText(values, 'project');
     const dbPath = optionalText(values, 'db');
 
-    const config = ctx.loadConfig(dbPath === undefined ? {} : { dbPath });
-    const target = await resolveCliProject(ctx, {
-      ...(projectFlag === undefined ? {} : { flag: projectFlag }),
-      ...(config.defaultProject === undefined ? {} : { defaultProject: config.defaultProject }),
-    });
+    await withApp(ctx, dbPath, async (app, config) => {
+      const target = await resolveCliProject(ctx, {
+        ...(projectFlag === undefined ? {} : { flag: projectFlag }),
+        ...(config.defaultProject === undefined ? {} : { defaultProject: config.defaultProject }),
+      });
 
-    const app = await ctx.openApp(config);
-    try {
       if (query === '') {
         const listed = await app.threads.listOpenThreads({
           project: target.project,
@@ -67,7 +66,7 @@ export const handler: CommandHandler = {
       });
 
       if (switched.kind === 'switched') {
-        ctx.io.stdout(`[${switched.project.id}] Active thread -> ${shortId(switched.thread.id)}: ${switched.thread.title}`);
+        ctx.io.stdout(`[${switched.project.id}] Active thread -> ${shortId(switched.thread.id)}: ${displayTitle(switched.thread)}`);
         return;
       }
 
@@ -82,8 +81,6 @@ export const handler: CommandHandler = {
         ? 'No open threads exist. Start one with: wl start "<title>"'
         : `Open threads:\n${formatCandidates(switched.candidates, switched.project?.activeThreadId ?? null)}`;
       throw new UsageError(`No open thread matched in project "${projectLabel}". ${hint}`);
-    } finally {
-      await app.close();
-    }
+    });
   },
 };

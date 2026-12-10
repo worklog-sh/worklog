@@ -32,22 +32,24 @@ describe('task-switching CLI commands (WL-33)', () => {
     expect(listed.stdout).toMatch(/^\* id-\d+ \[in_progress\] Billing webhook retries/m);
     expect(listed.stdout).toContain('  id-1 [in_progress] OAuth PKCE flow');
 
-    // Switch back to Task A by case-insensitive title substring.
-    const switched = await run(['use', 'oauth', '-p', 'alpha']);
-    expect(switched.code).toBe(0);
-    expect(switched.stdout).toBe('[alpha] Active thread -> id-1: OAuth PKCE flow');
+    // Switch back to Task A by ID prefix, then verify routing.
+    const switchedById = await run(['use', 'id-1', '-p', 'alpha']);
+    expect(switchedById.code).toBe(0);
+    expect(switchedById.stdout).toBe('[alpha] Active thread -> id-1: OAuth PKCE flow');
 
     // Subsequent default write routes to Task A.
     const resumed = await run(['Added PKCE verifier', '-p', 'alpha']);
     expect(resumed.code).toBe(0);
     expect((await storage.listCheckpoints({ threadId: 'id-1' })).length).toBe(4);
 
-    // Complete Task A and clear active pointer.
+    // Complete Task A, clearing active pointer and latestNextStep.
     const done = await run(['done', 'Shipped OAuth', '-p', 'alpha', '--branch', 'feat/oauth']);
     expect(done.code).toBe(0);
     expect(done.stdout).toBe('[alpha] Completed thread id-1: OAuth PKCE flow');
     expect(await storage.getActiveThread('alpha')).toBeNull();
-    expect((await storage.getThreadById('id-1'))?.status).toBe('completed');
+    const completedThread = await storage.getThreadById('id-1');
+    expect(completedThread?.status).toBe('completed');
+    expect(completedThread?.latestNextStep).toBeUndefined();
 
     // Calling `wl done` with no active thread exits 1 cleanly.
     const doneAgain = await run(['done', '-p', 'alpha']);
@@ -85,5 +87,18 @@ describe('task-switching CLI commands (WL-33)', () => {
       branch: 'feat/hooks',
       summary: 'Committed migration',
     });
+  });
+
+  it('persists explicit --branch on wl start without --note and does not leak cwd branch onto --project', async () => {
+    const { run, storage } = createHarness();
+    const started = await run(['start', 'Branch-only start', '-p', 'alpha', '--branch', 'feat/branch-only']);
+    expect(started.code).toBe(0);
+    expect((await storage.getActiveThread('alpha'))?.latestBranch).toBe('feat/branch-only');
+
+    // Running with explicit -p other-proj from this git repo must not stamp this repo's branch onto other-proj.
+    const external = await run(['External note', '-p', 'other-proj']);
+    expect(external.code).toBe(0);
+    const otherCheckpoints = await storage.listCheckpoints({ projectId: 'other-proj' });
+    expect(otherCheckpoints[0]?.branch).toBeUndefined();
   });
 });

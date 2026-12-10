@@ -74,7 +74,7 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
 
 const renderDraft = (draft: Draft, now: Date): string => {
   const { thread, history, omitted } = draft;
-  const flags = `${thread.stale ? ' [STALE]' : ''}${thread.archived ? ' [archived]' : ''}`;
+  const flags = `${thread.active ? ' [active]' : ''}${thread.stale ? ' [STALE]' : ''}${thread.archived ? ' [archived]' : ''}`;
   const project = thread.projectName === thread.projectId
     ? thread.projectName
     : `${thread.projectName} (\`${thread.projectId}\`)`;

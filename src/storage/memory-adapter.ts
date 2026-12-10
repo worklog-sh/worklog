@@ -236,62 +236,66 @@ export class InMemoryStorageAdapter implements StorageAdapter {
 
     // Stage every change on copies, then commit them together.
     const projects = new Map(this.projects);
-    let current: Thread;
-    let threadCreated = false;
-
-    if (input.target.kind === 'thread') {
-      const existing = this.threads.get(input.target.threadId);
-      if (existing === undefined) {
-        throw new NotFoundError('The referenced thread does not exist.');
-      }
-      current = existing;
-    } else {
-      const { project: ref, newThread } = input.target;
-      const project = this.ensureProjectIn(projects, ref, input.checkpoint.createdAt);
-      const active = project.activeThreadId === null ? undefined : this.threads.get(project.activeThreadId);
-      if (active !== undefined && isOpenThread(active)) {
-        current = active;
-      } else {
-        // A late checkpoint joins the thread that already moved past it instead of opening a new one.
-        const newer = [...this.threads.values()]
-          .filter((thread) =>
-            thread.projectId === project.id &&
-            thread.archivedAt === undefined &&
-            thread.updatedAt > input.checkpoint.createdAt)
-          .sort(compareThreads)[0];
-        if (newer !== undefined) {
-          current = newer;
-        } else {
-          if (this.threads.has(newThread.id)) {
-            throw new ConflictError('A thread with the same ID already exists.');
-          }
-          current = initialThread({
-            id: newThread.id,
-            projectId: project.id,
-            title: newThread.title,
-            createdAt: input.checkpoint.createdAt,
-          });
-          threadCreated = true;
-        }
-      }
-    }
-
+    const { current, threadCreated } = this.resolveTargetThread(input, projects);
     const checkpoint: Checkpoint = { ...input.checkpoint, threadId: current.id };
     const { thread, reopened } = applyCheckpoint(current, checkpoint, input.status);
 
+    let activeThreadCleared = false;
     const project = projects.get(thread.projectId);
     if (project !== undefined) {
       if (threadCreated && thread.status !== 'completed') {
         projects.set(project.id, { ...project, activeThreadId: thread.id });
       } else if (thread.status === 'completed' && project.activeThreadId === thread.id) {
         projects.set(project.id, { ...project, activeThreadId: null });
+        activeThreadCleared = true;
       }
     }
 
     this.projects = projects;
     this.threads.set(thread.id, thread);
     this.checkpoints.set(checkpoint.id, checkpoint);
-    return { thread: clone(thread), checkpoint: clone(checkpoint), threadCreated, reopened };
+    return { thread: clone(thread), checkpoint: clone(checkpoint), threadCreated, reopened, activeThreadCleared };
+  }
+
+  private resolveTargetThread(
+    input: RecordCheckpointCommand,
+    projects: Map<string, Project>,
+  ): { current: Thread; threadCreated: boolean } {
+    if (input.target.kind === 'thread') {
+      const existing = this.threads.get(input.target.threadId);
+      if (existing === undefined) {
+        throw new NotFoundError('The referenced thread does not exist.');
+      }
+      return { current: existing, threadCreated: false };
+    }
+    const { project: ref, newThread } = input.target;
+    const project = this.ensureProjectIn(projects, ref, input.checkpoint.createdAt);
+    const active = project.activeThreadId === null ? undefined : this.threads.get(project.activeThreadId);
+    if (active !== undefined && isOpenThread(active)) {
+      return { current: active, threadCreated: false };
+    }
+    // A late checkpoint joins the thread that already moved past it instead of opening a new one.
+    const newer = [...this.threads.values()]
+      .filter((thread) =>
+        thread.projectId === project.id &&
+        thread.archivedAt === undefined &&
+        thread.updatedAt > input.checkpoint.createdAt)
+      .sort(compareThreads)[0];
+    if (newer !== undefined) {
+      return { current: newer, threadCreated: false };
+    }
+    if (this.threads.has(newThread.id)) {
+      throw new ConflictError('A thread with the same ID already exists.');
+    }
+    return {
+      current: initialThread({
+        id: newThread.id,
+        projectId: project.id,
+        title: newThread.title,
+        createdAt: input.checkpoint.createdAt,
+      }),
+      threadCreated: true,
+    };
   }
 
   async getCheckpointById(id: string): Promise<Checkpoint | null> {

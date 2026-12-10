@@ -1,7 +1,7 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type { WorkLogConfig } from '../core/config/index.js';
 import { readGitBranch } from '../core/git-branch.js';
-import type { ThreadService } from '../core/thread-service.js';
+import { displayTitle, type ThreadService } from '../core/thread-service.js';
 import {
   ALL_STATUSES,
   buildHandoffView,
@@ -46,13 +46,16 @@ const inferProject = (deps: McpHandlerDeps): string | undefined => {
   return inferProjectFromCwd(deps.cwd, deps.readFile) ?? deps.config.defaultProject;
 };
 
-const inferBranch = (deps: McpHandlerDeps, explicit?: string): string | undefined => {
-  return explicit ?? readGitBranch(deps.cwd, deps.readFile) ?? undefined;
+const inferBranch = (deps: McpHandlerDeps, explicit: string | undefined, inferredFromCwd: boolean): string | undefined => {
+  if (explicit !== undefined) {
+    return explicit;
+  }
+  return inferredFromCwd ? (readGitBranch(deps.cwd, deps.readFile) ?? undefined) : undefined;
 };
 
 const toOpenSummary = (thread: Thread, activeId: string | null): OpenThreadSummary => ({
   threadId: thread.id,
-  title: thread.title,
+  title: displayTitle(thread),
   status: thread.status,
   active: thread.id === activeId,
   branch: thread.latestBranch ?? null,
@@ -60,18 +63,19 @@ const toOpenSummary = (thread: Thread, activeId: string | null): OpenThreadSumma
 });
 
 const candidateSummary = (candidates: readonly Thread[]): string => {
-  return candidates.map((thread) => `${shortId(thread.id)} [${thread.status}] ${thread.title}`).join('; ');
+  return candidates.map((thread) => `${shortId(thread.id)} [${thread.status}] ${displayTitle(thread)}`).join('; ');
 };
 
 export const handleLogCheckpoint = async (
   deps: McpHandlerDeps,
   input: LogCheckpointInput,
 ): Promise<CallToolResult> => {
+  const inferredFromCwd = input.threadId === undefined && input.project === undefined;
   const project = input.threadId === undefined ? (input.project ?? inferProject(deps)) : undefined;
   if (input.threadId === undefined && project === undefined) {
     throw new ValidationError('Provide a project or threadId, or run inside a project directory.');
   }
-  const branch = inferBranch(deps, input.branch);
+  const branch = inferBranch(deps, input.branch, inferredFromCwd);
 
   const result = await deps.threads.record({
     source: 'agent',
@@ -89,12 +93,12 @@ export const handleLogCheckpoint = async (
     threadId: result.thread.id,
     checkpointId: result.checkpoint.id,
     projectId: result.thread.projectId,
-    title: result.thread.title,
+    title: displayTitle(result.thread),
     status: result.thread.status,
     branch: result.checkpoint.branch ?? null,
     threadCreated: result.threadCreated,
     reopened: result.reopened,
-    activeThreadCleared: result.thread.status === 'completed',
+    activeThreadCleared: result.activeThreadCleared,
   };
   return textResult(JSON.stringify(payload, null, 2));
 };
@@ -103,11 +107,12 @@ export const handleStartThread = async (
   deps: McpHandlerDeps,
   input: StartThreadInput,
 ): Promise<CallToolResult> => {
+  const inferredFromCwd = input.project === undefined;
   const project = input.project ?? inferProject(deps);
   if (project === undefined) {
     throw new ValidationError('Provide a project or run inside a project directory.');
   }
-  const branch = inferBranch(deps, input.branch);
+  const branch = inferBranch(deps, input.branch, inferredFromCwd);
 
   const result = await deps.threads.startThread({
     source: 'agent',

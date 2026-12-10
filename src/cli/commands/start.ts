@@ -1,7 +1,7 @@
-import { readGitBranch } from '../../core/git-branch.js';
+import { displayTitle } from '../../core/thread-service.js';
 import { shortId } from '../../core/views/time.js';
 import { UsageError } from '../errors.js';
-import { optionalText, resolveCliProject } from '../project.js';
+import { optionalText, resolveCliBranch, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';
 
 export const START_HELP = [
@@ -41,16 +41,13 @@ export const handler: CommandHandler = {
     const branchFlag = optionalText(values, 'branch');
     const dbPath = optionalText(values, 'db');
 
-    const config = ctx.loadConfig(dbPath === undefined ? {} : { dbPath });
-    const target = await resolveCliProject(ctx, {
-      ...(projectFlag === undefined ? {} : { flag: projectFlag }),
-      ...(config.defaultProject === undefined ? {} : { defaultProject: config.defaultProject }),
-    });
-    const branch = branchFlag ?? target.branch ?? readGitBranch(ctx.cwd) ?? undefined;
-
-    const app = await ctx.openApp(config);
-    try {
-      const result = await app.threads.startThread({
+    const result = await withApp(ctx, dbPath, async (app, config) => {
+      const target = await resolveCliProject(ctx, {
+        ...(projectFlag === undefined ? {} : { flag: projectFlag }),
+        ...(config.defaultProject === undefined ? {} : { defaultProject: config.defaultProject }),
+      });
+      const branch = resolveCliBranch(branchFlag, target, ctx.cwd);
+      return app.threads.startThread({
         source: 'manual',
         title,
         project: target.project,
@@ -59,9 +56,7 @@ export const handler: CommandHandler = {
         ...(nextStep === undefined ? {} : { nextStep }),
         ...(branch === undefined ? {} : { branch }),
       });
-      ctx.io.stdout(`[${result.thread.projectId}] Started thread ${shortId(result.thread.id)}: ${result.thread.title}`);
-    } finally {
-      await app.close();
-    }
+    });
+    ctx.io.stdout(`[${result.thread.projectId}] Started thread ${shortId(result.thread.id)}: ${displayTitle(result.thread)}`);
   },
 };

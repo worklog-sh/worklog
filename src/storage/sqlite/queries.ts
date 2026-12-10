@@ -6,10 +6,24 @@ export type SqlQuery = {
   readonly params: readonly (string | number)[];
 };
 
+const THREAD_COLUMN_NAMES = [
+  'id',
+  'project_id',
+  'title',
+  'latest_branch',
+  'status',
+  'latest_checkpoint_id',
+  'latest_summary',
+  'latest_next_step',
+  'created_at',
+  'updated_at',
+  'completed_at',
+  'archived_at',
+] as const;
+
 export const PROJECT_COLUMNS = 'id, display_name, remote_url, active_thread_id, created_at';
-export const THREAD_COLUMNS =
-  'id, project_id, title, latest_branch, status, latest_checkpoint_id, latest_summary, latest_next_step, ' +
-  'created_at, updated_at, completed_at, archived_at';
+export const THREAD_COLUMNS = THREAD_COLUMN_NAMES.join(', ');
+const PREFIXED_THREAD_COLUMNS = THREAD_COLUMN_NAMES.map((column) => `t.${column}`).join(', ');
 export const CHECKPOINT_COLUMNS = 'id, thread_id, source, type, summary, next_step, branch, created_at';
 
 export const SELECT_PROJECT_BY_KEY_SQL = `
@@ -23,7 +37,7 @@ export const UPDATE_PROJECT_ACTIVE_THREAD_SQL =
 export const CLEAR_PROJECT_ACTIVE_THREAD_IF_MATCH_SQL =
   'UPDATE projects SET active_thread_id = NULL WHERE id = ? AND active_thread_id = ?';
 export const SELECT_ACTIVE_THREAD_SQL = `
-SELECT t.${THREAD_COLUMNS.split(', ').join(', t.')} FROM projects p
+SELECT ${PREFIXED_THREAD_COLUMNS} FROM projects p
 JOIN threads t ON t.id = p.active_thread_id
 WHERE p.id = coalesce((SELECT project_id FROM project_aliases WHERE alias = ?), ?)`;
 export const LIST_PROJECTS_SQL = `SELECT ${PROJECT_COLUMNS} FROM projects ORDER BY id`;

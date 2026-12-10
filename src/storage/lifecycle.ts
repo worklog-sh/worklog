@@ -8,6 +8,7 @@ export const initialThread = (thread: NewThread): Thread => ({
   projectId: thread.projectId,
   title: thread.title,
   status: 'in_progress',
+  ...(thread.latestBranch === undefined ? {} : { latestBranch: thread.latestBranch }),
   createdAt: thread.createdAt,
   updatedAt: thread.createdAt,
 });

@@ -48,6 +48,7 @@ export type NewThread = {
   readonly id: string;
   readonly projectId: string;
   readonly title: string;
+  readonly latestBranch?: string;
   readonly activate?: boolean;
   readonly createdAt: string;
 };
@@ -86,6 +87,7 @@ export type RecordCheckpointResult = {
   checkpoint: Checkpoint;
   threadCreated: boolean;
   reopened: boolean;
+  activeThreadCleared: boolean;
 };
 
 export type OneOrMany<T> = T | readonly T[];

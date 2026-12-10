@@ -1,9 +1,8 @@
-import { readGitBranch } from '../../core/git-branch.js';
 import { InvalidTransitionError, NotFoundError } from '../../storage/errors.js';
 import type { RecordCheckpointResult } from '../../storage/types.js';
 import { isCheckpointSource, isThreadStatus } from '../../storage/validation.js';
 import { CliError, UsageError } from '../errors.js';
-import { optionalText, resolveCliProject, type ResolvedProject } from '../project.js';
+import { optionalText, resolveCliBranch, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';
 
 export const SUMMARY_PREVIEW_LENGTH = 72;
@@ -71,41 +70,40 @@ export const handler: CommandHandler = {
       throw new UsageError('--thread and --project cannot be used together.');
     }
 
-    const config = ctx.loadConfig(dbPath === undefined ? {} : { dbPath });
-    let target: { threadId: string } | Omit<ResolvedProject, 'source'>;
-    if (threadId === undefined) {
-      target = await resolveCliProject(ctx, {
-        ...(projectFlag === undefined ? {} : { flag: projectFlag }),
-        ...(config.defaultProject === undefined ? {} : { defaultProject: config.defaultProject }),
-      });
-    } else {
-      target = { threadId };
-    }
+    const result = await withApp(ctx, dbPath, async (app, config) => {
+      const resolved = threadId === undefined
+        ? await resolveCliProject(ctx, {
+            ...(projectFlag === undefined ? {} : { flag: projectFlag }),
+            ...(config.defaultProject === undefined ? {} : { defaultProject: config.defaultProject }),
+          })
+        : null;
+      const branch = resolveCliBranch(branchFlag, resolved, ctx.cwd);
+      const target = resolved === null
+        ? { threadId: threadId! }
+        : {
+            project: resolved.project,
+            ...(resolved.remoteUrl === undefined ? {} : { remoteUrl: resolved.remoteUrl }),
+          };
 
-    const detectedBranch = branchFlag ?? ('branch' in target ? target.branch : undefined) ?? readGitBranch(ctx.cwd) ?? undefined;
-
-    const app = await ctx.openApp(config);
-    let result: RecordCheckpointResult;
-    try {
-      result = await app.threads.record({
-        source,
-        summary,
-        status,
-        ...(nextStep === undefined ? {} : { nextStep }),
-        ...target,
-        ...(detectedBranch === undefined ? {} : { branch: detectedBranch }),
-      });
-    } catch (error) {
-      if (error instanceof NotFoundError && threadId !== undefined) {
-        throw new CliError(`thread "${threadId}" was not found.`, { cause: error });
+      try {
+        return await app.threads.record({
+          source,
+          summary,
+          status,
+          ...(nextStep === undefined ? {} : { nextStep }),
+          ...target,
+          ...(branch === undefined ? {} : { branch }),
+        });
+      } catch (error) {
+        if (error instanceof NotFoundError && threadId !== undefined) {
+          throw new CliError(`thread "${threadId}" was not found.`, { cause: error });
+        }
+        if (error instanceof InvalidTransitionError && threadId !== undefined) {
+          throw new CliError(`thread "${threadId}" is archived; log without --thread to start a new one.`, { cause: error });
+        }
+        throw error;
       }
-      if (error instanceof InvalidTransitionError && threadId !== undefined) {
-        throw new CliError(`thread "${threadId}" is archived; log without --thread to start a new one.`, { cause: error });
-      }
-      throw error;
-    } finally {
-      await app.close();
-    }
+    });
     ctx.io.stdout(formatConfirmation(result));
   },
 };

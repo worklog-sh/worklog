@@ -1,5 +1,8 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
+import type { AppContext } from '../core/app.js';
+import type { WorkLogConfig } from '../core/config/index.js';
+import { readGitBranch } from '../core/git-branch.js';
 import { ValidationError } from '../storage/errors.js';
 import { normalizeProjectKey } from '../storage/project-key.js';
 import { CliError, UsageError } from './errors.js';
@@ -37,20 +40,20 @@ const git = (args: readonly string[], cwd: string, env: NodeJS.ProcessEnv, timeo
   });
 };
 
-/** Reads repo root, origin URL, and branch in parallel; no Git or not a repo yields {}, a timeout throws CliError. */
+/** Reads repo root and origin URL in parallel, plus branch from .git/HEAD; no Git yields {}, a timeout throws CliError. */
 export const readGitInfo = async (
   cwd: string,
   env: Readonly<Record<string, string | undefined>>,
   timeout: number = GIT_TIMEOUT_MS,
 ): Promise<GitInfo> => {
-  const [root, remoteUrl, branch] = await Promise.all([
+  const [root, remoteUrl] = await Promise.all([
     git(['rev-parse', '--show-toplevel'], cwd, env, timeout),
     git(['config', '--get', 'remote.origin.url'], cwd, env, timeout),
-    git(['symbolic-ref', '--short', '-q', 'HEAD'], cwd, env, timeout),
   ]);
   if (root === undefined) {
     return {};
   }
+  const branch = readGitBranch(cwd) ?? undefined;
   return {
     root,
     ...(remoteUrl === undefined ? {} : { remoteUrl }),
@@ -122,13 +125,42 @@ export const checkProject = (resolved: ResolvedProject): ResolvedProject => {
 export const resolveCliProject = async (
   ctx: Pick<CommandContext, 'cwd' | 'env'>,
   options: { readonly flag?: string; readonly defaultProject?: string },
-): Promise<Omit<ResolvedProject, 'source'>> => {
+): Promise<ResolvedProject> => {
   const gitInfo = options.flag === undefined ? await readGitInfo(ctx.cwd, ctx.env) : {};
-  const { source: _source, ...project } = checkProject(resolveProject({
+  return checkProject(resolveProject({
     ...(options.flag === undefined ? {} : { flag: options.flag }),
     git: gitInfo,
     ...(options.defaultProject === undefined ? {} : { defaultProject: options.defaultProject }),
     cwd: ctx.cwd,
   }));
-  return project;
+};
+
+/** Uses --branch when given; auto-detects from cwd only when not targeting an external --project/--thread. */
+export const resolveCliBranch = (
+  branchFlag: string | undefined,
+  target: Pick<ResolvedProject, 'source' | 'branch'> | null,
+  cwd: string,
+): string | undefined => {
+  if (branchFlag !== undefined) {
+    return branchFlag;
+  }
+  if (target === null || target.source === 'flag') {
+    return undefined;
+  }
+  return target.branch ?? readGitBranch(cwd) ?? undefined;
+};
+
+/** Loads config, opens AppContext, runs work, and always closes storage. */
+export const withApp = async <T>(
+  ctx: CommandContext,
+  dbPath: string | undefined,
+  work: (app: AppContext, config: WorkLogConfig) => Promise<T>,
+): Promise<T> => {
+  const config = ctx.loadConfig(dbPath === undefined ? {} : { dbPath });
+  const app = await ctx.openApp(config);
+  try {
+    return await work(app, config);
+  } finally {
+    await app.close();
+  }
 };

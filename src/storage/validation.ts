@@ -94,6 +94,7 @@ export const validateNewThread = (thread: NewThread): void => {
   validateId(thread.id, 'Thread.id');
   validateProjectKey(thread.projectId, 'Thread.projectId');
   requireText(thread.title, 'Thread.title');
+  requireOptionalString(thread.latestBranch, 'Thread.latestBranch');
   timestampValue(thread.createdAt, 'Thread.createdAt');
 };
 

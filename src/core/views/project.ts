@@ -2,6 +2,7 @@ import { NotFoundError } from '../../storage/errors.js';
 import { normalizeProjectKey } from '../../storage/project-key.js';
 import type { Project, Thread, ThreadStatus } from '../../storage/types.js';
 import { isStale } from '../thread-queries.js';
+import { displayTitle } from '../thread-service.js';
 import type { ThreadView, ViewStorage } from './types.js';
 
 export const OPEN_STATUSES: readonly ThreadStatus[] = ['in_progress', 'blocked'];
@@ -39,15 +40,6 @@ export const projectIndex = async (storage: ViewStorage): Promise<Map<string, Pr
 export const projectNames = async (storage: ViewStorage): Promise<Map<string, string>> => {
   const projects = await storage.listProjects();
   return new Map(projects.map((project) => [project.id, project.displayName]));
-};
-
-const displayTitle = (thread: Thread): string => {
-  const title = typeof thread.title === 'string' ? thread.title.trim() : '';
-  if (title !== '') {
-    return title;
-  }
-  const summary = thread.latestSummary?.trim() ?? '';
-  return summary !== '' ? summary : '(untitled)';
 };
 
 export const toThreadView = (

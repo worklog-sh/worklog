@@ -326,6 +326,7 @@ export const runStorageAdapterContractTests = (
           },
           threadCreated: false,
           reopened: false,
+          activeThreadCleared: false,
         });
         await expect(adapter.getThreadById(thread.id)).resolves.toEqual(result.thread);
         await expect(adapter.getCheckpointById('cp-1')).resolves.toEqual(result.checkpoint);
@@ -434,7 +435,8 @@ export const runStorageAdapterContractTests = (
         expect((await adapter.listCheckpoints({ threadId: 'task-1', order: 'asc' })).map((c) => c.branch))
           .toEqual(['feat/auth', 'pre-prod', 'dev']);
 
-        await resolveOn('worklog', { type: 'completed', branch: 'dev', createdAt: at(4) });
+        const completedActive = await resolveOn('worklog', { type: 'completed', branch: 'dev', createdAt: at(4) });
+        expect(completedActive.activeThreadCleared).toBe(true);
         await expect(adapter.getActiveThread('worklog')).resolves.toBeNull();
 
         const next = await resolveOn('worklog', {
@@ -443,6 +445,12 @@ export const runStorageAdapterContractTests = (
           createdAt: at(5),
         });
         expect(next).toMatchObject({ threadCreated: true, thread: { id: 'task-2', latestBranch: 'feat/next' } });
+        await expect(adapter.getActiveThread('worklog')).resolves.toMatchObject({ id: 'task-2' });
+
+        // Completing a non-active thread by ID leaves activeThreadId intact and reports activeThreadCleared: false.
+        const inactive = await seedThread({ id: 'task-3', projectId: 'worklog', createdAt: at(6) });
+        const completedInactive = await recordOn(inactive.id, { type: 'completed', createdAt: at(7) });
+        expect(completedInactive.activeThreadCleared).toBe(false);
         await expect(adapter.getActiveThread('worklog')).resolves.toMatchObject({ id: 'task-2' });
       });
 

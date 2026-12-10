@@ -82,7 +82,7 @@ describe('MCP server (in-memory)', () => {
     return harness;
   };
 
-  it('lists exactly log_checkpoint, read_logs, and get_handoff with JSON schemas', async () => {
+  it('lists all 5 WorkLog tools with JSON schemas', async () => {
     const { client } = await setup();
     const { tools } = await client.listTools();
 
@@ -373,7 +373,19 @@ describe('MCP server (in-memory)', () => {
     ) as { kind: string; threadId: string };
     expect(switched).toMatchObject({ kind: 'switched', threadId: startedA.threadId });
 
-    // Completing via log_checkpoint clears active_thread_id.
+    // Completing a non-active thread by threadId leaves activeThreadId intact and reports activeThreadCleared: false.
+    const completedInactive = JSON.parse(
+      textOf(
+        await client.callTool({
+          name: 'log_checkpoint',
+          arguments: { threadId: startedB.threadId, summary: 'Closed B', status: 'completed' },
+        }),
+      ),
+    ) as { threadId: string; activeThreadCleared: boolean };
+    expect(completedInactive).toMatchObject({ threadId: startedB.threadId, activeThreadCleared: false });
+    expect((await storage.getActiveThread('alpha'))?.id).toBe(startedA.threadId);
+
+    // Completing the active thread via log_checkpoint clears active_thread_id.
     const completed = JSON.parse(
       textOf(
         await client.callTool({
