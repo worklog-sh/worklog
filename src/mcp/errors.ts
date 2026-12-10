@@ -1,6 +1,6 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { ZodError } from 'zod';
-import { ConfigError } from '../core/config/index.js';
+import { ConfigError } from '../core/index.js';
 import {
   ConflictError,
   ConnectionError,
@@ -8,7 +8,7 @@ import {
   NotFoundError,
   StorageError,
   ValidationError,
-} from '../storage/errors.js';
+} from '../storage/contracts.js';
 
 export type DebugLogger = (message: string) => void;
 

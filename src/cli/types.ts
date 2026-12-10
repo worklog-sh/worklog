@@ -1,6 +1,5 @@
 import type { ParseArgsConfig } from 'node:util';
-import type { AppContext } from '../core/app.js';
-import type { ConfigOverrides, WorkLogConfig } from '../core/config/index.js';
+import type { AppContext, ConfigOverrides, WorkLogConfig } from '../core/index.js';
 
 export type CliIO = {
   stdout(line: string): void;

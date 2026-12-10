@@ -1,4 +1,4 @@
-import type { Thread, ThreadFilter } from '../../storage/types.js';
+import type { Thread, ThreadFilter } from '../../storage/contracts.js';
 import { groupByProject, STALE_AFTER_DAYS } from '../thread-queries.js';
 import { OPEN_STATUSES, projectIndex, resolveProject, toThreadView } from './project.js';
 import { assertValidDate } from './time.js';

@@ -1,5 +1,5 @@
-import { NotFoundError } from '../../storage/errors.js';
-import type { Checkpoint, Project, Thread } from '../../storage/types.js';
+import { NotFoundError } from '../../storage/contracts.js';
+import type { Checkpoint, Project, Thread } from '../../storage/contracts.js';
 import { clip, codePointLength, estimateTokens, HANDOFF_MAX_CHARS, singleLine } from './budget.js';
 import { NO_SUMMARY } from './format.js';
 import { OPEN_STATUSES, resolveProject, toThreadView } from './project.js';

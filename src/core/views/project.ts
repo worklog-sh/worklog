@@ -1,6 +1,5 @@
-import { NotFoundError } from '../../storage/errors.js';
-import { normalizeProjectKey } from '../../storage/project-key.js';
-import type { Project, Thread, ThreadStatus } from '../../storage/types.js';
+import { NotFoundError, normalizeProjectKey } from '../../storage/contracts.js';
+import type { Project, Thread, ThreadStatus } from '../../storage/contracts.js';
 import { isStale } from '../thread-queries.js';
 import { displayTitle } from '../thread-service.js';
 import type { ThreadView, ViewStorage } from './types.js';

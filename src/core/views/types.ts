@@ -1,5 +1,9 @@
-import type { StorageAdapter } from '../../storage/adapter.js';
-import type { CheckpointSource, CheckpointType, ThreadStatus } from '../../storage/types.js';
+import type {
+  CheckpointSource,
+  CheckpointType,
+  StorageAdapter,
+  ThreadStatus,
+} from '../../storage/contracts.js';
 
 /** Read-only storage surface used by every view. */
 export type ViewStorage = Pick<

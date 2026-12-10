@@ -1,9 +1,7 @@
 import fs from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import type { WorkLogConfig } from '../core/config/index.js';
-import type { ThreadService } from '../core/thread-service.js';
-import type { ReadTextFile } from '../core/views/index.js';
-import type { StorageAdapter } from '../storage/adapter.js';
+import type { ReadTextFile, ThreadService, WorkLogConfig } from '../core/index.js';
+import type { StorageAdapter } from '../storage/contracts.js';
 import { createDebugLogger, toToolError, type DebugLogger } from './errors.js';
 import {
   handleGetHandoff,

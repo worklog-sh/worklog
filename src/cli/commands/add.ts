@@ -1,6 +1,10 @@
-import { InvalidTransitionError, NotFoundError } from '../../storage/errors.js';
-import type { RecordCheckpointResult } from '../../storage/types.js';
-import { isCheckpointSource, isThreadStatus } from '../../storage/validation.js';
+import {
+  InvalidTransitionError,
+  NotFoundError,
+  isCheckpointSource,
+  isThreadStatus,
+} from '../../storage/contracts.js';
+import type { RecordCheckpointResult } from '../../storage/contracts.js';
 import { CliError, UsageError } from '../errors.js';
 import { optionalText, resolveCliBranch, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';

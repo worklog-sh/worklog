@@ -1,22 +1,25 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import type { WorkLogConfig } from '../core/config/index.js';
-import { readGitBranch } from '../core/git-branch.js';
-import { displayTitle, type ThreadService } from '../core/thread-service.js';
 import {
   ALL_STATUSES,
+  OPEN_STATUSES,
   buildHandoffView,
   buildReadView,
+  displayTitle,
   inferProjectFromCwd,
-  OPEN_STATUSES,
-  type ReadTextFile,
+  readGitBranch,
   renderJson,
   renderReadMarkdown,
-  type HandoffTarget,
-  type ViewStorage,
-} from '../core/views/index.js';
-import { shortId } from '../core/views/time.js';
-import { ValidationError } from '../storage/errors.js';
-import type { Thread } from '../storage/types.js';
+  shortId,
+} from '../core/index.js';
+import type {
+  HandoffTarget,
+  ReadTextFile,
+  ThreadService,
+  ViewStorage,
+  WorkLogConfig,
+} from '../core/index.js';
+import { ValidationError } from '../storage/contracts.js';
+import type { Thread } from '../storage/contracts.js';
 import type {
   GetHandoffInput,
   LogCheckpointInput,

@@ -4,8 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO_ROOT = path.resolve(SRC_ROOT, '..');
+const SKILLS_ROOT = path.join(REPO_ROOT, '.github', 'skills');
+const ALLOWED_SQLITE_DIR = path.join(SRC_ROOT, 'storage', 'sqlite');
+
 const DRIVER_IMPORT = /\bfrom\s+['"](better-sqlite3|node:sqlite|sqlite3)['"]|import\(\s*['"](better-sqlite3|node:sqlite|sqlite3)['"]\s*\)/;
-const ALLOWED_DIR = path.join(SRC_ROOT, 'storage', 'sqlite');
+const RELATIVE_IMPORT = /\bfrom\s+['"](\.\.?\/[^'"]+)['"]|import\(\s*['"](\.\.?\/[^'"]+)['"]\s*\)/g;
+const IGNORED_DIRS = new Set(['.git', 'node_modules', 'dist']);
+const NON_INDEXED_CHILD_DIRS = new Set(['__tests__', 'fixtures']);
+const MAX_FOLDER_README_LINES = 50;
 
 const productionSources = (directory: string): string[] => {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -17,17 +24,45 @@ const productionSources = (directory: string): string[] => {
   });
 };
 
+const repoDirectories = (directory: string): string[] => {
+  const children = fs.readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && !IGNORED_DIRS.has(entry.name))
+    .map((entry) => path.join(directory, entry.name));
+  return [directory, ...children.flatMap(repoDirectories)];
+};
+
+const relativeImportsIn = (file: string): string[] => {
+  const source = fs.readFileSync(file, 'utf8');
+  return Array.from(source.matchAll(RELATIVE_IMPORT), (match) => match[1] ?? match[2] ?? '');
+};
+
+const FORBIDDEN_ADAPTER_STORAGE = /^storage\/(sqlite(?:\/|$)|index(?:\.js)?$|open(?:\.js)?$)/;
+
+const resolvedSrcImports = (file: string): string[] => {
+  return relativeImportsIn(file)
+    .map((specifier) => path.resolve(path.dirname(file), specifier))
+    .map((resolved) => path.relative(SRC_ROOT, resolved))
+    .filter((rel) => !rel.startsWith('..') && !path.isAbsolute(rel))
+    .map(toPosix);
+};
+
+const importedTopLayers = (file: string): string[] => {
+  return resolvedSrcImports(file).map((rel) => rel.split('/')[0] ?? '');
+};
+
+const toPosix = (value: string): string => value.split(path.sep).join('/');
+
 describe('architecture', () => {
   it('imports the SQLite driver only from src/storage/sqlite', () => {
     const offenders = productionSources(SRC_ROOT)
-      .filter((file) => !file.startsWith(`${ALLOWED_DIR}${path.sep}`))
+      .filter((file) => !file.startsWith(`${ALLOWED_SQLITE_DIR}${path.sep}`))
       .filter((file) => DRIVER_IMPORT.test(fs.readFileSync(file, 'utf8')))
       .map((file) => path.relative(SRC_ROOT, file));
 
     expect(offenders).toEqual([]);
   });
 
-  it('keeps storage construction in the composition root and SQLite out of the CLI', () => {
+  it('keeps storage construction in the composition root and SQLite out of adapters', () => {
     const outsideStorage = productionSources(SRC_ROOT)
       .filter((file) => !file.startsWith(`${path.join(SRC_ROOT, 'storage')}${path.sep}`));
     const constructs = outsideStorage
@@ -35,17 +70,83 @@ describe('architecture', () => {
       .map((file) => path.relative(SRC_ROOT, file));
     expect(constructs).toEqual([path.join('core', 'app.ts')]);
 
-    const cliSqlite = productionSources(path.join(SRC_ROOT, 'cli'))
-      .filter((file) => /storage\/(sqlite|index)|storage\/open/.test(fs.readFileSync(file, 'utf8')))
-      .map((file) => path.relative(SRC_ROOT, file));
-    expect(cliSqlite).toEqual([]);
+    const adapterDirs = ['cli', 'mcp', 'hooks'];
+    const adapterOffenders = adapterDirs.flatMap((dir) => productionSources(path.join(SRC_ROOT, dir)))
+      .filter((file) => resolvedSrcImports(file).some((target) => FORBIDDEN_ADAPTER_STORAGE.test(target)))
+      .map((file) => toPosix(path.relative(SRC_ROOT, file)));
+    expect(adapterOffenders).toEqual([]);
+  });
+
+  it('enforces unidirectional layer imports', () => {
+    const forbiddenByLayer: Record<string, Set<string>> = {
+      core: new Set(['cli', 'mcp', 'hooks']),
+      storage: new Set(['core', 'cli', 'mcp', 'hooks']),
+    };
+
+    const offenders = Object.entries(forbiddenByLayer).flatMap(([layer, forbidden]) => {
+      return productionSources(path.join(SRC_ROOT, layer)).flatMap((file) => {
+        const badTargets = importedTopLayers(file).filter((target) => forbidden.has(target));
+        return badTargets.map((target) => `${toPosix(path.relative(SRC_ROOT, file))} -> ${target}`);
+      });
+    });
+
+    expect(offenders).toEqual([]);
   });
 
   it('hardcodes no URLs or tokens in production sources or package.json', () => {
-    const files = [...productionSources(SRC_ROOT), path.join(SRC_ROOT, '..', 'package.json')];
+    const files = [...productionSources(SRC_ROOT), path.join(REPO_ROOT, 'package.json')];
     const offenders = files
       .filter((file) => /https?:\/\/|\b(gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_]{10,}/.test(fs.readFileSync(file, 'utf8')))
-      .map((file) => path.relative(SRC_ROOT, file));
+      .map((file) => toPosix(path.relative(REPO_ROOT, file)));
     expect(offenders).toEqual([]);
+  });
+
+  it('requires every folder to have a README.md (or SKILL.md for skills) within the line budget', () => {
+    const missing: string[] = [];
+    const oversized: string[] = [];
+
+    for (const dir of repoDirectories(REPO_ROOT)) {
+      const isSkillFolder = path.dirname(dir) === SKILLS_ROOT;
+      const readmePath = path.join(dir, 'README.md');
+      const skillPath = path.join(dir, 'SKILL.md');
+      const hasDoc = fs.existsSync(readmePath) || (isSkillFolder && fs.existsSync(skillPath));
+      if (!hasDoc) {
+        missing.push(toPosix(path.relative(REPO_ROOT, dir)) || '.');
+        continue;
+      }
+      if (dir !== REPO_ROOT && fs.existsSync(readmePath)) {
+        const lines = fs.readFileSync(readmePath, 'utf8').trimEnd().split(/\r?\n/).length;
+        if (lines > MAX_FOLDER_README_LINES) {
+          oversized.push(`${toPosix(path.relative(REPO_ROOT, readmePath))} (${lines} lines)`);
+        }
+      }
+    }
+
+    expect(missing).toEqual([]);
+    expect(oversized).toEqual([]);
+  });
+
+  it('lists every direct non-test child folder in its parent README.md', () => {
+    const missingEntries: string[] = [];
+
+    for (const dir of repoDirectories(REPO_ROOT)) {
+      const readmePath = path.join(dir, 'README.md');
+      if (!fs.existsSync(readmePath)) {
+        continue;
+      }
+      const content = fs.readFileSync(readmePath, 'utf8');
+      const childDirs = fs.readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !IGNORED_DIRS.has(entry.name) && !NON_INDEXED_CHILD_DIRS.has(entry.name))
+        .map((entry) => entry.name);
+
+      for (const child of childDirs) {
+        if (!content.includes(`${child}/`)) {
+          const relReadme = toPosix(path.relative(REPO_ROOT, readmePath));
+          missingEntries.push(`${relReadme} missing ${child}/`);
+        }
+      }
+    }
+
+    expect(missingEntries).toEqual([]);
   });
 });

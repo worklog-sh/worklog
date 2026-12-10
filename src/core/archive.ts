@@ -1,4 +1,4 @@
-import type { StorageAdapter } from '../storage/adapter.js';
+import type { StorageAdapter } from '../storage/contracts.js';
 
 /** Completed threads stay visible this long before WL-07 archiving hides them. */
 export const COMPLETED_THREAD_RETENTION_DAYS = 14;

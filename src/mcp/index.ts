@@ -1,9 +1,8 @@
 import os from 'node:os';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { openApp, type AppContext } from '../core/app.js';
-import { loadConfig, type WorkLogConfig } from '../core/config/index.js';
-import { createThreadService } from '../core/thread-service.js';
-import type { StorageAdapter } from '../storage/adapter.js';
+import { createThreadService, loadConfig, openApp } from '../core/index.js';
+import type { AppContext, WorkLogConfig } from '../core/index.js';
+import type { StorageAdapter } from '../storage/contracts.js';
 import { createDebugLogger } from './errors.js';
 import { createMcpServer } from './server.js';
 

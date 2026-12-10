@@ -1,4 +1,4 @@
-import type { ThreadStatus } from '../../storage/types.js';
+import type { ThreadStatus } from '../../storage/contracts.js';
 import {
   ALL_STATUSES,
   buildReadView,
@@ -9,7 +9,7 @@ import {
   renderJsonl,
   renderReadMarkdown,
   type ViewStorage,
-} from '../../core/views/index.js';
+} from '../../core/index.js';
 import type { CommandHandler, ParsedArgs } from '../types.js';
 import {
   booleanOption,

@@ -1,8 +1,6 @@
 import { parseArgs } from 'node:util';
-import { loadConfig } from '../core/config/index.js';
-import { ConfigError } from '../core/config/index.js';
-import { closestMatch } from '../core/edit-distance.js';
-import { StorageError, ValidationError } from '../storage/errors.js';
+import { ConfigError, closestMatch, loadConfig, openApp } from '../core/index.js';
+import { StorageError, ValidationError } from '../storage/contracts.js';
 import { COMMANDS } from './commands/index.js';
 import { CliError, EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, UsageError } from './errors.js';
 import { globalHelp } from './help.js';
@@ -143,8 +141,7 @@ export const runCli = async (env: CliEnv, options: RunCliOptions = {}): Promise<
   const services: CommandServices = {
     loadConfig: options.services?.loadConfig
       ?? ((overrides) => loadConfig({ env: env.env, homeDir: env.homeDir, cwd: env.cwd, overrides })),
-    openApp: options.services?.openApp
-      ?? (async (config) => (await import('../core/app.js')).openApp(config)),
+    openApp: options.services?.openApp ?? openApp,
   };
   try {
     return await dispatch({ ...env, ...services }, options.commands ?? COMMANDS);

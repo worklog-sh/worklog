@@ -1,4 +1,4 @@
-import { buildDailyView, renderDailyMarkdown, renderJson, type ViewStorage } from '../../core/views/index.js';
+import { buildDailyView, renderDailyMarkdown, renderJson, type ViewStorage } from '../../core/index.js';
 import type { CommandHandler, ParsedArgs } from '../types.js';
 import {
   booleanOption,

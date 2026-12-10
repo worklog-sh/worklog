@@ -7,7 +7,7 @@ import {
   type ReadTextFile,
   renderJson,
   type ViewStorage,
-} from '../../core/views/index.js';
+} from '../../core/index.js';
 import type { CommandHandler, ParsedArgs } from '../types.js';
 import {
   booleanOption,
