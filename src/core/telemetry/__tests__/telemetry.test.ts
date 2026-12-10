@@ -142,7 +142,6 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
         env: { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/v1' },
         homeDir,
         cwd: homeDir,
-        cliVersion: '0.1.0',
         platform: 'darwin',
         arch: 'arm64',
         nodeVersion: 'v22.15.0',
@@ -156,6 +155,8 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     const body = JSON.parse(String(init.body));
     expect(Object.keys(body).sort()).toEqual([...TELEMETRY_FIELDS].sort());
     expect(body.command).toBe('recap');
+    expect(body.cliVersion).toMatch(/^\d+\.\d+\.\d+/);
+    expect(body.cliVersion).not.toBe('0.0.0');
   });
 });
 

@@ -31,6 +31,10 @@ export const TELEMETRY_HELP = [
 
 const ACTIONS: ReadonlySet<string> = new Set(['on', 'off', 'status']);
 
+const isTelemetryAction = (value: string | undefined): value is TelemetryAction => {
+  return value !== undefined && ACTIONS.has(value);
+};
+
 const REASON_LABELS: Record<TelemetryStatus['reason'], string> = {
   enabled: 'enabled',
   config_disabled: 'disabled via ~/.worklogrc (telemetryEnabled: false)',
@@ -43,10 +47,11 @@ export const parseTelemetryAction = (positionals: readonly string[]): TelemetryA
   if (positionals.length === 0) {
     return 'status';
   }
-  if (positionals.length > 1 || !ACTIONS.has(positionals[0] ?? '')) {
+  const [action] = positionals;
+  if (positionals.length > 1 || !isTelemetryAction(action)) {
     throw new UsageError('Usage: worklog telemetry <on|off|status>');
   }
-  return positionals[0] as TelemetryAction;
+  return action;
 };
 
 export const formatTelemetryStatus = (status: TelemetryStatus): string => {
@@ -68,6 +73,10 @@ export const runTelemetryCommand = (ctx: CommandContext, positionals: readonly s
     const status = evaluateTelemetryStatus(config, ctx.env, ctx.homeDir, ctx.cwd);
     if (enabled && !status.enabled) {
       ctx.io.stdout(`Telemetry enabled in config, but currently ${REASON_LABELS[status.reason]}.`);
+      return;
+    }
+    if (!enabled && status.enabled) {
+      ctx.io.stdout('Telemetry disabled in config, but currently overridden by WORKLOG_TELEMETRY.');
       return;
     }
     ctx.io.stdout(`Telemetry ${enabled ? 'enabled' : 'disabled'}.`);

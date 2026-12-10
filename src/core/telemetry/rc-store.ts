@@ -38,9 +38,18 @@ export const updateTelemetryPreference = (enabled: boolean, options: UpdateRcOpt
 
   const updated = { ...existing, telemetryEnabled: enabled };
   const dir = path.dirname(rcPath);
-  fs.mkdirSync(dir, { recursive: true });
   const tempPath = `${rcPath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tempPath, `${JSON.stringify(updated, null, 2)}\n`, 'utf8');
-  fs.renameSync(tempPath, rcPath);
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(tempPath, `${JSON.stringify(updated, null, 2)}\n`, 'utf8');
+    fs.renameSync(tempPath, rcPath);
+  } catch (cause) {
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch {
+      // Ignore cleanup errors after a failed atomic write.
+    }
+    throw new ConfigError(`${rcLabel} could not be written.`, rcLabel, undefined, { cause });
+  }
   return rcPath;
 };

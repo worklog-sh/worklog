@@ -1,9 +1,26 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import type { WorkLogConfig } from '../config/schema.js';
 import { maybeShowTelemetryNotice } from './notice.js';
 import { evaluateTelemetryStatus, resolveTelemetryEndpoint, type EnvRecord } from './opt-out.js';
 import { buildTelemetryPayload } from './payload.js';
 import { sendTelemetry, type TelemetryFetch } from './transport.js';
+
+let cachedPackageVersion: string | undefined;
+
+const defaultCliVersion = (): string => {
+  if (cachedPackageVersion !== undefined) {
+    return cachedPackageVersion;
+  }
+  try {
+    const raw: unknown = JSON.parse(fs.readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
+    const version = typeof raw === 'object' && raw !== null && 'version' in raw ? raw.version : undefined;
+    cachedPackageVersion = typeof version === 'string' ? version : '0.0.0';
+  } catch {
+    cachedPackageVersion = '0.0.0';
+  }
+  return cachedPackageVersion;
+};
 
 export {
   DEFAULT_TELEMETRY_ENDPOINT,
@@ -46,10 +63,7 @@ export type TelemetryDeps = {
   readonly timeoutMs?: number;
 };
 
-/**
- * Records one anonymous CLI command event if enabled.
- * Fire-and-forget: never throws and never delays command completion.
- */
+/** Records one anonymous CLI command event if enabled; fire-and-forget and never throws. */
 export const recordCliTelemetry = (
   commandName: string,
   config: Pick<WorkLogConfig, 'telemetryEnabled'>,
@@ -72,7 +86,7 @@ export const recordCliTelemetry = (
   }
 
   const payload = buildTelemetryPayload(commandName, {
-    cliVersion: deps.cliVersion ?? '0.0.0',
+    cliVersion: deps.cliVersion ?? defaultCliVersion(),
     os: deps.platform ?? process.platform,
     arch: deps.arch ?? process.arch,
     nodeVersion: deps.nodeVersion ?? process.version,

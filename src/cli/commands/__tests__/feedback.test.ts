@@ -58,7 +58,10 @@ describe('worklog feedback', () => {
 
     expect(browserLaunchSpec('https://example.test', 'darwin')).toEqual({ command: 'open', args: ['https://example.test'] });
     expect(browserLaunchSpec('https://example.test', 'linux')).toEqual({ command: 'xdg-open', args: ['https://example.test'] });
-    expect(browserLaunchSpec('https://example.test', 'win32')).toEqual({ command: 'cmd', args: ['/c', 'start', '', 'https://example.test'] });
+    expect(browserLaunchSpec('https://example.test', 'win32')).toEqual({
+      command: 'rundll32',
+      args: ['url.dll,FileProtocolHandler', 'https://example.test'],
+    });
 
     const throwingSpawn = vi.fn(() => {
       throw new Error('ENOENT');

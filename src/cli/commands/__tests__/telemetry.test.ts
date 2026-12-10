@@ -65,6 +65,12 @@ describe('worklog telemetry command', () => {
     expect(out.at(-1)).toContain('DO_NOT_TRACK');
   });
 
+  it('reports WORKLOG_TELEMETRY=1 override on telemetry off', () => {
+    const { ctx, out } = makeContext({ WORKLOG_TELEMETRY: '1' });
+    runTelemetryCommand(ctx, ['off']);
+    expect(out.at(-1)).toContain('WORKLOG_TELEMETRY');
+  });
+
   it('rejects unknown actions with UsageError', () => {
     const { ctx } = makeContext();
     expect(() => runTelemetryCommand(ctx, ['invalid'])).toThrow(UsageError);

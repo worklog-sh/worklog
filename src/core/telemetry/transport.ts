@@ -25,7 +25,8 @@ export const sendTelemetry = async (options: SendTelemetryOptions): Promise<void
   }
 
   const rawTimeout = options.timeoutMs ?? TELEMETRY_TIMEOUT_MS;
-  const timeoutMs = Math.max(1, Math.min(rawTimeout, MAX_TIMEOUT_MS));
+  const finiteTimeout = Number.isFinite(rawTimeout) ? rawTimeout : TELEMETRY_TIMEOUT_MS;
+  const timeoutMs = Math.max(1, Math.min(finiteTimeout, MAX_TIMEOUT_MS));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   if (typeof timer === 'object' && 'unref' in timer && typeof timer.unref === 'function') {

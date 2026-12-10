@@ -44,7 +44,7 @@ export const browserLaunchSpec = (
     return { command: 'open', args: [url] };
   }
   if (platform === 'win32') {
-    return { command: 'cmd', args: ['/c', 'start', '', url] };
+    return { command: 'rundll32', args: ['url.dll,FileProtocolHandler', url] };
   }
   return { command: 'xdg-open', args: [url] };
 };
