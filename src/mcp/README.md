@@ -1,6 +1,6 @@
 # MCP Server (`src/mcp/`)
 
-Local stdio Model Context Protocol server exposing WorkLog's deterministic tools (`log_checkpoint`, `read_logs`, `get_handoff`) to external AI agents (Cursor, Claude Code, Copilot, Gemini, etc.).
+Local stdio Model Context Protocol server exposing WorkLog's five deterministic tools (`log_checkpoint`, `start_thread`, `switch_thread`, `read_logs`, `get_handoff`) to external AI agents (Cursor, Claude Code, Copilot, Gemini, etc.).
 
 ## Rules
 

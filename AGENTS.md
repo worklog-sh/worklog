@@ -16,6 +16,13 @@ User's own agent ──(MCP stdio / CLI)──▶ CLI (worklog / wl) │ MCP ser
                         StorageAdapter ──▶ SQLite (~/.worklog/log.db, WAL)  [Phase 2: cloud]
 ```
 
+### Data model (2-level Thread + Checkpoint)
+
+- **Threads = single tasks / user stories (decoupled from Git branches):** Each `Thread` represents one logical task or user story with a human-readable `title`. Never bind a `Thread` 1:1 to a Git branch—developers hop branches for the same task (e.g., pulling `pre-prod` into `dev` to resolve merge conflicts), so switching branches must never auto-split or create a new thread.
+- **One active thread pointer per project:** Each project tracks one currently active `Thread`. Default writes—`wl "<note>"`, MCP `log_checkpoint` (when `threadId` is omitted), and passive Git `post-commit` hooks (`WL-11`, including merge commits; `post-checkout` dropped)—always append to the project's active thread. Threads change only on explicit task transitions: `wl start "<title>"` (create & activate), `wl use [<title|id>]` (switch active thread), or `wl done ["<note>"]` (complete active thread).
+- **Git branch as checkpoint metadata:** Store the current Git branch as optional metadata (`branch: string | null`) on each `Checkpoint`, not as the `Thread`'s identity key. `worklog read`, `worklog daily`, `worklog handoff`, and MCP tools surface `Thread.title` and `Checkpoint.branch` cleanly when present.
+- **Sticky `next_step` rule:** Passive Git commits (`source: 'git'`) and quick manual notes without `--next` write `next_step: null` and must never overwrite or hide an active semantic `next_step` on the thread. `worklog daily`, `worklog handoff`, and thread summaries surface the thread's latest non-null `next_step`, cleared only when the thread is marked `completed` (e.g., `wl done`) or superseded by a newer non-null `next_step`.
+
 ## Non-negotiable rules
 
 1. **Zero LLM.** Never import an LLM SDK, call an AI API, or require a model API key. Every CLI command and MCP tool is deterministic.
@@ -47,3 +54,4 @@ Detailed guidance lives in on-demand skills. If your agent does not support skil
 | `spec-authoring` | Creating or revising any spec or design doc (**mandatory**: ask design questions first) | [.github/skills/spec-authoring/SKILL.md](.github/skills/spec-authoring/SKILL.md) |
 | `worklog-domain` | Working on the data model, storage, core, CLI, hooks, or MCP | [.github/skills/worklog-domain/SKILL.md](.github/skills/worklog-domain/SKILL.md) |
 | `privacy-telemetry` | Touching redaction, telemetry, error messages, or anything that stores or sends user data | [.github/skills/privacy-telemetry/SKILL.md](.github/skills/privacy-telemetry/SKILL.md) |
+| `pr-review-workflow` | After completing any implementation (**mandatory**: open a PR to `main` from a new branch and run a DoD-only senior code-reviewer subagent) | [.github/skills/pr-review-workflow/SKILL.md](.github/skills/pr-review-workflow/SKILL.md) |

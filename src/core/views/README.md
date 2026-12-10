@@ -10,6 +10,8 @@ Read-only views behind `worklog read`, `worklog daily`, and `worklog handoff`. T
 - `infer-project.ts`: finds the project for a folder from its `.git/config`, without running Git
 - `project.ts`: `--project` lookup and the shared `ThreadView` shape
 
+Views (`read`, `daily`, `handoff`) and MCP tools surface `Thread.title` and `Checkpoint.branch` cleanly when present.
+
 **Handoff budget order:** drop the oldest checkpoints, then shorten the latest summary, and shorten the next step only as a last resort.
 
 **Rules**

@@ -39,42 +39,63 @@ describe('openApp auto-archiving', () => {
 
     const setup = await openApp(config, { now: () => now });
     try {
-      await setup.threads.record({
+      const openThread = await setup.threads.startThread({
         source: 'manual',
         project: 'worklog',
+        title: 'Open thread',
         branch: 'feat/open',
-        status: 'in_progress',
-        summary: 'Still open after 30d',
+        note: 'Still open after 30d',
         createdAt: new Date(now.getTime() - 30 * DAY_MS).toISOString(),
-        id: 'cp-old-open',
+      });
+      const blockedThread = await setup.threads.startThread({
+        source: 'manual',
+        project: 'worklog',
+        title: 'Blocked thread',
+        branch: 'feat/blocked',
+        createdAt: new Date(now.getTime() - 29 * DAY_MS).toISOString(),
       });
       await setup.threads.record({
         source: 'manual',
-        project: 'worklog',
+        threadId: blockedThread.thread.id,
         branch: 'feat/blocked',
         status: 'blocked',
         summary: 'Still blocked after 30d',
         createdAt: new Date(now.getTime() - 29 * DAY_MS).toISOString(),
         id: 'cp-old-blocked',
       });
-      await setup.threads.record({
+      const staleDone = await setup.threads.startThread({
         source: 'manual',
         project: 'worklog',
+        title: 'Stale done thread',
+        branch: 'feat/stale-done',
+        createdAt: new Date(now.getTime() - thresholdMs - HOUR_MS).toISOString(),
+      });
+      await setup.threads.record({
+        source: 'manual',
+        threadId: staleDone.thread.id,
         branch: 'feat/stale-done',
         status: 'completed',
         summary: 'Completed 14d + 1h ago',
         createdAt: new Date(now.getTime() - thresholdMs - HOUR_MS).toISOString(),
         id: 'cp-stale-done',
       });
-      await setup.threads.record({
+      const freshDone = await setup.threads.startThread({
         source: 'manual',
         project: 'worklog',
+        title: 'Fresh done thread',
+        branch: 'feat/fresh-done',
+        createdAt: new Date(now.getTime() - thresholdMs + HOUR_MS).toISOString(),
+      });
+      await setup.threads.record({
+        source: 'manual',
+        threadId: freshDone.thread.id,
         branch: 'feat/fresh-done',
         status: 'completed',
         summary: 'Completed 14d - 1h ago',
         createdAt: new Date(now.getTime() - thresholdMs + HOUR_MS).toISOString(),
         id: 'cp-fresh-done',
       });
+      void openThread;
     } finally {
       await setup.close();
     }

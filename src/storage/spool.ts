@@ -95,11 +95,19 @@ const parseCheckpointFields = (value: Record<string, unknown>): CheckpointFields
   const summary = stringField(value, 'summary');
   const createdAt = stringField(value, 'createdAt');
   const nextStep = stringField(value, 'nextStep');
+  const branch = stringField(value, 'branch');
   const { source } = value;
   if (id === undefined || summary === undefined || createdAt === undefined || !isCheckpointSource(source)) {
     return null;
   }
-  return { id, source, summary, ...(nextStep === undefined ? {} : { nextStep }), createdAt };
+  return {
+    id,
+    source,
+    summary,
+    ...(nextStep === undefined ? {} : { nextStep }),
+    ...(branch === undefined ? {} : { branch }),
+    createdAt,
+  };
 };
 
 const parseProjectRef = (value: unknown): ProjectRef | null => {
@@ -127,7 +135,6 @@ const parseTarget = (value: unknown): RecordCheckpointTarget | null => {
     return null;
   }
   const project = parseProjectRef(value.project);
-  const branch = stringField(value, 'branch');
   const id = stringField(value.newThread, 'id');
   const title = stringField(value.newThread, 'title');
   if (project === null || id === undefined || title === undefined) {
@@ -136,7 +143,6 @@ const parseTarget = (value: unknown): RecordCheckpointTarget | null => {
   return {
     kind: 'resolve',
     project,
-    ...(branch === undefined ? {} : { branch }),
     newThread: { id, title },
   };
 };
@@ -242,7 +248,6 @@ const applyLegacyRecord = async (storage: StorageAdapter, record: LegacySpoolRec
         id: thread.id,
         projectId: project.id,
         title: thread.title,
-        ...(thread.branch === undefined ? {} : { branch: thread.branch }),
         createdAt: thread.createdAt,
       });
     } catch (error) {
@@ -252,8 +257,13 @@ const applyLegacyRecord = async (storage: StorageAdapter, record: LegacySpoolRec
     }
   }
   const { threadId, type, ...fields } = checkpoint;
+  const branch = fields.branch ?? thread?.branch;
   await storage.recordCheckpoint({
-    checkpoint: { ...fields, type: type === 'finished' ? 'completed' : type },
+    checkpoint: {
+      ...fields,
+      ...(branch === undefined ? {} : { branch }),
+      type: type === 'finished' ? 'completed' : type,
+    },
     target: { kind: 'thread', threadId },
   });
 };

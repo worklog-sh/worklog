@@ -63,4 +63,50 @@ describe('buildDailyView', () => {
     expect(view.projects).toEqual([]);
     expect(renderDailyMarkdown(view, NOW)).toBe('No active threads. Log one with: wl "<note>"\n');
   });
+
+  it('preserves a sticky semantic next_step across null-nextStep git and manual checkpoints', async () => {
+    const storage = await createStorage();
+    await seed(storage, {
+      thread: 't-sticky',
+      title: 'OAuth PKCE',
+      source: 'agent',
+      summary: 'Implemented verifier',
+      nextStep: 'Wire callback route',
+      branch: 'feat/oauth',
+      at: hoursAgo(5),
+    });
+    // Passive post-commit hook write (source: 'git', nextStep omitted / null)
+    await seed(storage, {
+      thread: 't-sticky',
+      source: 'git',
+      summary: 'chore: format files',
+      branch: 'feat/oauth',
+      at: hoursAgo(3),
+    });
+    // Quick manual note without --next
+    await seed(storage, {
+      thread: 't-sticky',
+      source: 'manual',
+      summary: 'Checked logs locally',
+      at: hoursAgo(2),
+    });
+
+    const view = await buildDailyView(storage, {}, NOW);
+    expect(view.projects[0]?.threads[0]).toMatchObject({
+      summary: 'Checked logs locally',
+      nextStep: 'Wire callback route',
+    });
+    expect(renderDailyMarkdown(view, NOW)).toContain('Next: Wire callback route');
+
+    // A newer non-null next_step supersedes the previous one.
+    await seed(storage, {
+      thread: 't-sticky',
+      source: 'agent',
+      summary: 'Wired callback route',
+      nextStep: 'Add E2E test',
+      at: hoursAgo(1),
+    });
+    const updated = await buildDailyView(storage, {}, NOW);
+    expect(updated.projects[0]?.threads[0]?.nextStep).toBe('Add E2E test');
+  });
 });

@@ -1,6 +1,6 @@
 import type { Thread, ThreadFilter } from '../../storage/types.js';
 import { groupByProject, STALE_AFTER_DAYS } from '../thread-queries.js';
-import { OPEN_STATUSES, projectNames, resolveProject, toThreadView } from './project.js';
+import { OPEN_STATUSES, projectIndex, resolveProject, toThreadView } from './project.js';
 import { assertValidDate } from './time.js';
 import type { DailyQuery, DailyView, ViewStorage } from './types.js';
 
@@ -25,14 +25,17 @@ export const buildDailyView = async (storage: ViewStorage, query: DailyQuery, no
     status: OPEN_STATUSES,
     ...(project === null ? {} : { projectId: project.id }),
   });
-  const names = await projectNames(storage);
+  const projectsById = await projectIndex(storage);
 
   const projects = groupByProject(threads).map((group) => {
-    const projectName = names.get(group.projectId) ?? group.projectId;
+    const owner = projectsById.get(group.projectId);
+    const projectName = owner?.displayName ?? group.projectId;
     return {
       projectId: group.projectId,
       projectName,
-      threads: group.threads.map((thread) => toThreadView(thread, projectName, now)),
+      threads: group.threads.map((thread) =>
+        toThreadView(thread, projectName, now, owner?.activeThreadId === thread.id),
+      ),
     };
   });
   const views = projects.flatMap((group) => group.threads);

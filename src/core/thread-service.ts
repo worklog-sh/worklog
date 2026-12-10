@@ -1,17 +1,24 @@
 import { randomUUID } from 'node:crypto';
 import type { StorageAdapter } from '../storage/adapter.js';
 import { ValidationError } from '../storage/errors.js';
+import { isOpenThread } from '../storage/lifecycle.js';
 import { normalizeProjectKey, projectDisplayName, stripUrlCredentials } from '../storage/project-key.js';
 import type {
+  Checkpoint,
   CheckpointSource,
   CheckpointType,
+  Project,
+  ProjectRef,
   RecordCheckpointCommand,
   RecordCheckpointResult,
+  Thread,
   ThreadStatus,
 } from '../storage/types.js';
-import { redactWithReport, type RedactionOptions } from './redaction/index.js';
+import { MAX_PAGE_LIMIT, OPEN_THREAD_STATUSES, timestampValue } from '../storage/validation.js';
+import { redactText, redactWithReport, type RedactionOptions } from './redaction/index.js';
 
 const TITLE_MAX_LENGTH = 80;
+const BRANCH_MAX_LENGTH = 255;
 
 /** Raw capture from a CLI, hook, or MCP tool; redacted and normalized before storage. */
 export type RecordInput = {
@@ -20,14 +27,15 @@ export type RecordInput = {
   nextStep?: string;
   type?: CheckpointType;
   status?: ThreadStatus;
-  /** Appends to this thread; otherwise the thread is resolved from project and branch. */
+  /** Appends to this thread; otherwise the thread is resolved from the project's active pointer. */
   threadId?: string;
   /** Any project name, path, or remote; normalized to a project key. */
   project?: string;
   /** Preferred over project for the key when present. */
   remoteUrl?: string;
+  /** Optional Git branch metadata recorded on the checkpoint. */
   branch?: string;
-  /** Title for a new thread; defaults to the start of the summary. */
+  /** Title for an auto-created thread; defaults to the start of the summary. */
   title?: string;
   /** Deterministic checkpoint ID (e.g. `git-commit-<sha>`) so retries dedupe; defaults to a UUID. */
   id?: string;
@@ -35,8 +43,61 @@ export type RecordInput = {
   createdAt?: string;
 };
 
+export type ProjectTargetInput = {
+  project?: string;
+  remoteUrl?: string;
+};
+
+export type StartThreadInput = ProjectTargetInput & {
+  source: CheckpointSource;
+  title: string;
+  note?: string;
+  nextStep?: string;
+  branch?: string;
+  createdAt?: string;
+};
+
+export type StartThreadResult = {
+  project: Project;
+  thread: Thread;
+  checkpoint: Checkpoint | null;
+};
+
+export type ListOpenThreadsResult = {
+  project: Project;
+  threads: Thread[];
+  activeThreadId: string | null;
+};
+
+export type SwitchThreadInput = ProjectTargetInput & {
+  query: string;
+};
+
+export type SwitchThreadResult =
+  | { readonly kind: 'switched'; readonly project: Project; readonly thread: Thread }
+  | { readonly kind: 'not_found'; readonly project: Project | null; readonly candidates: readonly Thread[] }
+  | { readonly kind: 'ambiguous'; readonly project: Project; readonly candidates: readonly Thread[] };
+
+export type CompleteActiveThreadInput = ProjectTargetInput & {
+  source: CheckpointSource;
+  note?: string;
+  branch?: string;
+  createdAt?: string;
+};
+
+export type ThreadServiceStorage = Pick<
+  StorageAdapter,
+  | 'recordCheckpoint'
+  | 'ensureProject'
+  | 'findProject'
+  | 'createThread'
+  | 'getActiveThread'
+  | 'setActiveThread'
+  | 'listThreads'
+>;
+
 export type ThreadServiceOptions = {
-  storage: Pick<StorageAdapter, 'recordCheckpoint'>;
+  storage: ThreadServiceStorage;
   now?: () => Date;
   newId?: () => string;
   redaction?: RedactionOptions;
@@ -48,6 +109,10 @@ export type RecordResult = RecordCheckpointResult & {
 
 export type ThreadService = {
   record(input: RecordInput): Promise<RecordResult>;
+  startThread(input: StartThreadInput): Promise<StartThreadResult>;
+  listOpenThreads(input: ProjectTargetInput): Promise<ListOpenThreadsResult | null>;
+  switchThread(input: SwitchThreadInput): Promise<SwitchThreadResult>;
+  completeActiveThread(input: CompleteActiveThreadInput): Promise<RecordCheckpointResult | null>;
 };
 
 const DEFAULT_TYPE_FOR_STATUS: Record<ThreadStatus, CheckpointType> = {
@@ -58,6 +123,63 @@ const DEFAULT_TYPE_FOR_STATUS: Record<ThreadStatus, CheckpointType> = {
 
 const defaultTitle = (summary: string): string => {
   return summary.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX_LENGTH);
+};
+
+/** Safe human-readable title with fallback for blank or legacy null titles. */
+export const displayTitle = (thread: Pick<Thread, 'title' | 'latestSummary'>): string => {
+  const title = typeof thread.title === 'string' ? thread.title.replace(/\s+/g, ' ').trim() : '';
+  if (title !== '') {
+    return title;
+  }
+  const summary = thread.latestSummary?.replace(/\s+/g, ' ').trim() ?? '';
+  return summary !== '' ? summary : '(untitled)';
+};
+
+/** Strips control characters, drops empty/HEAD placeholders, and redacts any embedded secrets. */
+export const sanitizeBranch = (
+  branch: string | undefined,
+  redaction?: RedactionOptions,
+): string | undefined => {
+  if (branch === undefined) {
+    return undefined;
+  }
+  const cleaned = branch.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  if (cleaned === '' || cleaned === 'HEAD') {
+    return undefined;
+  }
+  return redactText(cleaned, redaction).slice(0, BRANCH_MAX_LENGTH);
+};
+
+const toProjectRef = (input: ProjectTargetInput): ProjectRef => {
+  const remoteUrl = input.remoteUrl === undefined ? undefined : stripUrlCredentials(input.remoteUrl);
+  const rawProject = remoteUrl ?? input.project;
+  if (rawProject === undefined) {
+    throw new ValidationError('A project or remote URL is required when no thread ID is given.');
+  }
+  const key = normalizeProjectKey(rawProject);
+  const displayName = projectDisplayName(input.project ?? rawProject, key);
+  return {
+    key,
+    displayName,
+    ...(remoteUrl === undefined ? {} : { remoteUrl }),
+  };
+};
+
+/** Deterministic matching for `wl use` / `switch_thread`: exact ID, ID prefix, then title substring. */
+export const matchOpenThreads = (threads: readonly Thread[], query: string): Thread[] => {
+  const q = query.trim().toLowerCase();
+  if (q === '') {
+    return [];
+  }
+  const exactId = threads.find((thread) => thread.id.toLowerCase() === q);
+  if (exactId !== undefined) {
+    return [exactId];
+  }
+  const prefixMatches = threads.filter((thread) => thread.id.toLowerCase().startsWith(q));
+  if (prefixMatches.length > 0) {
+    return prefixMatches;
+  }
+  return threads.filter((thread) => thread.title.toLowerCase().includes(q));
 };
 
 const buildRecordCommand = (
@@ -76,6 +198,7 @@ const buildRecordCommand = (
   const summary = redact(input.summary);
   const rawNextStep = input.nextStep?.trim();
   const nextStep = rawNextStep === undefined || rawNextStep === '' ? undefined : redact(rawNextStep);
+  const branch = sanitizeBranch(input.branch, context.redaction);
   const type = input.type ?? (input.status === undefined ? 'progress' : DEFAULT_TYPE_FOR_STATUS[input.status]);
 
   const checkpoint = {
@@ -84,6 +207,7 @@ const buildRecordCommand = (
     type,
     summary,
     ...(nextStep === undefined ? {} : { nextStep }),
+    ...(branch === undefined ? {} : { branch }),
     createdAt: context.createdAt,
   };
   const status = input.status === undefined ? {} : { status: input.status };
@@ -95,13 +219,7 @@ const buildRecordCommand = (
     };
   }
 
-  const remoteUrl = input.remoteUrl === undefined ? undefined : stripUrlCredentials(input.remoteUrl);
-  const rawProject = remoteUrl ?? input.project;
-  if (rawProject === undefined) {
-    throw new ValidationError('A project or remote URL is required when no thread ID is given.');
-  }
-  const key = normalizeProjectKey(rawProject);
-  const displayName = projectDisplayName(input.project ?? rawProject, key);
+  const project = toProjectRef(input);
   const title = input.title === undefined ? defaultTitle(summary) : redact(input.title);
   return {
     command: {
@@ -109,12 +227,7 @@ const buildRecordCommand = (
       ...status,
       target: {
         kind: 'resolve',
-        project: {
-          key,
-          displayName,
-          ...(remoteUrl === undefined ? {} : { remoteUrl }),
-        },
-        ...(input.branch === undefined ? {} : { branch: input.branch }),
+        project,
         newThread: {
           id: context.threadId,
           title,
@@ -134,6 +247,8 @@ export const toRecordCommand = (
 export const createThreadService = (options: ThreadServiceOptions): ThreadService => {
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? randomUUID;
+  const redact = (text: string): string => redactText(text, options.redaction);
+
   return {
     async record(input) {
       const { command, redactedRules } = buildRecordCommand(input, {
@@ -144,6 +259,126 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
       });
       const result = await options.storage.recordCheckpoint(command);
       return redactedRules.length === 0 ? result : { ...result, redactedRules };
+    },
+
+    async startThread(input) {
+      const title = redact(input.title).replace(/\s+/g, ' ').trim();
+      if (title === '') {
+        throw new ValidationError('Thread title cannot be empty.');
+      }
+      const createdAt = input.createdAt ?? now().toISOString();
+      timestampValue(createdAt, 'Thread.createdAt');
+      const projectRef = toProjectRef(input);
+      const branch = sanitizeBranch(input.branch, options.redaction);
+
+      const hasInitialCheckpoint = input.note !== undefined || input.nextStep !== undefined;
+      const initialSummary = hasInitialCheckpoint ? redact(input.note ?? `Started: ${title}`).trim() : undefined;
+      if (hasInitialCheckpoint && (initialSummary === undefined || initialSummary === '')) {
+        throw new ValidationError('Initial checkpoint note cannot be empty.');
+      }
+      const initialNextStep = input.nextStep === undefined ? undefined : redact(input.nextStep);
+
+      const project = await options.storage.ensureProject(projectRef, createdAt);
+      let thread = await options.storage.createThread({
+        id: newId(),
+        projectId: project.id,
+        title,
+        ...(branch === undefined ? {} : { latestBranch: branch }),
+        activate: true,
+        createdAt,
+      });
+
+      let checkpoint: Checkpoint | null = null;
+      if (initialSummary !== undefined) {
+        const recorded = await options.storage.recordCheckpoint({
+          checkpoint: {
+            id: newId(),
+            source: input.source,
+            type: 'start',
+            summary: initialSummary,
+            ...(initialNextStep === undefined ? {} : { nextStep: initialNextStep }),
+            ...(branch === undefined ? {} : { branch }),
+            createdAt,
+          },
+          status: 'in_progress',
+          target: { kind: 'thread', threadId: thread.id },
+        });
+        thread = recorded.thread;
+        checkpoint = recorded.checkpoint;
+      }
+
+      return {
+        project: { ...project, activeThreadId: thread.id },
+        thread,
+        checkpoint,
+      };
+    },
+
+    async listOpenThreads(input) {
+      const projectRef = toProjectRef(input);
+      const project = await options.storage.findProject(projectRef.key);
+      if (project === null) {
+        return null;
+      }
+      const threads = await options.storage.listThreads({
+        projectId: project.id,
+        status: OPEN_THREAD_STATUSES,
+        limit: MAX_PAGE_LIMIT,
+      });
+      return { project, threads, activeThreadId: project.activeThreadId };
+    },
+
+    async switchThread(input) {
+      const projectRef = toProjectRef(input);
+      const project = await options.storage.findProject(projectRef.key);
+      if (project === null) {
+        return { kind: 'not_found', project: null, candidates: [] };
+      }
+      const openThreads = await options.storage.listThreads({
+        projectId: project.id,
+        status: OPEN_THREAD_STATUSES,
+        limit: MAX_PAGE_LIMIT,
+      });
+      const matches = matchOpenThreads(openThreads, input.query);
+      if (matches.length === 0) {
+        return { kind: 'not_found', project, candidates: openThreads };
+      }
+      if (matches.length > 1) {
+        return { kind: 'ambiguous', project, candidates: matches };
+      }
+      const [match] = matches;
+      if (match === undefined) {
+        return { kind: 'not_found', project, candidates: openThreads };
+      }
+      await options.storage.setActiveThread(project.id, match.id);
+      return { kind: 'switched', project: { ...project, activeThreadId: match.id }, thread: match };
+    },
+
+    async completeActiveThread(input) {
+      const projectRef = toProjectRef(input);
+      const project = await options.storage.findProject(projectRef.key);
+      if (project === null) {
+        return null;
+      }
+      const active = await options.storage.getActiveThread(project.id);
+      if (active === null || !isOpenThread(active)) {
+        return null;
+      }
+      const createdAt = input.createdAt ?? now().toISOString();
+      const summary = redact(input.note ?? `Completed: ${displayTitle(active)}`);
+      const branch = sanitizeBranch(input.branch, options.redaction);
+      return options.storage.recordCheckpoint({
+        checkpoint: {
+          id: newId(),
+          source: input.source,
+          type: 'completed',
+          summary,
+          ...(branch === undefined ? {} : { branch }),
+          createdAt,
+        },
+        status: 'completed',
+        target: { kind: 'thread', threadId: active.id },
+      });
     },
   };
 };

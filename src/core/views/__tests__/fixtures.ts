@@ -1,6 +1,6 @@
 import type { StorageAdapter } from '../../../storage/adapter.js';
 import { createStorageAdapter } from '../../../storage/factory.js';
-import type { CheckpointType, Thread, ThreadStatus } from '../../../storage/types.js';
+import type { CheckpointSource, CheckpointType, Thread, ThreadStatus } from '../../../storage/types.js';
 
 export const NOW = new Date('2026-12-08T12:00:00.000Z');
 
@@ -19,6 +19,7 @@ export type SeedCheckpoint = {
   title?: string;
   branch?: string;
   status?: ThreadStatus;
+  source?: CheckpointSource;
   type?: CheckpointType;
   summary?: string;
   nextStep?: string;
@@ -37,7 +38,6 @@ export const seed = async (storage: StorageAdapter, input: SeedCheckpoint): Prom
       id: input.thread,
       projectId,
       title: input.title ?? `Title ${input.thread}`,
-      ...(input.branch === undefined ? {} : { branch: input.branch }),
       createdAt: input.at,
     });
   }
@@ -45,10 +45,11 @@ export const seed = async (storage: StorageAdapter, input: SeedCheckpoint): Prom
   const result = await storage.recordCheckpoint({
     checkpoint: {
       id: input.id ?? `cp-${input.thread}-${sequence}`,
-      source: 'manual',
+      source: input.source ?? 'manual',
       type: input.type ?? 'progress',
       summary: input.summary ?? `Summary ${input.thread}`,
       ...(input.nextStep === undefined ? {} : { nextStep: input.nextStep }),
+      ...(input.branch === undefined ? {} : { branch: input.branch }),
       createdAt: input.at,
     },
     ...(input.status === undefined ? {} : { status: input.status }),

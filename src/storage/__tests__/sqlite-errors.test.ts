@@ -97,7 +97,7 @@ describe('SQLite adapter errors', () => {
       expect(() =>
         raw
           .prepare(
-            "INSERT INTO checkpoints VALUES ('cp-2', 'missing', 'git', 'start', 's', NULL, '2025-01-01T00:00:00.000Z')",
+            "INSERT INTO checkpoints VALUES ('cp-2', 'missing', 'git', 'start', 's', NULL, NULL, '2025-01-01T00:00:00.000Z')",
           )
           .run(),
       ).toThrow(expect.objectContaining({ code: 'SQLITE_CONSTRAINT_FOREIGNKEY' }));
@@ -201,10 +201,10 @@ describe('SQLite adapter errors', () => {
       ).toContain('checkpoints_thread_created_idx');
       expect(
         plan(
-          "SELECT * FROM threads WHERE project_id = 'worklog' AND branch = 'main' AND archived_at IS NULL " +
+          "SELECT * FROM threads WHERE project_id = 'worklog' AND archived_at IS NULL " +
             "AND status <> 'completed' ORDER BY updated_at DESC, id ASC LIMIT 1",
         ),
-      ).toContain('threads_open_resolve_idx');
+      ).toMatch(/threads_(open_project|project_updated)_idx/);
       expect(
         plan("SELECT * FROM threads WHERE project_id = 'worklog' ORDER BY updated_at DESC, id LIMIT 10"),
       ).toContain('threads_project_updated_idx');

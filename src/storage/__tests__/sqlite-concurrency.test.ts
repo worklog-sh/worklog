@@ -227,12 +227,12 @@ describe('SQLite multi-process concurrency', () => {
             source: 'git',
             type: index === records - 1 ? 'completed' : 'progress',
             summary: `Replayed ${index}`,
+            branch: 'main',
             createdAt: new Date(Date.UTC(2025, 0, 2, 0, 0, index)).toISOString(),
           },
           target: {
             kind: 'resolve',
             project: { key: 'worklog', displayName: 'worklog' },
-            branch: 'main',
             newThread: { id: 'spooled', title: 'Spooled' },
           },
         },

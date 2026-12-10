@@ -1,6 +1,6 @@
 import { ValidationError } from '../../storage/errors.js';
 import type { ThreadFilter, ThreadStatus } from '../../storage/types.js';
-import { ALL_STATUSES, projectNames, resolveProject, toThreadView } from './project.js';
+import { ALL_STATUSES, projectIndex, resolveProject, toThreadView } from './project.js';
 import { assertValidDate } from './time.js';
 import type { ReadQuery, ReadView, ViewStorage } from './types.js';
 
@@ -44,7 +44,7 @@ export const buildReadView = async (storage: ViewStorage, query: ReadQuery, now:
   // Storage caps pages at 1000, so probe one row past the page instead of asking for limit + 1.
   const truncated = threads.length === limit
     && (await storage.listThreads({ ...filter, offset: limit, limit: 1 })).length > 0;
-  const names = await projectNames(storage);
+  const projects = await projectIndex(storage);
 
   return {
     kind: 'read',
@@ -54,6 +54,14 @@ export const buildReadView = async (storage: ViewStorage, query: ReadQuery, now:
     limit,
     includeArchived,
     truncated,
-    threads: threads.map((thread) => toThreadView(thread, names.get(thread.projectId) ?? thread.projectId, now)),
+    threads: threads.map((thread) => {
+      const owner = projects.get(thread.projectId);
+      return toThreadView(
+        thread,
+        owner?.displayName ?? thread.projectId,
+        now,
+        owner?.activeThreadId === thread.id,
+      );
+    }),
   };
 };

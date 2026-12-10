@@ -69,7 +69,13 @@ describe('MCP server stdio E2E', () => {
 
     try {
       const { tools } = await client.listTools();
-      expect(tools.map((t) => t.name)).toEqual(['log_checkpoint', 'read_logs', 'get_handoff']);
+      expect(tools.map((t) => t.name)).toEqual([
+        'log_checkpoint',
+        'start_thread',
+        'switch_thread',
+        'read_logs',
+        'get_handoff',
+      ]);
 
       const logged = await client.callTool({
         name: 'log_checkpoint',

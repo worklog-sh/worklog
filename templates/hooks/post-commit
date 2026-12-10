@@ -1,0 +1,35 @@
+#!/bin/sh
+# WorkLog passive post-commit hook (POSIX sh).
+(
+  [ "${WORKLOG_SKIP_HOOKS:-0}" = "1" ] && exit 0
+  command -v worklog >/dev/null 2>&1 || exit 0
+
+  WL_GIT_DIR=$(git rev-parse --git-dir 2>/dev/null) || exit 0
+  if [ -d "$WL_GIT_DIR/rebase-merge" ] || [ -d "$WL_GIT_DIR/rebase-apply" ]; then
+    exit 0
+  fi
+
+  SHA=$(git rev-parse --short HEAD 2>/dev/null) || exit 0
+  SUBJECT=$(git log -1 --format=%s 2>/dev/null) || exit 0
+  BRANCH=$(git symbolic-ref --short -q HEAD 2>/dev/null || echo "detached")
+  PARENTS=$(git rev-list --parents -n 1 HEAD 2>/dev/null | wc -w | tr -d ' ')
+
+  IS_MERGE=0
+  if [ "${PARENTS:-0}" -ge 3 ] 2>/dev/null; then
+    IS_MERGE=1
+  elif printf '%s\n' "$SUBJECT" | grep -Eq '^(Merge pull request #[0-9]+|Merge branch |Merge remote-tracking branch )|\(#[0-9]+\)$'; then
+    IS_MERGE=1
+  fi
+
+  if [ "$IS_MERGE" = "1" ]; then
+    SUMMARY="Merged: $SUBJECT ($SHA)"
+  else
+    SUMMARY="Committed: $SUBJECT ($SHA)"
+  fi
+
+  if [ "${WORKLOG_HOOK_SYNC:-0}" = "1" ]; then
+    worklog add "$SUMMARY" --source git --branch "$BRANCH" >/dev/null 2>&1 || true
+  else
+    (worklog add "$SUMMARY" --source git --branch "$BRANCH" </dev/null >/dev/null 2>&1 || true) &
+  fi
+) >/dev/null 2>&1 || true

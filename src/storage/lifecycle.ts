@@ -8,7 +8,7 @@ export const initialThread = (thread: NewThread): Thread => ({
   projectId: thread.projectId,
   title: thread.title,
   status: 'in_progress',
-  ...(thread.branch === undefined ? {} : { branch: thread.branch }),
+  ...(thread.latestBranch === undefined ? {} : { latestBranch: thread.latestBranch }),
   createdAt: thread.createdAt,
   updatedAt: thread.createdAt,
 });
@@ -41,10 +41,12 @@ export const applyCheckpoint = (
   // A checkpoint without a next step keeps the previous one, unless the thread just completed.
   const latestNextStep = checkpoint.nextStep
     ?? (status === 'completed' ? undefined : thread.latestNextStep);
+  const latestBranch = checkpoint.branch ?? thread.latestBranch;
 
   const {
     completedAt: _completedAt,
     latestNextStep: _latestNextStep,
+    latestBranch: _latestBranch,
     ...rest
   } = thread;
   return {
@@ -54,6 +56,7 @@ export const applyCheckpoint = (
       updatedAt: checkpoint.createdAt,
       latestCheckpointId: checkpoint.id,
       latestSummary: checkpoint.summary,
+      ...(latestBranch === undefined ? {} : { latestBranch }),
       ...(latestNextStep === undefined ? {} : { latestNextStep }),
       ...(completedAt === undefined ? {} : { completedAt }),
     },

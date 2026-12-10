@@ -82,10 +82,27 @@ describe('read formatting', () => {
     const json = renderJson(view);
     expect(json).toBe(renderJson(await buildReadView(await seeded(), { statuses: ['in_progress'] }, NOW)));
     expect(Object.keys(JSON.parse(json).threads[0])).toEqual([
-      'id', 'projectId', 'projectName', 'title', 'status', 'branch', 'summary', 'nextStep', 'updatedAt', 'archived', 'stale',
+      'id', 'projectId', 'projectName', 'title', 'status', 'active', 'branch', 'summary', 'nextStep', 'updatedAt', 'archived', 'stale',
     ]);
     const lines = renderJsonl(view).trimEnd().split('\n');
     expect(lines).toHaveLength(1);
     expect(JSON.parse(lines[0] ?? '')).toMatchObject({ id: 'wl-progress', nextStep: null, branch: null });
+  });
+
+  it('falls back to latestSummary or (untitled) when a legacy thread has a blank title', async () => {
+    const storage = await createStorage();
+    await seed(storage, { thread: 'legacy-1', title: 'Placeholder', summary: 'Migrated note', at: hoursAgo(1) });
+    // Simulate a legacy row whose stored title is empty.
+    const rawThread = await storage.getThreadById('legacy-1');
+    const stubStorage = {
+      findProject: (key: string) => storage.findProject(key),
+      listProjects: () => storage.listProjects(),
+      getThreadById: (id: string) => storage.getThreadById(id),
+      listCheckpoints: () => storage.listCheckpoints(),
+      listThreads: async () => (rawThread === null ? [] : [{ ...rawThread, title: '' }]),
+    };
+
+    const view = await buildReadView(stubStorage, {}, NOW);
+    expect(view.threads[0]?.title).toBe('Migrated note');
   });
 });

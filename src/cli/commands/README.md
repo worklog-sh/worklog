@@ -2,7 +2,10 @@
 
 One file per CLI command, registered lazily in `index.ts`.
 
-- `add.ts`: `worklog add "<note>"` / `wl "<note>"` (`-p`, `-s`, `-n`, `-t`, `--db`)
+- `add.ts`: `worklog add "<note>"` / `wl "<note>"` (`-p`, `-s`, `-n`, `-t`, `-b`, `--source`, `--db`)
+- `start.ts`: `worklog start "<title>"` / `wl start "<title>"` (`-p`, `-n`, `--next`, `-b`, `--db`)
+- `use.ts`: `worklog use [<query>]` / `wl use [<query>]` (`-p`, `--db`)
+- `done.ts`: `worklog done ["<note>"]` / `wl done ["<note>"]` (`-p`, `-b`, `--db`)
 - `read.ts`: `worklog read [--active | --status <s>] [--project <name>] [--limit <n>] [--json | --jsonl] [--include-archived]`
 - `daily.ts`: `worklog daily [--project <name>] [--json]`
 - `handoff.ts`: `worklog handoff [--thread <id> | --project <name>] [--limit <n>] [--json]`

@@ -6,18 +6,40 @@ export type SqlQuery = {
   readonly params: readonly (string | number)[];
 };
 
-export const PROJECT_COLUMNS = 'id, display_name, remote_url, created_at';
-export const THREAD_COLUMNS =
-  'id, project_id, title, branch, status, latest_checkpoint_id, latest_summary, latest_next_step, ' +
-  'created_at, updated_at, completed_at, archived_at';
-export const CHECKPOINT_COLUMNS = 'id, thread_id, source, type, summary, next_step, created_at';
+const THREAD_COLUMN_NAMES = [
+  'id',
+  'project_id',
+  'title',
+  'latest_branch',
+  'status',
+  'latest_checkpoint_id',
+  'latest_summary',
+  'latest_next_step',
+  'created_at',
+  'updated_at',
+  'completed_at',
+  'archived_at',
+] as const;
+
+export const PROJECT_COLUMNS = 'id, display_name, remote_url, active_thread_id, created_at';
+export const THREAD_COLUMNS = THREAD_COLUMN_NAMES.join(', ');
+const PREFIXED_THREAD_COLUMNS = THREAD_COLUMN_NAMES.map((column) => `t.${column}`).join(', ');
+export const CHECKPOINT_COLUMNS = 'id, thread_id, source, type, summary, next_step, branch, created_at';
 
 export const SELECT_PROJECT_BY_KEY_SQL = `
 SELECT ${PROJECT_COLUMNS} FROM projects
 WHERE id = coalesce((SELECT project_id FROM project_aliases WHERE alias = ?), ?)`;
 export const INSERT_PROJECT_SQL = `
-INSERT INTO projects (${PROJECT_COLUMNS}) VALUES (?, ?, ?, ?)
+INSERT INTO projects (${PROJECT_COLUMNS}) VALUES (?, ?, ?, NULL, ?)
 RETURNING ${PROJECT_COLUMNS}`;
+export const UPDATE_PROJECT_ACTIVE_THREAD_SQL =
+  'UPDATE projects SET active_thread_id = ? WHERE id = ?';
+export const CLEAR_PROJECT_ACTIVE_THREAD_IF_MATCH_SQL =
+  'UPDATE projects SET active_thread_id = NULL WHERE id = ? AND active_thread_id = ?';
+export const SELECT_ACTIVE_THREAD_SQL = `
+SELECT ${PREFIXED_THREAD_COLUMNS} FROM projects p
+JOIN threads t ON t.id = p.active_thread_id
+WHERE p.id = coalesce((SELECT project_id FROM project_aliases WHERE alias = ?), ?)`;
 export const LIST_PROJECTS_SQL = `SELECT ${PROJECT_COLUMNS} FROM projects ORDER BY id`;
 export const PROJECT_EXISTS_SQL = 'SELECT 1 AS found FROM projects WHERE id = ?';
 export const SELECT_ALIAS_SQL = 'SELECT project_id FROM project_aliases WHERE alias = ?';
@@ -28,26 +50,14 @@ const THREAD_PLACEHOLDERS = new Array<string>(12).fill('?').join(', ');
 export const INSERT_THREAD_SQL = `INSERT INTO threads (${THREAD_COLUMNS}) VALUES (${THREAD_PLACEHOLDERS})`;
 export const UPDATE_THREAD_SQL = `
 UPDATE threads SET
-  title = ?, branch = ?, status = ?, latest_checkpoint_id = ?, latest_summary = ?,
+  title = ?, latest_branch = ?, status = ?, latest_checkpoint_id = ?, latest_summary = ?,
   latest_next_step = ?, updated_at = ?, completed_at = ?, archived_at = ?
 WHERE id = ?`;
 export const SELECT_THREAD_SQL = `SELECT ${THREAD_COLUMNS} FROM threads WHERE id = ?`;
-export const SELECT_OPEN_THREAD_SQL = `
-SELECT ${THREAD_COLUMNS} FROM threads
-WHERE project_id = ? AND archived_at IS NULL AND status <> 'completed'
-ORDER BY updated_at DESC, id ASC LIMIT 1`;
-export const SELECT_OPEN_THREAD_ON_BRANCH_SQL = `
-SELECT ${THREAD_COLUMNS} FROM threads
-WHERE project_id = ? AND branch = ? AND archived_at IS NULL AND status <> 'completed'
-ORDER BY updated_at DESC, id ASC LIMIT 1`;
 /** Newest unarchived thread already past a late checkpoint's time; it absorbs the checkpoint unchanged. */
 export const SELECT_NEWER_THREAD_SQL = `
 SELECT ${THREAD_COLUMNS} FROM threads
 WHERE project_id = ? AND archived_at IS NULL AND updated_at > ?
-ORDER BY updated_at DESC, id ASC LIMIT 1`;
-export const SELECT_NEWER_THREAD_ON_BRANCH_SQL = `
-SELECT ${THREAD_COLUMNS} FROM threads
-WHERE project_id = ? AND branch = ? AND archived_at IS NULL AND updated_at > ?
 ORDER BY updated_at DESC, id ASC LIMIT 1`;
 export const ARCHIVE_THREADS_SQL = `
 UPDATE threads SET archived_at = ?
@@ -56,7 +66,7 @@ WHERE status = 'completed' AND archived_at IS NULL AND completed_at < ?`;
 export const CHECKPOINT_EXISTS_SQL = 'SELECT 1 AS found FROM checkpoints WHERE id = ?';
 export const INSERT_CHECKPOINT_SQL = `
 INSERT INTO checkpoints (${CHECKPOINT_COLUMNS})
-VALUES (?, ?, ?, ?, ?, ?, ?)`;
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
 export const SELECT_CHECKPOINT_SQL = `SELECT ${CHECKPOINT_COLUMNS} FROM checkpoints WHERE id = ?`;
 
 const placeholders = (count: number): string => new Array<string>(count).fill('?').join(', ');
@@ -100,10 +110,6 @@ export const buildThreadQuery = (
     addIn(clauses, params, 'project_id', normalizeFilterValues(filter.projectId));
   if (!ok) {
     return null;
-  }
-  if (filter.branch !== undefined) {
-    clauses.push('branch = ?');
-    params.push(filter.branch);
   }
   if (filter.updatedSince !== undefined) {
     clauses.push('updated_at >= ?');

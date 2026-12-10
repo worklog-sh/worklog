@@ -115,6 +115,56 @@ describe('buildHandoffView', () => {
     await expect(id({ threadId: 'missing' })).rejects.toThrow(NotFoundError);
     await expect(id({ project: 'missing' })).rejects.toThrow(UnknownProjectError);
   });
+
+  it('prioritizes the project active thread and marks it [active] in Markdown', async () => {
+    const storage = await createStorage();
+    await seed(storage, { thread: 'older-active', project: 'worklog', title: 'Active task', branch: 'feat/active', at: hoursAgo(10) });
+    await seed(storage, { thread: 'newer-other', project: 'worklog', title: 'Other task', at: hoursAgo(1) });
+    await storage.setActiveThread('worklog', 'older-active');
+
+    const view = await buildHandoffView(storage, { project: 'worklog' }, {}, NOW);
+    expect(view.thread?.id).toBe('older-active');
+    expect(view.thread?.active).toBe(true);
+    expect(view.markdown).toContain('[active]');
+    expect(view.markdown).toContain('- Branch: feat/active');
+  });
+
+  it('preserves a sticky semantic next_step in handoff after a post-commit git checkpoint and clears it on completed', async () => {
+    const storage = await createStorage();
+    await seed(storage, {
+      thread: 't-sticky',
+      title: 'Migration v3',
+      source: 'agent',
+      summary: 'Added active_thread_id',
+      nextStep: 'Run forward migration tests',
+      branch: 'feat/v3',
+      at: hoursAgo(4),
+    });
+    await seed(storage, {
+      thread: 't-sticky',
+      source: 'git',
+      summary: 'commit: fix lint',
+      branch: 'feat/v3',
+      at: hoursAgo(2),
+    });
+
+    const openHandoff = await buildHandoffView(storage, { threadId: 't-sticky' }, {}, NOW);
+    expect(openHandoff.thread?.nextStep).toBe('Run forward migration tests');
+    expect(openHandoff.markdown).toContain('Run forward migration tests');
+    expect(openHandoff.markdown).toContain('commit: fix lint');
+
+    await seed(storage, {
+      thread: 't-sticky',
+      source: 'manual',
+      type: 'completed',
+      summary: 'Merged PR',
+      at: hoursAgo(1),
+    });
+    const completedHandoff = await buildHandoffView(storage, { threadId: 't-sticky' }, {}, NOW);
+    expect(completedHandoff.thread?.nextStep).toBeNull();
+    expect(completedHandoff.markdown).not.toContain('### Next step');
+    expect(completedHandoff.markdown).not.toContain('Run forward migration tests');
+  });
 });
 
 describe('inferProjectFromCwd', () => {

@@ -1,6 +1,12 @@
 import type { StorageAdapter } from '../adapter.js';
-import { ConflictError, ConnectionError, NotFoundError } from '../errors.js';
-import { applyCheckpoint, assertNotArchived, initialThread } from '../lifecycle.js';
+import {
+  ConflictError,
+  ConnectionError,
+  InvalidTransitionError,
+  NotFoundError,
+  ValidationError,
+} from '../errors.js';
+import { applyCheckpoint, assertNotArchived, initialThread, isOpenThread } from '../lifecycle.js';
 import type {
   Checkpoint,
   CheckpointFilter,
@@ -30,20 +36,20 @@ import {
   buildCheckpointQuery,
   buildThreadQuery,
   CHECKPOINT_EXISTS_SQL,
+  CLEAR_PROJECT_ACTIVE_THREAD_IF_MATCH_SQL,
   INSERT_ALIAS_SQL,
   INSERT_CHECKPOINT_SQL,
   INSERT_PROJECT_SQL,
   INSERT_THREAD_SQL,
   LIST_PROJECTS_SQL,
   PROJECT_EXISTS_SQL,
+  SELECT_ACTIVE_THREAD_SQL,
   SELECT_ALIAS_SQL,
   SELECT_CHECKPOINT_SQL,
-  SELECT_NEWER_THREAD_ON_BRANCH_SQL,
   SELECT_NEWER_THREAD_SQL,
-  SELECT_OPEN_THREAD_ON_BRANCH_SQL,
-  SELECT_OPEN_THREAD_SQL,
   SELECT_PROJECT_BY_KEY_SQL,
   SELECT_THREAD_SQL,
+  UPDATE_PROJECT_ACTIVE_THREAD_SQL,
   UPDATE_THREAD_SQL,
 } from './queries.js';
 import {
@@ -158,6 +164,9 @@ export class SqliteStorageAdapter implements StorageAdapter {
         }
         const created = initialThread(thread);
         this.statement(INSERT_THREAD_SQL).run(...threadParams(created));
+        if (thread.activate === true) {
+          this.statement(UPDATE_PROJECT_ACTIVE_THREAD_SQL).run(created.id, created.projectId);
+        }
         return created;
       });
       return create.immediate();
@@ -166,7 +175,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
 
   async updateThreadDetails(
     id: string,
-    patch: { title?: string; branch?: string | null },
+    patch: { title?: string },
   ): Promise<Thread> {
     return this.run((db) => {
       const update = db.transaction((): Thread => {
@@ -175,18 +184,50 @@ export class SqliteStorageAdapter implements StorageAdapter {
           throw new NotFoundError('The referenced thread does not exist.');
         }
         assertNotArchived(current);
-        const { branch: _branch, ...rest } = current;
-        const branch = patch.branch === undefined ? current.branch : patch.branch ?? undefined;
         const updated: Thread = {
-          ...rest,
+          ...current,
           title: patch.title ?? current.title,
-          ...(branch === undefined ? {} : { branch }),
         };
         validateNewThread(updated);
         this.statement(UPDATE_THREAD_SQL).run(...threadUpdateParams(updated));
         return updated;
       });
       return update.immediate();
+    });
+  }
+
+  async getActiveThread(projectId: string): Promise<Thread | null> {
+    return this.run(() => {
+      const row: unknown = this.statement(SELECT_ACTIVE_THREAD_SQL).get(projectId, projectId);
+      return row === undefined ? null : threadFromRow(row);
+    });
+  }
+
+  async setActiveThread(projectId: string, threadId: string | null): Promise<void> {
+    this.run((db) => {
+      const set = db.transaction(() => {
+        const projectRow: unknown = this.statement(SELECT_PROJECT_BY_KEY_SQL).get(projectId, projectId);
+        if (projectRow === undefined) {
+          throw new NotFoundError('The referenced project does not exist.');
+        }
+        const project = projectFromRow(projectRow);
+        if (threadId === null) {
+          this.statement(UPDATE_PROJECT_ACTIVE_THREAD_SQL).run(null, project.id);
+          return;
+        }
+        const thread = this.readThread(threadId);
+        if (thread === null) {
+          throw new NotFoundError('The referenced thread does not exist.');
+        }
+        if (thread.projectId !== project.id) {
+          throw new ValidationError('The thread belongs to a different project.');
+        }
+        if (!isOpenThread(thread)) {
+          throw new InvalidTransitionError('Only open threads can be set as active.');
+        }
+        this.statement(UPDATE_PROJECT_ACTIVE_THREAD_SQL).run(thread.id, project.id);
+      });
+      set.immediate();
     });
   }
 
@@ -222,46 +263,16 @@ export class SqliteStorageAdapter implements StorageAdapter {
           throw new ConflictError('A checkpoint with the same ID already exists.');
         }
 
-        let current: Thread;
-        let threadCreated = false;
-        const { target } = command;
-        if (target.kind === 'thread') {
-          const existing = this.readThread(target.threadId);
-          if (existing === null) {
-            throw new NotFoundError('The referenced thread does not exist.');
-          }
-          current = existing;
-        } else {
-          const project = this.ensureProjectRow(target.project, command.checkpoint.createdAt);
-          const { createdAt } = command.checkpoint;
-          const row: unknown = (target.branch === undefined
-            ? this.statement(SELECT_OPEN_THREAD_SQL).get(project.id)
-            : this.statement(SELECT_OPEN_THREAD_ON_BRANCH_SQL).get(project.id, target.branch)) ??
-            (target.branch === undefined
-              ? this.statement(SELECT_NEWER_THREAD_SQL).get(project.id, createdAt)
-              : this.statement(SELECT_NEWER_THREAD_ON_BRANCH_SQL).get(project.id, target.branch, createdAt));
-          if (row === undefined) {
-            current = initialThread({
-              id: target.newThread.id,
-              projectId: project.id,
-              title: target.newThread.title,
-              ...(target.branch === undefined ? {} : { branch: target.branch }),
-              createdAt: command.checkpoint.createdAt,
-            });
-            if (this.statement(SELECT_THREAD_SQL).get(current.id) !== undefined) {
-              throw new ConflictError('A thread with the same ID already exists.');
-            }
-            threadCreated = true;
-          } else {
-            current = threadFromRow(row);
-          }
-        }
-
+        const { current, threadCreated } = this.resolveTargetThread(command);
         const checkpoint: Checkpoint = { ...command.checkpoint, threadId: current.id };
         const { thread, reopened } = applyCheckpoint(current, checkpoint, command.status);
+
         // The thread row must exist before its checkpoint (foreign key).
         if (threadCreated) {
           this.statement(INSERT_THREAD_SQL).run(...threadParams(thread));
+          if (thread.status !== 'completed') {
+            this.statement(UPDATE_PROJECT_ACTIVE_THREAD_SQL).run(thread.id, thread.projectId);
+          }
         }
         this.statement(INSERT_CHECKPOINT_SQL).run(
           checkpoint.id,
@@ -270,15 +281,54 @@ export class SqliteStorageAdapter implements StorageAdapter {
           checkpoint.type,
           checkpoint.summary,
           checkpoint.nextStep ?? null,
+          checkpoint.branch ?? null,
           checkpoint.createdAt,
         );
         if (!threadCreated && thread !== current) {
           this.statement(UPDATE_THREAD_SQL).run(...threadUpdateParams(thread));
         }
-        return { thread, checkpoint: copyCheckpoint(checkpoint), threadCreated, reopened };
+        let activeThreadCleared = false;
+        if (thread.status === 'completed') {
+          activeThreadCleared =
+            this.statement(CLEAR_PROJECT_ACTIVE_THREAD_IF_MATCH_SQL).run(thread.projectId, thread.id).changes > 0;
+        }
+        return { thread, checkpoint: copyCheckpoint(checkpoint), threadCreated, reopened, activeThreadCleared };
       });
       return record.immediate();
     });
+  }
+
+  /** Must run inside a write transaction. */
+  private resolveTargetThread(command: RecordCheckpointCommand): { current: Thread; threadCreated: boolean } {
+    const { target } = command;
+    if (target.kind === 'thread') {
+      const existing = this.readThread(target.threadId);
+      if (existing === null) {
+        throw new NotFoundError('The referenced thread does not exist.');
+      }
+      return { current: existing, threadCreated: false };
+    }
+    const project = this.ensureProjectRow(target.project, command.checkpoint.createdAt);
+    const active = project.activeThreadId === null ? null : this.readThread(project.activeThreadId);
+    if (active !== null && isOpenThread(active)) {
+      return { current: active, threadCreated: false };
+    }
+    const newerRow: unknown = this.statement(SELECT_NEWER_THREAD_SQL).get(project.id, command.checkpoint.createdAt);
+    if (newerRow !== undefined) {
+      return { current: threadFromRow(newerRow), threadCreated: false };
+    }
+    if (this.statement(SELECT_THREAD_SQL).get(target.newThread.id) !== undefined) {
+      throw new ConflictError('A thread with the same ID already exists.');
+    }
+    return {
+      current: initialThread({
+        id: target.newThread.id,
+        projectId: project.id,
+        title: target.newThread.title,
+        createdAt: command.checkpoint.createdAt,
+      }),
+      threadCreated: true,
+    };
   }
 
   async getCheckpointById(id: string): Promise<Checkpoint | null> {
@@ -369,5 +419,6 @@ const copyCheckpoint = (checkpoint: Checkpoint): Checkpoint => ({
   type: checkpoint.type,
   summary: checkpoint.summary,
   ...(checkpoint.nextStep === undefined ? {} : { nextStep: checkpoint.nextStep }),
+  ...(checkpoint.branch === undefined ? {} : { branch: checkpoint.branch }),
   createdAt: checkpoint.createdAt,
 });
