@@ -61,7 +61,9 @@ describe('hook installer', () => {
     expect(content).toContain(HOOK_START_MARKER);
     expect(content).toContain(HOOK_END_MARKER);
     expect(content).toContain('worklog add');
-    expect(stat.mode & 0o100).toBe(0o100);
+    if (process.platform !== 'win32') {
+      expect(stat.mode & 0o100).toBe(0o100);
+    }
   });
 
   it('appends to an existing local hook without clobbering user code', async () => {
@@ -80,7 +82,9 @@ describe('hook installer', () => {
     expect(updated.startsWith(original)).toBe(true);
     expect(updated).toContain(HOOK_START_MARKER);
     expect(updated).toContain(HOOK_END_MARKER);
-    expect(stat.mode & 0o100).toBe(0o100);
+    if (process.platform !== 'win32') {
+      expect(stat.mode & 0o100).toBe(0o100);
+    }
   });
 
   it('is idempotent on repeated installs and updates only the marker block when template changes', async () => {

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,24 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { installHooks } from '../index.js';
 
 const tempDirs: string[] = [];
+
+const prependPath = (dir: string): string => {
+  return `${dir}${path.delimiter}${process.env.PATH ?? ''}`;
+};
+
+const pathWithoutWorklog = (): string => {
+  return (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .filter((entry) => entry !== '' && !existsSync(path.join(entry, 'worklog')) && !existsSync(path.join(entry, 'worklog.cmd')))
+    .join(path.delimiter);
+};
+
+const runHookDirect = (hookPath: string, cwd: string, env: NodeJS.ProcessEnv): string => {
+  if (process.platform === 'win32') {
+    return execFileSync('sh', [hookPath], { cwd, env, encoding: 'utf8' });
+  }
+  return execFileSync(hookPath, [], { cwd, env, encoding: 'utf8' });
+};
 
 const makeTempDir = async (prefix: string): Promise<string> => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
@@ -72,7 +91,7 @@ describe('post-commit hook runtime', () => {
     const { binDir, logFile } = await createStubWorklog('record');
     const env = {
       ...process.env,
-      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      PATH: prependPath(binDir),
       WORKLOG_HOOK_SYNC: '1',
     };
 
@@ -99,7 +118,7 @@ describe('post-commit hook runtime', () => {
     const { binDir, logFile } = await createStubWorklog('record');
     const env = {
       ...process.env,
-      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      PATH: prependPath(binDir),
       WORKLOG_HOOK_SYNC: '1',
     };
 
@@ -134,7 +153,7 @@ describe('post-commit hook runtime', () => {
     const { binDir, logFile } = await createStubWorklog('record');
     const baseEnv = {
       ...process.env,
-      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      PATH: prependPath(binDir),
       WORKLOG_HOOK_SYNC: '1',
     };
 
@@ -161,14 +180,13 @@ describe('post-commit hook runtime', () => {
 
   it('exits 0 silently when worklog is missing from PATH or exits non-zero', async () => {
     const { repo, hookPath } = await initRepoWithHook();
-    const emptyBin = await makeTempDir('worklog-empty-bin-');
 
     await fs.writeFile(path.join(repo, 'missing.txt'), '1\n', 'utf8');
     git(repo, ['add', 'missing.txt']);
     expect(() => {
       git(repo, ['commit', '-m', 'commit without worklog'], {
         ...process.env,
-        PATH: `${emptyBin}:/usr/bin:/bin`,
+        PATH: pathWithoutWorklog(),
         WORKLOG_HOOK_SYNC: '1',
       });
     }).not.toThrow();
@@ -179,15 +197,15 @@ describe('post-commit hook runtime', () => {
     expect(() => {
       git(repo, ['commit', '-m', 'commit with failing worklog'], {
         ...process.env,
-        PATH: `${failBin}:${process.env.PATH ?? ''}`,
+        PATH: prependPath(failBin),
         WORKLOG_HOOK_SYNC: '1',
       });
     }).not.toThrow();
 
-    const output = execFileSync(hookPath, [], {
-      cwd: repo,
-      env: { ...process.env, PATH: `${failBin}:${process.env.PATH ?? ''}`, WORKLOG_HOOK_SYNC: '1' },
-      encoding: 'utf8',
+    const output = runHookDirect(hookPath, repo, {
+      ...process.env,
+      PATH: prependPath(failBin),
+      WORKLOG_HOOK_SYNC: '1',
     });
     expect(output).toBe('');
   });
@@ -201,11 +219,7 @@ describe('post-commit hook runtime', () => {
     git(repo, ['commit', '-m', 'perf: baseline'], { ...process.env, WORKLOG_SKIP_HOOKS: '1' });
 
     const start = performance.now();
-    execFileSync(hookPath, [], {
-      cwd: repo,
-      env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ''}` },
-      stdio: 'ignore',
-    });
+    runHookDirect(hookPath, repo, { ...process.env, PATH: prependPath(binDir) });
     const elapsedMs = performance.now() - start;
 
     expect(elapsedMs).toBeLessThan(200);
