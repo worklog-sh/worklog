@@ -1,0 +1,199 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { installHooks } from '../index.js';
+
+const tempDirs: string[] = [];
+
+const makeTempDir = async (prefix: string): Promise<string> => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+  tempDirs.push(dir);
+  return dir;
+};
+
+const git = (cwd: string, args: readonly string[], env?: NodeJS.ProcessEnv): string => {
+  return execFileSync('git', [...args], {
+    cwd,
+    env: env ?? process.env,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+};
+
+const createStubWorklog = async (
+  behavior: 'record' | 'fail',
+): Promise<{ readonly binDir: string; readonly logFile: string }> => {
+  const binDir = await makeTempDir('worklog-stub-bin-');
+  const logFile = path.join(binDir, 'calls.log');
+  const script = behavior === 'record'
+    ? `#!/bin/sh\nprintf '%s\\n' "$@" >> "${logFile}"\nprintf '%s\\n' '---' >> "${logFile}"\n`
+    : '#!/bin/sh\necho "db locked" >&2\nexit 1\n';
+  const binPath = path.join(binDir, 'worklog');
+  await fs.writeFile(binPath, script, { mode: 0o755 });
+  return { binDir, logFile };
+};
+
+const readCalls = async (logFile: string): Promise<string[][]> => {
+  try {
+    const raw = await fs.readFile(logFile, 'utf8');
+    return raw
+      .split('---\n')
+      .map((chunk) => chunk.trim())
+      .filter((chunk) => chunk !== '')
+      .map((chunk) => chunk.split('\n'));
+  } catch {
+    return [];
+  }
+};
+
+const initRepoWithHook = async (): Promise<{ readonly repo: string; readonly hookPath: string }> => {
+  const repo = await makeTempDir('worklog-hook-rt-');
+  git(repo, ['init', '-b', 'main']);
+  git(repo, ['config', 'user.name', 'Test User']);
+  git(repo, ['config', 'user.email', 'test@example.com']);
+  const installed = await installHooks(repo);
+  return { repo, hookPath: installed.results[0]?.path ?? '' };
+};
+
+afterEach(async () => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop();
+    if (dir !== undefined) {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  }
+});
+
+describe('post-commit hook runtime', () => {
+  it('logs regular commits and squash PR merges with --source git and --branch', async () => {
+    const { repo } = await initRepoWithHook();
+    const { binDir, logFile } = await createStubWorklog('record');
+    const env = {
+      ...process.env,
+      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      WORKLOG_HOOK_SYNC: '1',
+    };
+
+    await fs.writeFile(path.join(repo, 'a.txt'), 'hello\n', 'utf8');
+    git(repo, ['add', 'a.txt'], env);
+    git(repo, ['commit', '-m', 'feat: add parser'], env);
+    const sha1 = git(repo, ['rev-parse', '--short', 'HEAD'], env);
+
+    git(repo, ['checkout', '-b', 'feat/auth'], env);
+    await fs.writeFile(path.join(repo, 'b.txt'), 'auth\n', 'utf8');
+    git(repo, ['add', 'b.txt'], env);
+    git(repo, ['commit', '-m', 'feat: ship oauth (#42)'], env);
+    const sha2 = git(repo, ['rev-parse', '--short', 'HEAD'], env);
+
+    const calls = await readCalls(logFile);
+    expect(calls).toEqual([
+      ['add', `Committed: feat: add parser (${sha1})`, '--source', 'git', '--branch', 'main'],
+      ['add', `Merged: feat: ship oauth (#42) (${sha2})`, '--source', 'git', '--branch', 'feat/auth'],
+    ]);
+  });
+
+  it('classifies true 2-parent merge commits as Merged', async () => {
+    const { repo } = await initRepoWithHook();
+    const { binDir, logFile } = await createStubWorklog('record');
+    const env = {
+      ...process.env,
+      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      WORKLOG_HOOK_SYNC: '1',
+    };
+
+    await fs.writeFile(path.join(repo, 'base.txt'), 'base\n', 'utf8');
+    git(repo, ['add', 'base.txt'], env);
+    git(repo, ['commit', '-m', 'chore: base'], env);
+
+    git(repo, ['checkout', '-b', 'topic'], env);
+    await fs.writeFile(path.join(repo, 'topic.txt'), 'topic\n', 'utf8');
+    git(repo, ['add', 'topic.txt'], env);
+    git(repo, ['commit', '-m', 'feat: topic work'], env);
+
+    git(repo, ['checkout', 'main'], env);
+    git(repo, ['merge', '--no-ff', '--no-commit', 'topic'], env);
+    git(repo, ['commit', '-m', 'Integrate topic'], env);
+    const mergeSha = git(repo, ['rev-parse', '--short', 'HEAD'], env);
+
+    const calls = await readCalls(logFile);
+    const lastCall = calls[calls.length - 1];
+    expect(lastCall).toEqual([
+      'add',
+      `Merged: Integrate topic (${mergeSha})`,
+      '--source',
+      'git',
+      '--branch',
+      'main',
+    ]);
+  });
+
+  it('skips logging when WORKLOG_SKIP_HOOKS=1 or rebase is in progress', async () => {
+    const { repo } = await initRepoWithHook();
+    const { binDir, logFile } = await createStubWorklog('record');
+    const baseEnv = {
+      ...process.env,
+      PATH: `${binDir}:${process.env.PATH ?? ''}`,
+      WORKLOG_HOOK_SYNC: '1',
+    };
+
+    await fs.writeFile(path.join(repo, 'skip.txt'), '1\n', 'utf8');
+    git(repo, ['add', 'skip.txt'], baseEnv);
+    git(repo, ['commit', '-m', 'skip via env'], { ...baseEnv, WORKLOG_SKIP_HOOKS: '1' });
+
+    const rebaseDir = path.join(repo, '.git', 'rebase-merge');
+    await fs.mkdir(rebaseDir, { recursive: true });
+    await fs.writeFile(path.join(repo, 'rebase.txt'), '2\n', 'utf8');
+    git(repo, ['add', 'rebase.txt'], baseEnv);
+    git(repo, ['commit', '-m', 'skip during rebase'], baseEnv);
+    await fs.rm(rebaseDir, { recursive: true, force: true });
+
+    expect(await readCalls(logFile)).toEqual([]);
+  });
+
+  it('exits 0 silently when worklog is missing from PATH or exits non-zero', async () => {
+    const { repo } = await initRepoWithHook();
+    const emptyBin = await makeTempDir('worklog-empty-bin-');
+
+    await fs.writeFile(path.join(repo, 'missing.txt'), '1\n', 'utf8');
+    git(repo, ['add', 'missing.txt']);
+    expect(() => {
+      git(repo, ['commit', '-m', 'commit without worklog'], {
+        ...process.env,
+        PATH: `${emptyBin}:/usr/bin:/bin`,
+        WORKLOG_HOOK_SYNC: '1',
+      });
+    }).not.toThrow();
+
+    const { binDir: failBin } = await createStubWorklog('fail');
+    await fs.writeFile(path.join(repo, 'failing.txt'), '2\n', 'utf8');
+    git(repo, ['add', 'failing.txt']);
+    expect(() => {
+      git(repo, ['commit', '-m', 'commit with failing worklog'], {
+        ...process.env,
+        PATH: `${failBin}:${process.env.PATH ?? ''}`,
+        WORKLOG_HOOK_SYNC: '1',
+      });
+    }).not.toThrow();
+  });
+
+  it('completes in under 200ms in default backgrounded mode', async () => {
+    const { repo, hookPath } = await initRepoWithHook();
+    const { binDir } = await createStubWorklog('record');
+
+    await fs.writeFile(path.join(repo, 'fast.txt'), 'fast\n', 'utf8');
+    git(repo, ['add', 'fast.txt']);
+    git(repo, ['commit', '-m', 'perf: baseline'], { ...process.env, WORKLOG_SKIP_HOOKS: '1' });
+
+    const start = performance.now();
+    execFileSync(hookPath, [], {
+      cwd: repo,
+      env: { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ''}` },
+      stdio: 'ignore',
+    });
+    const elapsedMs = performance.now() - start;
+
+    expect(elapsedMs).toBeLessThan(200);
+  });
+});
