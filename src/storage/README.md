@@ -4,11 +4,12 @@ Everything WorkLog saves goes through one interface, `StorageAdapter` (in `adapt
 
 ## Threads and checkpoints
 
-A thread is one piece of work (a task or branch). A checkpoint is a short progress note on a thread.
+A thread is a single logical task or user story with a human-readable `title`, decoupled from Git branches. A checkpoint is an immutable progress note on a thread.
 
 - A thread is `in_progress`, `blocked`, or `completed`. Archiving is separate (`archivedAt`) and only hides completed threads.
 - `recordCheckpoint` saves the note and updates its thread in one transaction, so there's never a second open copy of the same work.
-- With no thread ID, the newest open thread for the project (and branch) is reused; if none exists, a new one is created.
+- Each project tracks one currently active thread. Default writes (no `threadId`—including `wl "<note>"`, MCP `log_checkpoint`, and passive Git hooks) append to the project's active thread; switching Git branches never auto-splits or creates a thread.
+- The current Git branch is stored as optional metadata (`branch: string | null`) on each checkpoint, not as a thread's identity key.
 - Checkpoints are never edited. To fix one, add a new one.
 - A checkpoint dated earlier than the thread's last update doesn't change the thread.
 - Hide secrets before saving.
