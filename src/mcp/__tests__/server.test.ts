@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -150,9 +151,9 @@ describe('MCP server (in-memory)', () => {
 
   it('infers project from cwd git config or config.defaultProject when omitted', async () => {
     const { client } = await setup({
-      cwd: '/workspace/my-service',
+      cwd: path.resolve('/workspace/my-service'),
       readFile: (filePath) =>
-        filePath.endsWith('.git/config')
+        filePath.endsWith(path.join('.git', 'config'))
           ? '[remote "origin"]\n  url = git@github.com:acme/billing-api.git\n'
           : null,
     });
