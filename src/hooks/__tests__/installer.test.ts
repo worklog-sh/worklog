@@ -61,7 +61,9 @@ describe('hook installer', () => {
     expect(content).toContain(HOOK_START_MARKER);
     expect(content).toContain(HOOK_END_MARKER);
     expect(content).toContain('worklog add');
-    expect(stat.mode & 0o100).toBe(0o100);
+    if (process.platform !== 'win32') {
+      expect(stat.mode & 0o100).toBe(0o100);
+    }
   });
 
   it('appends to an existing local hook without clobbering user code', async () => {
@@ -80,7 +82,9 @@ describe('hook installer', () => {
     expect(updated.startsWith(original)).toBe(true);
     expect(updated).toContain(HOOK_START_MARKER);
     expect(updated).toContain(HOOK_END_MARKER);
-    expect(stat.mode & 0o100).toBe(0o100);
+    if (process.platform !== 'win32') {
+      expect(stat.mode & 0o100).toBe(0o100);
+    }
   });
 
   it('is idempotent on repeated installs and updates only the marker block when template changes', async () => {
@@ -159,6 +163,25 @@ describe('hook installer', () => {
     expect(res.results[0]?.warning).toBeTruthy();
 
     await expect(fs.access(path.join(huskyDir, 'post-commit'))).rejects.toThrow();
+    expect(git(repo, ['status', '--porcelain'])).toBe('');
+  });
+
+  it('skips installation when core.hooksPath points to the repo root (.) and allows gitignored dirs', async () => {
+    const repo = await initRepo();
+    git(repo, ['config', 'core.hooksPath', '.']);
+
+    const rootRes = await installHooks(repo);
+    expect(rootRes.results[0]?.action).toBe('skipped');
+    expect(rootRes.results[0]?.skipReason).toBe('tracked-hooks-path');
+    await expect(fs.access(path.join(repo, 'post-commit'))).rejects.toThrow();
+
+    await fs.writeFile(path.join(repo, '.gitignore'), '.local-hooks/\n', 'utf8');
+    git(repo, ['add', '.gitignore']);
+    git(repo, ['commit', '-m', 'chore: ignore local hooks']);
+    git(repo, ['config', 'core.hooksPath', '.local-hooks']);
+
+    const ignoredRes = await installHooks(repo);
+    expect(ignoredRes.results[0]?.action).toBe('created');
     expect(git(repo, ['status', '--porcelain'])).toBe('');
   });
 

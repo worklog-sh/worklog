@@ -4,8 +4,8 @@
   [ "${WORKLOG_SKIP_HOOKS:-0}" = "1" ] && exit 0
   command -v worklog >/dev/null 2>&1 || exit 0
 
-  GIT_DIR=$(git rev-parse --git-dir 2>/dev/null) || exit 0
-  if [ -d "$GIT_DIR/rebase-merge" ] || [ -d "$GIT_DIR/rebase-apply" ]; then
+  WL_GIT_DIR=$(git rev-parse --git-dir 2>/dev/null) || exit 0
+  if [ -d "$WL_GIT_DIR/rebase-merge" ] || [ -d "$WL_GIT_DIR/rebase-apply" ]; then
     exit 0
   fi
 
