@@ -84,7 +84,7 @@ export const runInit = async (
 
   if (shouldConfirm) {
     const plannedSteps = await runWirers(detected, runtime, { ...options, dryRun: true });
-    const confirmed = await runtime.promptConfirm('Proceed with WorkLog setup? [Y/n] ');
+    const confirmed = await runtime.promptConfirm('Proceed with WorkLog setup? [Y/n] ', plannedSteps);
     if (!confirmed) {
       return {
         dryRun: false,

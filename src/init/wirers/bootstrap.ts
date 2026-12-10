@@ -7,6 +7,7 @@ import {
 } from '../../core/config/schema.js';
 import { loadConfig as defaultLoadConfig, openApp as defaultOpenApp } from '../../core/index.js';
 import type { InitOptions, InitRuntime, WireStepResult } from '../types.js';
+import { writeFileAtomic } from './fs-utils.js';
 
 const DEFAULT_RC_CONTENT = `${JSON.stringify(
   {
@@ -70,8 +71,7 @@ export const wireBootstrap = async (
 
   if (!rcExisted) {
     if (!dryRun) {
-      await fs.mkdir(path.dirname(rcPath), { recursive: true });
-      await fs.writeFile(rcPath, DEFAULT_RC_CONTENT, 'utf8');
+      await writeFileAtomic(rcPath, DEFAULT_RC_CONTENT);
     }
     steps.push({
       category: 'config',

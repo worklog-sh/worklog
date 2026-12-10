@@ -4,9 +4,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runInitCommand } from '../../src/cli/commands/init.js';
+import { runCli } from '../../src/cli/router.js';
 import type { CommandContext, ParsedArgs } from '../../src/cli/types.js';
 import { loadConfig, openApp } from '../../src/core/index.js';
-import { SKILL_END_MARKER, SKILL_START_MARKER } from '../../src/init/index.js';
+import { SKILL_END_MARKER, SKILL_START_MARKER, type WireStepResult } from '../../src/init/index.js';
 
 const tempDirs: string[] = [];
 
@@ -218,14 +219,63 @@ describe('worklog init integration', () => {
     expect(parsedJson.prompt).toBe(promptRes.prompt);
     await expect(fs.access(path.join(homeDir, '.worklogrc'))).rejects.toThrow();
 
-    // Declined TTY confirmation writes nothing
+    // Declined TTY confirmation writes nothing and receives planned steps
+    let receivedPlan: readonly WireStepResult[] = [];
     const ttyCtx = makeContext(repoDir, homeDir);
     const cancelledRes = await runInitCommand(ttyCtx.ctx, parsed({}), {
       isTty: true,
-      promptConfirm: async () => false,
+      promptConfirm: async (_question, plannedSteps) => {
+        receivedPlan = plannedSteps;
+        return false;
+      },
       findBinary: async () => null,
     });
     expect(cancelledRes.cancelled).toBe(true);
+    expect(receivedPlan.length).toBeGreaterThan(0);
     await expect(fs.access(path.join(homeDir, '.worklogrc'))).rejects.toThrow();
+
+    // --json suppresses TTY confirmation even when isTty is true
+    let promptCalled = false;
+    const jsonTtyCtx = makeContext(repoDir, homeDir);
+    await runInitCommand(jsonTtyCtx.ctx, parsed({ json: true, 'dry-run': false, 'skip-hooks': true }), {
+      isTty: true,
+      promptConfirm: async () => {
+        promptCalled = true;
+        return true;
+      },
+      findBinary: async () => null,
+    });
+    expect(promptCalled).toBe(false);
+    const jsonResult = JSON.parse(jsonTtyCtx.stdout.join('\n')) as { steps: WireStepResult[] };
+    expect(jsonResult.steps.find((s) => s.category === 'hooks')?.status).toBe('skipped');
+    await expect(fs.access(path.join(repoDir, '.git', 'hooks', 'post-commit'))).rejects.toThrow();
+  });
+
+  it('labels repo GEMINI.md correctly when repo is inside homeDir and routes via runCli', async () => {
+    const homeDir = await makeTempDir();
+    const repoDir = path.join(homeDir, 'projects', 'app');
+    await fs.mkdir(repoDir, { recursive: true });
+    initGitRepo(repoDir);
+    await fs.writeFile(path.join(repoDir, 'GEMINI.md'), '# Repo Gemini\n', 'utf8');
+
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    const exitCode = await runCli({
+      argv: ['init', '--yes', '--skip-mcp', '--skip-hooks', '--json'],
+      cwd: repoDir,
+      homeDir,
+      env: { PATH: process.env.PATH },
+      io: {
+        stdout: (line) => stdout.push(line),
+        stderr: (line) => stderr.push(line),
+      },
+    });
+
+    expect(exitCode).toBe(0);
+    expect(stderr).toEqual([]);
+    const parsedOut = JSON.parse(stdout.join('\n')) as { steps: WireStepResult[] };
+    const geminiStep = parsedOut.steps.find((s) => s.category === 'skills');
+    expect(geminiStep?.target).toBe('Gemini instructions (GEMINI.md)');
+    expect(geminiStep?.status).toBe('wired');
   });
 });

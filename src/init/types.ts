@@ -11,7 +11,7 @@ export type InitRuntime = {
   readonly homeDir: string;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly isTty?: boolean;
-  readonly promptConfirm?: (question: string) => Promise<boolean>;
+  readonly promptConfirm?: (question: string, plannedSteps: readonly WireStepResult[]) => Promise<boolean>;
   readonly findBinary?: (
     name: string,
     env: Readonly<Record<string, string | undefined>>,

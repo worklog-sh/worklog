@@ -1,6 +1,5 @@
-import fs from 'node:fs/promises';
-import path from 'node:path';
 import type { DetectedEnvironment, InitOptions, WireStepResult } from '../types.js';
+import { readOptionalFile, writeFileAtomic } from './fs-utils.js';
 
 export type McpServerEntry = {
   readonly command: string;
@@ -31,29 +30,6 @@ const isSameMcpEntry = (existing: unknown, expected: McpServerEntry): boolean =>
   }
   return existing.args.length === expected.args.length
     && existing.args.every((arg, index) => arg === expected.args[index]);
-};
-
-const writeFileAtomic = async (filePath: string, content: string): Promise<void> => {
-  await fs.mkdir(path.dirname(filePath), { recursive: true });
-  const tempPath = `${filePath}.worklog-tmp-${process.pid}-${Date.now()}`;
-  try {
-    await fs.writeFile(tempPath, content, 'utf8');
-    await fs.rename(tempPath, filePath);
-  } catch (error) {
-    await fs.unlink(tempPath).catch(() => undefined);
-    throw error;
-  }
-};
-
-const readOptionalFile = async (filePath: string): Promise<string | undefined> => {
-  try {
-    return await fs.readFile(filePath, 'utf8');
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return undefined;
-    }
-    throw error;
-  }
 };
 
 const wireSingleMcpTarget = async (input: {

@@ -5,6 +5,7 @@ import { installHooks } from '../../hooks/installer.js';
 import { upsertMarkerBlock } from '../../hooks/markers.js';
 import { HookInstallerError } from '../../hooks/types.js';
 import type { DetectedGit, InitOptions, InitRuntime, WireStepResult } from '../types.js';
+import { readOptionalFile } from './fs-utils.js';
 
 const HOOK_NAME = 'post-commit' as const;
 const TRACKED_HOOKS_WARNING =
@@ -12,17 +13,6 @@ const TRACKED_HOOKS_WARNING =
 
 const defaultHooksTemplatesDir = (): string => {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'templates', 'hooks');
-};
-
-const readOptionalFile = async (filePath: string): Promise<string | undefined> => {
-  try {
-    return await fs.readFile(filePath, 'utf8');
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return undefined;
-    }
-    throw error;
-  }
 };
 
 const formatHookTarget = (hookPath: string, repoRoot: string): string => {

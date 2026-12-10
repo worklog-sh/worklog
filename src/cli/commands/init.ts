@@ -73,7 +73,17 @@ export const formatInitSummary = (result: InitResult): string => {
   return lines.join('\n');
 };
 
-const defaultPromptConfirm = async (question: string): Promise<boolean> => {
+const defaultPromptConfirm = async (
+  question: string,
+  plannedSteps: readonly WireStepResult[],
+): Promise<boolean> => {
+  const preview = [
+    'Planned WorkLog setup:',
+    ...plannedSteps.map(formatStepLine),
+    '',
+  ].join('\n');
+  process.stderr.write(`${preview}\n`);
+
   const rl = createInterface({ input: process.stdin, output: process.stderr });
   try {
     const answer = (await rl.question(question)).trim().toLowerCase();
@@ -112,9 +122,9 @@ export const runInitCommand = async (
     env: ctx.env,
     loadConfig: ctx.loadConfig,
     openApp: ctx.openApp,
-    isTty: asJson ? false : isTty,
-    promptConfirm: runtimeOverrides.promptConfirm ?? defaultPromptConfirm,
+    promptConfirm: defaultPromptConfirm,
     ...runtimeOverrides,
+    isTty: asJson ? false : isTty,
   };
 
   const result = await runInit(runtime, options);

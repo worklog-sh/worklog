@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DetectedEnvironment, InitOptions, InitRuntime, WireStepResult } from '../types.js';
+import { readOptionalFile, writeFileAtomic } from './fs-utils.js';
 
 export const SKILL_START_MARKER = '<!-- >>> worklog-skill-start -->';
 export const SKILL_END_MARKER = '<!-- <<< worklog-skill-end -->';
@@ -103,17 +104,6 @@ export const upsertSkillBlock = (
   return { ok: true, content, action: 'updated' };
 };
 
-const readOptionalFile = async (filePath: string): Promise<string | undefined> => {
-  try {
-    return await fs.readFile(filePath, 'utf8');
-  } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return undefined;
-    }
-    throw error;
-  }
-};
-
 const wireSingleSkillTarget = async (input: {
   readonly label: string;
   readonly filePath: string;
@@ -145,8 +135,7 @@ const wireSingleSkillTarget = async (input: {
   }
 
   if (!input.dryRun) {
-    await fs.mkdir(path.dirname(input.filePath), { recursive: true });
-    await fs.writeFile(input.filePath, upserted.content, 'utf8');
+    await writeFileAtomic(input.filePath, upserted.content);
   }
 
   return {
@@ -189,7 +178,8 @@ export const wireSkillFiles = async (
   }
 
   if (detected.gemini.detected) {
-    const isHomeFile = detected.gemini.instructionsPath.startsWith(runtime.homeDir);
+    const isHomeFile = path.resolve(detected.gemini.instructionsPath)
+      === path.resolve(runtime.homeDir, '.gemini', 'GEMINI.md');
     targets.push({
       label: isHomeFile ? 'Gemini instructions (~/.gemini/GEMINI.md)' : 'Gemini instructions (GEMINI.md)',
       filePath: detected.gemini.instructionsPath,
