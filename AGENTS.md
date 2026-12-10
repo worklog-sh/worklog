@@ -16,6 +16,12 @@ User's own agent ──(MCP stdio / CLI)──▶ CLI (worklog / wl) │ MCP ser
                         StorageAdapter ──▶ SQLite (~/.worklog/log.db, WAL)  [Phase 2: cloud]
 ```
 
+### Data model (2-level Thread + Checkpoint)
+
+- **Threads = single tasks / user stories (decoupled from Git branches):** Each `Thread` represents one logical task or user story with a human-readable `title`. Never bind a `Thread` 1:1 to a Git branch—developers hop branches for the same task (e.g., pulling `pre-prod` into `dev` to resolve merge conflicts), so switching branches must never auto-split or create a new thread.
+- **One active thread pointer per project:** Each project tracks one currently active `Thread`. Default writes—`wl "<note>"`, MCP `log_checkpoint` (when `threadId` is omitted), and passive Git hooks (`WL-11`)—always append to the project's active thread. Threads change only on explicit task transitions: `wl start "<title>"` (create & activate), `wl use [<title|id>]` (switch active thread), or `wl done ["<note>"]` (complete active thread).
+- **Git branch as checkpoint metadata:** Store the current Git branch as optional metadata (`branch: string | null`) on each `Checkpoint`, not as the `Thread`'s identity key. `worklog read`, `worklog daily`, `worklog handoff`, and MCP tools surface `Thread.title` and `Checkpoint.branch` cleanly when present.
+
 ## Non-negotiable rules
 
 1. **Zero LLM.** Never import an LLM SDK, call an AI API, or require a model API key. Every CLI command and MCP tool is deterministic.
