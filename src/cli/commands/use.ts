@@ -1,6 +1,5 @@
-import { displayTitle } from '../../core/thread-service.js';
-import { shortId } from '../../core/views/time.js';
-import type { Thread } from '../../storage/types.js';
+import { displayTitle, shortId } from '../../core/index.js';
+import type { Thread } from '../../storage/contracts.js';
 import { UsageError } from '../errors.js';
 import { optionalText, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';

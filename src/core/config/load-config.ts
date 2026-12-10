@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { ValidationError } from '../../storage/errors.js';
-import { normalizeProjectKey } from '../../storage/project-key.js';
+import { ValidationError, normalizeProjectKey } from '../../storage/contracts.js';
 import { closestMatch } from '../edit-distance.js';
 import {
   ConfigError,

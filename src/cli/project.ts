@@ -1,10 +1,8 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
-import type { AppContext } from '../core/app.js';
-import type { WorkLogConfig } from '../core/config/index.js';
-import { readGitBranch } from '../core/git-branch.js';
-import { ValidationError } from '../storage/errors.js';
-import { normalizeProjectKey } from '../storage/project-key.js';
+import { readGitBranch } from '../core/index.js';
+import type { AppContext, WorkLogConfig } from '../core/index.js';
+import { ValidationError, normalizeProjectKey } from '../storage/contracts.js';
 import { CliError, UsageError } from './errors.js';
 import type { CommandContext, ParsedArgs } from './types.js';
 

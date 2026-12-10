@@ -1,5 +1,5 @@
 import { openStorage } from '../storage/open.js';
-import type { StorageAdapter } from '../storage/adapter.js';
+import type { StorageAdapter } from '../storage/contracts.js';
 import { archiveStaleCompletedThreads } from './archive.js';
 import type { WorkLogConfig } from './config/index.js';
 import { createThreadService, type ThreadService } from './thread-service.js';

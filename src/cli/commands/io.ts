@@ -1,6 +1,6 @@
 import { parseArgs, type ParseArgsConfig } from 'node:util';
-import type { ViewStorage } from '../../core/views/index.js';
-import { NotFoundError, ValidationError } from '../../storage/errors.js';
+import type { ViewStorage } from '../../core/index.js';
+import { NotFoundError, ValidationError } from '../../storage/contracts.js';
 import { EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, UsageError } from '../errors.js';
 import type { CommandContext, ParsedArgs } from '../types.js';
 

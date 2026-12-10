@@ -51,7 +51,8 @@ npm test
 
 ## Where things are
 
-- `src/` ? the code
-- `.github/` ? CI and agent skills
+- `src/` — the code
+- `templates/` — Git hook and agent skill templates
+- `.github/` — CI and agent skills
 
 Every folder has a short README like this one. Rules for agents are in [AGENTS.md](AGENTS.md).

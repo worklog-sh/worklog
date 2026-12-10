@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import type { StorageAdapter } from '../storage/adapter.js';
-import { ValidationError } from '../storage/errors.js';
-import { isOpenThread } from '../storage/lifecycle.js';
-import { normalizeProjectKey, projectDisplayName, stripUrlCredentials } from '../storage/project-key.js';
+import {
+  MAX_PAGE_LIMIT,
+  OPEN_THREAD_STATUSES,
+  ValidationError,
+  isOpenThread,
+  normalizeProjectKey,
+  projectDisplayName,
+  stripUrlCredentials,
+  timestampValue,
+} from '../storage/contracts.js';
 import type {
   Checkpoint,
   CheckpointSource,
@@ -11,10 +17,10 @@ import type {
   ProjectRef,
   RecordCheckpointCommand,
   RecordCheckpointResult,
+  StorageAdapter,
   Thread,
   ThreadStatus,
-} from '../storage/types.js';
-import { MAX_PAGE_LIMIT, OPEN_THREAD_STATUSES, timestampValue } from '../storage/validation.js';
+} from '../storage/contracts.js';
 import { redactText, redactWithReport, type RedactionOptions } from './redaction/index.js';
 
 const TITLE_MAX_LENGTH = 80;

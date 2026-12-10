@@ -1,4 +1,4 @@
-import type { Thread, ThreadStatus } from '../storage/types.js';
+import type { Thread, ThreadStatus } from '../storage/contracts.js';
 
 /** in_progress threads untouched for longer than this are flagged [STALE] by `daily`. */
 export const STALE_AFTER_DAYS = 3;

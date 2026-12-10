@@ -1,6 +1,6 @@
 # storage
 
-Everything WorkLog saves goes through one interface, `StorageAdapter` (in `adapter.ts`). Right now there are two versions: SQLite on disk (`sqlite/`) and in memory, for tests.
+Everything WorkLog saves goes through one interface, `StorageAdapter` (in `adapter.ts`). Right now there are two versions: SQLite on disk (`sqlite/`) and in memory, for tests. Cross-folder consumers (`core/`, `cli/`, `mcp/`) import shared types, errors, and helpers from `contracts.ts`, which never loads SQLite or `openStorage`.
 
 ## Threads and checkpoints
 

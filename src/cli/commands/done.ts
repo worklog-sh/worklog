@@ -1,6 +1,5 @@
-import { displayTitle } from '../../core/thread-service.js';
-import { shortId } from '../../core/views/time.js';
-import { normalizeProjectKey } from '../../storage/project-key.js';
+import { displayTitle, shortId } from '../../core/index.js';
+import { normalizeProjectKey } from '../../storage/contracts.js';
 import { CliError } from '../errors.js';
 import { optionalText, resolveCliBranch, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';

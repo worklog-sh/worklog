@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { ThreadStatus } from '../storage/types.js';
+import type { ThreadStatus } from '../storage/contracts.js';
 
 const THREAD_STATUS_VALUES = ['in_progress', 'blocked', 'completed'] as const;
 const CHECKPOINT_TYPE_VALUES = ['start', 'progress', 'blocked', 'decision', 'handoff', 'completed'] as const;

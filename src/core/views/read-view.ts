@@ -1,5 +1,5 @@
-import { ValidationError } from '../../storage/errors.js';
-import type { ThreadFilter, ThreadStatus } from '../../storage/types.js';
+import { ValidationError } from '../../storage/contracts.js';
+import type { ThreadFilter, ThreadStatus } from '../../storage/contracts.js';
 import { ALL_STATUSES, projectIndex, resolveProject, toThreadView } from './project.js';
 import { assertValidDate } from './time.js';
 import type { ReadQuery, ReadView, ViewStorage } from './types.js';

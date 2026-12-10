@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { normalizeProjectKey } from '../../storage/project-key.js';
+import { normalizeProjectKey } from '../../storage/contracts.js';
 
 export type ReadTextFile = (filePath: string) => string | null;
 
