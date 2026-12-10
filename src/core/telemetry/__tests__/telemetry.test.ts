@@ -1,0 +1,196 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  TELEMETRY_FIELDS,
+  TELEMETRY_NOTICE_LINE,
+  buildTelemetryPayload,
+  evaluateTelemetryStatus,
+  maybeShowTelemetryNotice,
+  noticeMarkerPath,
+  recordCliTelemetry,
+  sendTelemetry,
+  updateTelemetryPreference,
+} from '../index.js';
+
+const tempDirs: string[] = [];
+const makeTempDir = (): string => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-telemetry-'));
+  tempDirs.push(dir);
+  return dir;
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('telemetry payload & allowlist', () => {
+  it('allows only known subcommands and emits the exact 6 allowlisted keys', () => {
+    const payload = buildTelemetryPayload('daily', {
+      cliVersion: '0.1.0',
+      os: 'darwin',
+      arch: 'arm64',
+      nodeVersion: 'v22.15.0',
+    });
+
+    expect(payload).toEqual({
+      event: 'cli_command',
+      command: 'daily',
+      cliVersion: '0.1.0',
+      os: 'darwin',
+      arch: 'arm64',
+      nodeVersion: 'v22.15.0',
+    });
+    expect(Object.keys(JSON.parse(JSON.stringify(payload))).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+  });
+
+  it('rejects unknown commands and free-text notes', () => {
+    const env = { cliVersion: '0.1.0', os: 'linux' as const, arch: 'x64', nodeVersion: 'v22.15.0' };
+    expect(buildTelemetryPayload('fixed secret auth bug', env)).toBeNull();
+    expect(buildTelemetryPayload('--project=secret-repo', env)).toBeNull();
+    expect(buildTelemetryPayload('', env)).toBeNull();
+  });
+});
+
+describe('telemetry transport', () => {
+  it('aborts slow requests under 500ms and swallows errors', async () => {
+    const slowFetch = vi.fn((_url: unknown, init?: RequestInit) => {
+      return new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+      });
+    });
+
+    const start = Date.now();
+    await sendTelemetry({
+      endpoint: 'https://telemetry.example.test/collect',
+      payload: {
+        event: 'cli_command',
+        command: 'recap',
+        cliVersion: '0.1.0',
+        os: 'darwin',
+        arch: 'arm64',
+        nodeVersion: 'v22.15.0',
+      },
+      timeoutMs: 50,
+      fetchImpl: slowFetch as unknown as typeof fetch,
+    });
+    const elapsed = Date.now() - start;
+
+    expect(slowFetch).toHaveBeenCalledTimes(1);
+    expect(elapsed).toBeLessThan(500);
+  });
+
+  it('swallows network failures and HTTP 500 responses', async () => {
+    const failingFetch = vi.fn().mockRejectedValue(new Error('ENOTFOUND'));
+    const serverErrFetch = vi.fn().mockResolvedValue(new Response('err', { status: 500 }));
+    const payload = {
+      event: 'cli_command' as const,
+      command: 'daily' as const,
+      cliVersion: '0.1.0',
+      os: 'darwin' as const,
+      arch: 'arm64',
+      nodeVersion: 'v22.15.0',
+    };
+
+    await expect(sendTelemetry({ endpoint: 'https://telemetry.example.test', payload, fetchImpl: failingFetch })).resolves.toBeUndefined();
+    await expect(sendTelemetry({ endpoint: 'https://telemetry.example.test', payload, fetchImpl: serverErrFetch })).resolves.toBeUndefined();
+  });
+});
+
+describe('telemetry opt-outs & recordCliTelemetry', () => {
+  it('makes zero network calls when opted out via config or env vars', () => {
+    const homeDir = makeTempDir();
+    const fetchImpl = vi.fn();
+    const baseDeps = {
+      homeDir,
+      cwd: homeDir,
+      cliVersion: '0.1.0',
+      writeStderr: () => {},
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    };
+
+    recordCliTelemetry('daily', { telemetryEnabled: false }, { ...baseDeps, env: { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { DO_NOT_TRACK: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { WORKLOG_NO_TELEMETRY: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { WORKLOG_TELEMETRY: '0', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: {} }); // empty endpoint => no-op
+
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('reports exact disable reason in evaluateTelemetryStatus', () => {
+    const home = makeTempDir();
+    expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { DO_NOT_TRACK: '1' }, home, home).reason).toBe('env_do_not_track');
+    expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { WORKLOG_NO_TELEMETRY: 'true' }, home, home).reason).toBe('env_no_telemetry');
+    expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { WORKLOG_TELEMETRY: 'false' }, home, home).reason).toBe('env_telemetry_false');
+    expect(evaluateTelemetryStatus({ telemetryEnabled: false }, {}, home, home).reason).toBe('config_disabled');
+    expect(evaluateTelemetryStatus({ telemetryEnabled: true }, {}, home, home).reason).toBe('enabled');
+  });
+
+  it('sends strictly allowlisted payload when enabled and endpoint is configured', () => {
+    const homeDir = makeTempDir();
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+
+    recordCliTelemetry(
+      'recap',
+      { telemetryEnabled: true },
+      {
+        env: { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/v1' },
+        homeDir,
+        cwd: homeDir,
+        cliVersion: '0.1.0',
+        platform: 'darwin',
+        arch: 'arm64',
+        nodeVersion: 'v22.15.0',
+        writeStderr: () => {},
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      },
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [, init] = fetchImpl.mock.calls[0]!;
+    const body = JSON.parse(String(init.body));
+    expect(Object.keys(body).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+    expect(body.command).toBe('recap');
+  });
+});
+
+describe('first-run stderr notice & ~/.worklogrc updater', () => {
+  it('fires exactly once to stderr and never on mcp or when opted out', () => {
+    const homeDir = makeTempDir();
+    const lines: string[] = [];
+
+    expect(maybeShowTelemetryNotice({ command: 'mcp', optedOut: false, homeDir, writeStderr: (l) => lines.push(l) })).toBe(false);
+    expect(maybeShowTelemetryNotice({ command: 'daily', optedOut: true, homeDir, writeStderr: (l) => lines.push(l) })).toBe(false);
+    expect(lines).toEqual([]);
+
+    expect(maybeShowTelemetryNotice({ command: 'daily', optedOut: false, homeDir, writeStderr: (l) => lines.push(l) })).toBe(true);
+    expect(lines).toEqual([TELEMETRY_NOTICE_LINE]);
+    expect(fs.existsSync(noticeMarkerPath(homeDir))).toBe(true);
+
+    expect(maybeShowTelemetryNotice({ command: 'recap', optedOut: false, homeDir, writeStderr: (l) => lines.push(l) })).toBe(false);
+    expect(lines).toHaveLength(1);
+  });
+
+  it('updates telemetryEnabled without clobbering other keys and respects WORKLOG_CONFIG', () => {
+    const homeDir = makeTempDir();
+    const customRc = path.join(homeDir, 'custom.json');
+    fs.writeFileSync(customRc, JSON.stringify({ defaultProject: 'worklog', archiveAfterDays: 30 }, null, 2));
+
+    const updatedPath = updateTelemetryPreference(false, {
+      env: { WORKLOG_CONFIG: customRc },
+      homeDir,
+      cwd: homeDir,
+    });
+    expect(updatedPath).toBe(customRc);
+    expect(JSON.parse(fs.readFileSync(customRc, 'utf8'))).toEqual({
+      defaultProject: 'worklog',
+      archiveAfterDays: 30,
+      telemetryEnabled: false,
+    });
+  });
+});

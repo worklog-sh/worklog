@@ -86,3 +86,38 @@ export type HandoffView = {
   budget: HandoffBudget;
   markdown: string;
 };
+
+export type RecapQuery = {
+  days?: number;
+  /** Any project name, path, or remote; normalized before lookup. */
+  project?: string;
+};
+
+export type RecapThreadItem = ThreadView & {
+  checkpointCount: number;
+  highlights: string[];
+  completedAt: string | null;
+};
+
+export type RecapProjectGroup = {
+  projectId: string;
+  projectName: string;
+  completed: RecapThreadItem[];
+  active: RecapThreadItem[];
+};
+
+export type RecapView = {
+  kind: 'recap';
+  generatedAt: string;
+  since: string;
+  days: number;
+  projectId: string | null;
+  totals: {
+    projects: number;
+    completed: number;
+    blocked: number;
+    inProgress: number;
+    checkpoints: number;
+  };
+  projects: RecapProjectGroup[];
+};

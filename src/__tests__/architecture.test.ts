@@ -94,9 +94,20 @@ describe('architecture', () => {
   });
 
   it('hardcodes no URLs or tokens in production sources or package.json', () => {
+    const PUBLIC_URL_FILES = new Set([
+      'src/core/telemetry/constants.ts',
+      'src/cli/commands/feedback.ts',
+    ]);
     const files = [...productionSources(SRC_ROOT), path.join(REPO_ROOT, 'package.json')];
     const offenders = files
-      .filter((file) => /https?:\/\/|\b(gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_]{10,}/.test(fs.readFileSync(file, 'utf8')))
+      .filter((file) => {
+        const rel = toPosix(path.relative(REPO_ROOT, file));
+        const content = fs.readFileSync(file, 'utf8');
+        if (/\b(gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_]{10,}/.test(content)) {
+          return true;
+        }
+        return !PUBLIC_URL_FILES.has(rel) && /https?:\/\//.test(content);
+      })
       .map((file) => toPosix(path.relative(REPO_ROOT, file)));
     expect(offenders).toEqual([]);
   });

@@ -11,7 +11,8 @@ The main WorkLog logic.
 - `edit-distance.ts` — "did you mean" suggestions for typos
 - `git-branch.ts` — reads the current Git branch for checkpoint metadata
 - `archive.ts` — hides completed threads after 14 days
-- `views/` — read-only views for `read`, `daily`, and `handoff`, shared by the CLI and MCP server
+- `telemetry/` — anonymous, opt-out CLI telemetry, first-run `stderr` notice, and `~/.worklogrc` preference updates
+- `views/` — read-only views for `read`, `daily`, `handoff`, and `recap`, shared by the CLI and MCP server
 
 **Rules**
 - Use the storage interface, never SQLite directly.
