@@ -36,12 +36,18 @@ const relativeImportsIn = (file: string): string[] => {
   return Array.from(source.matchAll(RELATIVE_IMPORT), (match) => match[1] ?? match[2] ?? '');
 };
 
-const importedTopLayers = (file: string): string[] => {
+const FORBIDDEN_ADAPTER_STORAGE = /^storage\/(sqlite(?:\/|$)|index(?:\.js)?$|open(?:\.js)?$)/;
+
+const resolvedSrcImports = (file: string): string[] => {
   return relativeImportsIn(file)
     .map((specifier) => path.resolve(path.dirname(file), specifier))
     .map((resolved) => path.relative(SRC_ROOT, resolved))
     .filter((rel) => !rel.startsWith('..') && !path.isAbsolute(rel))
-    .map((rel) => rel.split(path.sep)[0] ?? '');
+    .map(toPosix);
+};
+
+const importedTopLayers = (file: string): string[] => {
+  return resolvedSrcImports(file).map((rel) => rel.split('/')[0] ?? '');
 };
 
 const toPosix = (value: string): string => value.split(path.sep).join('/');
@@ -66,8 +72,8 @@ describe('architecture', () => {
 
     const adapterDirs = ['cli', 'mcp', 'hooks'];
     const adapterOffenders = adapterDirs.flatMap((dir) => productionSources(path.join(SRC_ROOT, dir)))
-      .filter((file) => /storage\/(sqlite|index)|storage\/open/.test(fs.readFileSync(file, 'utf8')))
-      .map((file) => path.relative(SRC_ROOT, file));
+      .filter((file) => resolvedSrcImports(file).some((target) => FORBIDDEN_ADAPTER_STORAGE.test(target)))
+      .map((file) => toPosix(path.relative(SRC_ROOT, file)));
     expect(adapterOffenders).toEqual([]);
   });
 
@@ -91,7 +97,7 @@ describe('architecture', () => {
     const files = [...productionSources(SRC_ROOT), path.join(REPO_ROOT, 'package.json')];
     const offenders = files
       .filter((file) => /https?:\/\/|\b(gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_]{10,}/.test(fs.readFileSync(file, 'utf8')))
-      .map((file) => path.relative(SRC_ROOT, file));
+      .map((file) => toPosix(path.relative(REPO_ROOT, file)));
     expect(offenders).toEqual([]);
   });
 
@@ -134,7 +140,7 @@ describe('architecture', () => {
         .map((entry) => entry.name);
 
       for (const child of childDirs) {
-        if (!content.includes(child)) {
+        if (!content.includes(`${child}/`)) {
           const relReadme = toPosix(path.relative(REPO_ROOT, readmePath));
           missingEntries.push(`${relReadme} missing ${child}/`);
         }
