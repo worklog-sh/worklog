@@ -18,3 +18,5 @@ export const archiveStaleCompletedThreads = async (
   const cutoff = new Date(nowTimestamp - retentionDays * DAY_MS).toISOString();
   return storage.archiveCompletedThreads(cutoff, now.toISOString());
 };
+
+export const archiveStaleThreads = archiveStaleCompletedThreads;

@@ -169,7 +169,8 @@ describe('MCP server stdio E2E', () => {
     expect(frame.result?.serverInfo?.name).toBe('worklog');
   });
 
-  it('exits cleanly with code 0 on SIGTERM within 2s', async () => {
+  // Windows has no POSIX SIGTERM delivery (child.kill calls TerminateProcess); stdin EOF covers Windows shutdown.
+  it.skipIf(process.platform === 'win32')('exits cleanly with code 0 on SIGTERM within 2s', async () => {
     const dbPath = makeTempDb();
     const child = spawn(process.execPath, [TSX_CLI, FIXTURE_SERVER], {
       cwd: REPO_ROOT,

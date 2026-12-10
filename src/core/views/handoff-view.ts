@@ -1,7 +1,7 @@
 import { NotFoundError } from '../../storage/errors.js';
 import type { Checkpoint, Project, Thread } from '../../storage/types.js';
 import { clip, codePointLength, estimateTokens, HANDOFF_MAX_CHARS, singleLine } from './budget.js';
-import { NO_NEXT_STEP, NO_SUMMARY } from './format.js';
+import { NO_SUMMARY } from './format.js';
 import { OPEN_STATUSES, resolveProject, toThreadView } from './project.js';
 import { assertLimit } from './read-view.js';
 import { assertValidDate, formatAge, formatTimestamp } from './time.js';
@@ -18,11 +18,12 @@ const LATEST_SUMMARY_FLOOR = 120;
 
 const EMPTY_MARKDOWN = 'No active WorkLog threads to hand off. Log one with: wl "<note>"\n';
 const CLOSING_LINE = 'Resume from the next step above; confirm it with the user before large changes.';
+const CLOSING_LINE_NO_NEXT = 'Review the latest summary above and confirm next actions with the user.';
 
 type Draft = {
   thread: ThreadView;
   summaryText: string;
-  nextText: string;
+  nextText: string | null;
   history: CheckpointView[];
   omitted: number;
 };
@@ -91,10 +92,9 @@ const renderDraft = (draft: Draft, now: Date): string => {
     ...(thread.branch === null ? [] : [`- Branch: ${thread.branch}`]),
     '### Latest summary',
     draft.summaryText,
-    '### Next step',
-    draft.nextText,
+    ...(draft.nextText === null ? [] : ['### Next step', draft.nextText]),
     ...recent,
-    CLOSING_LINE,
+    draft.nextText === null ? CLOSING_LINE_NO_NEXT : CLOSING_LINE,
   ].join('\n')}\n`;
 };
 
@@ -110,7 +110,7 @@ const fitToBudget = (draft: Draft, now: Date): Draft => {
     const room = HANDOFF_MAX_CHARS - codePointLength(renderDraft({ ...fitted, summaryText: '' }, now));
     fitted = { ...fitted, summaryText: clip(fitted.summaryText, Math.max(LATEST_SUMMARY_FLOOR, room)) };
   }
-  if (over(fitted)) {
+  if (over(fitted) && fitted.nextText !== null) {
     const room = HANDOFF_MAX_CHARS - codePointLength(renderDraft({ ...fitted, nextText: '' }, now));
     fitted = { ...fitted, nextText: clip(fitted.nextText, Math.max(0, room)) };
   }
@@ -166,7 +166,8 @@ export const buildHandoffView = async (
     .map(toCheckpointView);
 
   const summary = view.summary === null ? null : clip(view.summary, LATEST_SUMMARY_MAX);
-  const nextStep = view.nextStep === null ? null : singleLine(view.nextStep);
+  const rawNextStep = view.nextStep === null ? null : singleLine(view.nextStep);
+  const nextStep = rawNextStep === null || rawNextStep === '' ? null : rawNextStep;
   const fitted = fitToBudget({
     thread: {
       ...view,
@@ -175,7 +176,7 @@ export const buildHandoffView = async (
       branch: latestBranch === null ? null : clip(latestBranch, NAME_MAX),
     },
     summaryText: summary === null || summary === '' ? NO_SUMMARY : summary,
-    nextText: nextStep === null || nextStep === '' ? NO_NEXT_STEP : nextStep,
+    nextText: nextStep,
     history,
     omitted: 0,
   }, now);
@@ -187,7 +188,7 @@ export const buildHandoffView = async (
     thread: {
       ...fitted.thread,
       summary: summary === null ? null : fitted.summaryText,
-      nextStep: nextStep === null ? null : fitted.nextText,
+      nextStep: fitted.nextText,
     },
     checkpoints: fitted.history,
     omittedCheckpoints: fitted.omitted,
