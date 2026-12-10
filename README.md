@@ -56,6 +56,7 @@ npm test
 ## Where things are
 
 - `src/` — the code
+- `tests/` — integration test suites
 - `templates/` — Git hook and agent skill templates
 - `.github/` — CI and agent skills
 

@@ -1,0 +1,151 @@
+import { createInterface } from 'node:readline/promises';
+import {
+  runInit,
+  type InitOptions,
+  type InitResult,
+  type InitRuntime,
+  type StepStatus,
+  type WireStepResult,
+} from '../../init/index.js';
+import { optionalText } from '../project.js';
+import type { CommandContext, CommandHandler, ParsedArgs } from '../types.js';
+
+export const INIT_HELP = [
+  'Usage: worklog init [options]',
+  '       wl init [options]',
+  '',
+  'Detect Git and AI coding tools, then idempotently wire WorkLog config, DB, hooks, MCP, and skills.',
+  '',
+  'Options:',
+  '  -y, --yes           Non-interactive mode; accept detected defaults without prompting',
+  '      --dry-run       Show planned actions without writing any files or initializing the DB',
+  '      --prompt        Print a copy-paste setup prompt for unsupported/custom agents (read-only)',
+  '      --skip-hooks    Skip installing the passive Git post-commit hook',
+  '      --skip-mcp      Skip wiring MCP server configs (Cursor, Claude Code)',
+  '      --skip-skills   Skip wiring SKILL.md agent instructions (Copilot, Gemini, Cursor rules)',
+  '      --json          Output machine-readable JSON',
+  '      --db <path>     Database path for this run',
+  '  -h, --help          Show this help',
+].join('\n');
+
+const STATUS_BADGE: Readonly<Record<StepStatus, string>> = {
+  wired: '[wired]             ',
+  already_configured: '[already configured]',
+  skipped: '[skipped]           ',
+  warning: '[warning]           ',
+};
+
+const formatStepLine = (step: WireStepResult): string => {
+  const badge = STATUS_BADGE[step.status];
+  if (step.status === 'warning' || step.status === 'skipped') {
+    return `  ${badge} ${step.target} — ${step.detail}`;
+  }
+  return `  ${badge} ${step.target}`;
+};
+
+/** Formats the human-readable init summary checklist and next-steps footer. */
+export const formatInitSummary = (result: InitResult): string => {
+  if (result.prompt !== undefined) {
+    return result.prompt;
+  }
+
+  const header = result.cancelled
+    ? 'WorkLog init cancelled — no files written.'
+    : result.dryRun
+      ? 'WorkLog init (dry-run — no files written)'
+      : 'WorkLog init';
+
+  const lines = [
+    header,
+    ...result.steps.map(formatStepLine),
+  ];
+
+  if (!result.cancelled) {
+    lines.push(
+      '',
+      'Next steps:',
+      '  wl start "my task"   # start a task thread',
+      '  wl daily             # morning briefing  |  wl handoff  # agent handoff',
+      '  wl init --prompt     # copy-paste setup prompt for other/unsupported agents',
+    );
+  }
+
+  return lines.join('\n');
+};
+
+const defaultPromptConfirm = async (question: string): Promise<boolean> => {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = (await rl.question(question)).trim().toLowerCase();
+    return answer === '' || answer === 'y' || answer === 'yes';
+  } finally {
+    rl.close();
+  }
+};
+
+const toInitOptions = (values: ParsedArgs['values']): InitOptions => {
+  const dbPath = optionalText(values, 'db');
+  return {
+    yes: values.yes === true,
+    dryRun: values['dry-run'] === true,
+    prompt: values.prompt === true,
+    skipHooks: values['skip-hooks'] === true,
+    skipMcp: values['skip-mcp'] === true,
+    skipSkills: values['skip-skills'] === true,
+    ...(dbPath === undefined ? {} : { dbPath }),
+  };
+};
+
+/** Executes `worklog init` with injectable runtime overrides for hermetic tests. */
+export const runInitCommand = async (
+  ctx: CommandContext,
+  args: ParsedArgs,
+  runtimeOverrides: Partial<InitRuntime> = {},
+): Promise<InitResult> => {
+  const options = toInitOptions(args.values);
+  const asJson = args.values.json === true;
+  const isTty = runtimeOverrides.isTty ?? (process.stdin.isTTY === true && process.stderr.isTTY === true);
+
+  const runtime: InitRuntime = {
+    cwd: ctx.cwd,
+    homeDir: ctx.homeDir,
+    env: ctx.env,
+    loadConfig: ctx.loadConfig,
+    openApp: ctx.openApp,
+    isTty: asJson ? false : isTty,
+    promptConfirm: runtimeOverrides.promptConfirm ?? defaultPromptConfirm,
+    ...runtimeOverrides,
+  };
+
+  const result = await runInit(runtime, options);
+
+  if (asJson) {
+    const payload = result.prompt !== undefined
+      ? { prompt: result.prompt, detected: result.detected }
+      : result;
+    ctx.io.stdout(JSON.stringify(payload, null, 2));
+  } else {
+    ctx.io.stdout(formatInitSummary(result));
+  }
+
+  return result;
+};
+
+export const handler: CommandHandler = {
+  help: INIT_HELP,
+  options: {
+    yes: { type: 'boolean', short: 'y' },
+    'dry-run': { type: 'boolean' },
+    prompt: { type: 'boolean' },
+    'skip-hooks': { type: 'boolean' },
+    'skip-mcp': { type: 'boolean' },
+    'skip-skills': { type: 'boolean' },
+    json: { type: 'boolean' },
+    db: { type: 'string' },
+  },
+  allowPositionals: false,
+
+  async run(ctx, args) {
+    await runInitCommand(ctx, args);
+  },
+};

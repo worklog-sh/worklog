@@ -6,6 +6,7 @@ The WorkLog source code.
 - `cli/` — the `worklog` and `wl` commands; `bin.ts` starts them
 - `mcp/` — local stdio MCP server exposing WorkLog tools to AI agents
 - `hooks/` — Git hook installer and marker-block management
+- `init/` — `worklog init` environment detection, idempotent wirers, and agent setup prompt
 - `storage/` — where data is saved
 - `__tests__/` — checks that the folders follow the project rules
 
