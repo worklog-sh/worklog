@@ -1,5 +1,5 @@
 import { NotFoundError } from '../../storage/errors.js';
-import type { Checkpoint, Thread } from '../../storage/types.js';
+import type { Checkpoint, Project, Thread } from '../../storage/types.js';
 import { clip, codePointLength, estimateTokens, HANDOFF_MAX_CHARS, singleLine } from './budget.js';
 import { NO_NEXT_STEP, NO_SUMMARY } from './format.js';
 import { OPEN_STATUSES, resolveProject, toThreadView } from './project.js';
@@ -27,16 +27,22 @@ type Draft = {
   omitted: number;
 };
 
-const newestThread = async (storage: ViewStorage, projectId: string): Promise<Thread | null> => {
-  const [open] = await storage.listThreads({ projectId, status: OPEN_STATUSES, limit: 1 });
+const targetThreadForProject = async (storage: ViewStorage, project: Project): Promise<Thread | null> => {
+  if (project.activeThreadId !== null) {
+    const active = await storage.getThreadById(project.activeThreadId);
+    if (active !== null && active.archivedAt === undefined) {
+      return active;
+    }
+  }
+  const [open] = await storage.listThreads({ projectId: project.id, status: OPEN_STATUSES, limit: 1 });
   if (open !== undefined) {
     return open;
   }
-  const [any] = await storage.listThreads({ projectId, limit: 1 });
+  const [any] = await storage.listThreads({ projectId: project.id, limit: 1 });
   return any ?? null;
 };
 
-/** --thread, then --project, then the cwd project, then the newest open thread anywhere. */
+/** --thread, then --project (active first), then the cwd project (active first), then the newest open thread anywhere. */
 const findTarget = async (storage: ViewStorage, target: HandoffTarget): Promise<Thread | null> => {
   if ('threadId' in target) {
     const thread = await storage.getThreadById(target.threadId);
@@ -47,7 +53,7 @@ const findTarget = async (storage: ViewStorage, target: HandoffTarget): Promise<
   }
   if ('project' in target) {
     const project = await resolveProject(storage, target.project);
-    const thread = await newestThread(storage, project.id);
+    const thread = await targetThreadForProject(storage, project);
     if (thread === null) {
       throw new NotFoundError(`Project "${project.id}" has no threads.`);
     }
@@ -55,7 +61,7 @@ const findTarget = async (storage: ViewStorage, target: HandoffTarget): Promise<
   }
   if (target.inferredProject !== null) {
     const project = await storage.findProject(target.inferredProject);
-    const thread = project === null ? null : await newestThread(storage, project.id);
+    const thread = project === null ? null : await targetThreadForProject(storage, project);
     if (thread !== null) {
       return thread;
     }
@@ -68,7 +74,7 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
 
 const renderDraft = (draft: Draft, now: Date): string => {
   const { thread, history, omitted } = draft;
-  const flags = `${thread.stale ? ' [STALE]' : ''}${thread.archived ? ' [archived]' : ''}`;
+  const flags = `${thread.active ? ' [active]' : ''}${thread.stale ? ' [STALE]' : ''}${thread.archived ? ' [archived]' : ''}`;
   const project = thread.projectName === thread.projectId
     ? thread.projectName
     : `${thread.projectName} (\`${thread.projectId}\`)`;
@@ -116,6 +122,7 @@ const toCheckpointView = (checkpoint: Checkpoint): CheckpointView => ({
   type: checkpoint.type,
   source: checkpoint.source,
   summary: clip(checkpoint.summary, CHECKPOINT_SUMMARY_MAX),
+  branch: checkpoint.branch ?? null,
   createdAt: checkpoint.createdAt,
 });
 
@@ -145,8 +152,14 @@ export const buildHandoffView = async (
   }
 
   const project = await storage.findProject(thread.projectId);
-  const view = toThreadView(thread, project?.displayName ?? thread.projectId, now);
+  const view = toThreadView(
+    thread,
+    project?.displayName ?? thread.projectId,
+    now,
+    project?.activeThreadId === thread.id,
+  );
   const checkpoints = await storage.listCheckpoints({ threadId: thread.id, order: 'desc', limit: limit + 1 });
+  const latestBranch = view.branch ?? checkpoints.find((checkpoint) => checkpoint.branch !== undefined)?.branch ?? null;
   const history = checkpoints
     .filter(({ id }) => id !== thread.latestCheckpointId)
     .slice(0, limit)
@@ -159,7 +172,7 @@ export const buildHandoffView = async (
       ...view,
       projectName: clip(view.projectName, NAME_MAX),
       title: clip(view.title, TITLE_MAX),
-      branch: view.branch === null ? null : clip(view.branch, NAME_MAX),
+      branch: latestBranch === null ? null : clip(latestBranch, NAME_MAX),
     },
     summaryText: summary === null || summary === '' ? NO_SUMMARY : summary,
     nextText: nextStep === null || nextStep === '' ? NO_NEXT_STEP : nextStep,

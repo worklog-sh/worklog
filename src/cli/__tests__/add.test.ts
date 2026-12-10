@@ -77,6 +77,7 @@ describe('add', () => {
       checkpoint: { id: 'c', threadId: 't', source: 'manual', type: 'progress', summary: `line one\n${'x'.repeat(100)}`, createdAt: '' },
       threadCreated: false,
       reopened: true,
+      activeThreadCleared: false,
     });
     expect(line).not.toContain('\n');
     expect(line).toMatch(/^\[demo\] \(in_progress\) Logged checkpoint: line one x+\.\.\. \(reopened\)$/);

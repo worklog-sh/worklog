@@ -2,6 +2,7 @@ import { NotFoundError } from '../../storage/errors.js';
 import { normalizeProjectKey } from '../../storage/project-key.js';
 import type { Project, Thread, ThreadStatus } from '../../storage/types.js';
 import { isStale } from '../thread-queries.js';
+import { displayTitle } from '../thread-service.js';
 import type { ThreadView, ViewStorage } from './types.js';
 
 export const OPEN_STATUSES: readonly ThreadStatus[] = ['in_progress', 'blocked'];
@@ -31,18 +32,29 @@ export const resolveProject = async (storage: ViewStorage, raw: string): Promise
   throw new UnknownProjectError(key, known);
 };
 
+export const projectIndex = async (storage: ViewStorage): Promise<Map<string, Project>> => {
+  const projects = await storage.listProjects();
+  return new Map(projects.map((project) => [project.id, project]));
+};
+
 export const projectNames = async (storage: ViewStorage): Promise<Map<string, string>> => {
   const projects = await storage.listProjects();
   return new Map(projects.map((project) => [project.id, project.displayName]));
 };
 
-export const toThreadView = (thread: Thread, projectName: string, now: Date): ThreadView => ({
+export const toThreadView = (
+  thread: Thread,
+  projectName: string,
+  now: Date,
+  active: boolean = false,
+): ThreadView => ({
   id: thread.id,
   projectId: thread.projectId,
   projectName,
-  title: thread.title,
+  title: displayTitle(thread),
   status: thread.status,
-  branch: thread.branch ?? null,
+  active,
+  branch: thread.latestBranch ?? null,
   summary: thread.latestSummary ?? null,
   nextStep: thread.latestNextStep ?? null,
   updatedAt: thread.updatedAt,

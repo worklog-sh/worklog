@@ -24,10 +24,14 @@ export type StorageAdapter = {
   listProjects(): Promise<Project[]>;
   /** Maps a normalized alias to a project; throws NotFoundError or ConflictError. */
   addProjectAlias(alias: string, projectId: string, createdAt: string): Promise<void>;
-  /** Atomically creates an in_progress thread; throws ConflictError if the ID already exists. */
+  /** Atomically creates an in_progress thread (and activates it when activate is true); throws ConflictError on duplicate ID. */
   createThread(thread: NewThread): Promise<Thread>;
-  /** Changes title or branch (null clears it); never status. */
-  updateThreadDetails(id: string, patch: { title?: string; branch?: string | null }): Promise<Thread>;
+  /** Changes title; never status. */
+  updateThreadDetails(id: string, patch: { title?: string }): Promise<Thread>;
+  /** Returns the project's currently active thread, or null if none is set or project does not exist. */
+  getActiveThread(projectId: string): Promise<Thread | null>;
+  /** Sets or clears a project's active thread; throws NotFoundError, ValidationError, or InvalidTransitionError. */
+  setActiveThread(projectId: string, threadId: string | null): Promise<void>;
   getThreadById(id: string): Promise<Thread | null>;
   /** Most recently updated first, then by ID. */
   listThreads(filter?: ThreadFilter): Promise<Thread[]>;

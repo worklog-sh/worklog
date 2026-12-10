@@ -35,12 +35,12 @@ describe(`SQLite latency with ${SEEDED_CHECKPOINTS} checkpoints`, () => {
     await setup.close();
 
     const raw = openRaw(dbPath);
-    const insertProject = raw.prepare('INSERT INTO projects (id, display_name, remote_url, created_at) VALUES (?, ?, NULL, ?)');
+    const insertProject = raw.prepare('INSERT INTO projects (id, display_name, remote_url, active_thread_id, created_at) VALUES (?, ?, NULL, NULL, ?)');
     const insertThread = raw.prepare(
-      'INSERT INTO threads (id, project_id, title, branch, status, created_at, updated_at, completed_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)',
+      'INSERT INTO threads (id, project_id, title, latest_branch, status, created_at, updated_at, completed_at) VALUES (?, ?, ?, NULL, ?, ?, ?, ?)',
     );
     const insertCheckpoint = raw.prepare(
-      'INSERT INTO checkpoints (id, thread_id, source, type, summary, next_step, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
+      'INSERT INTO checkpoints (id, thread_id, source, type, summary, next_step, branch, created_at) VALUES (?, ?, ?, ?, ?, NULL, NULL, ?)',
     );
     raw.transaction(() => {
       for (let index = 0; index < 10; index += 1) {

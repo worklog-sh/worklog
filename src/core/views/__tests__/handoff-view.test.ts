@@ -113,6 +113,19 @@ describe('buildHandoffView', () => {
     await expect(id({ threadId: 'missing' })).rejects.toThrow(NotFoundError);
     await expect(id({ project: 'missing' })).rejects.toThrow(UnknownProjectError);
   });
+
+  it('prioritizes the project active thread and marks it [active] in Markdown', async () => {
+    const storage = await createStorage();
+    await seed(storage, { thread: 'older-active', project: 'worklog', title: 'Active task', branch: 'feat/active', at: hoursAgo(10) });
+    await seed(storage, { thread: 'newer-other', project: 'worklog', title: 'Other task', at: hoursAgo(1) });
+    await storage.setActiveThread('worklog', 'older-active');
+
+    const view = await buildHandoffView(storage, { project: 'worklog' }, {}, NOW);
+    expect(view.thread?.id).toBe('older-active');
+    expect(view.thread?.active).toBe(true);
+    expect(view.markdown).toContain('[active]');
+    expect(view.markdown).toContain('- Branch: feat/active');
+  });
 });
 
 describe('inferProjectFromCwd', () => {

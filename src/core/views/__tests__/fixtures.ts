@@ -37,7 +37,6 @@ export const seed = async (storage: StorageAdapter, input: SeedCheckpoint): Prom
       id: input.thread,
       projectId,
       title: input.title ?? `Title ${input.thread}`,
-      ...(input.branch === undefined ? {} : { branch: input.branch }),
       createdAt: input.at,
     });
   }
@@ -49,6 +48,7 @@ export const seed = async (storage: StorageAdapter, input: SeedCheckpoint): Prom
       type: input.type ?? 'progress',
       summary: input.summary ?? `Summary ${input.thread}`,
       ...(input.nextStep === undefined ? {} : { nextStep: input.nextStep }),
+      ...(input.branch === undefined ? {} : { branch: input.branch }),
       createdAt: input.at,
     },
     ...(input.status === undefined ? {} : { status: input.status }),
