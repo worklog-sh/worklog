@@ -50,14 +50,14 @@ git commit -m "Add idempotency key check on retry handler"   # captured passivel
 
 ```markdown
 # Daily briefing · 2026-04-12 · 1 blocked · 1 in progress · 0 stale
+## billing-service
+- * [BLOCKED] Staging webhook secret rotation (c9d0e1f2) · ops/rotate-secrets · updated 2026-04-11 18:40Z (15h)
+  Summary: Waiting on staging signing secret from ops
+  Next: Ping ops for staging secret, then re-run webhook replay test
 ## payments-api
-- * [BLOCKED] Stripe webhook retry (a1b2c3d4) · fix/webhook-backoff · updated 2026-04-12 09:15Z (<1h)
-  Summary: Waiting on staging webhook signing secret from ops
-  Next: Ping ops for staging secret, then run retry integration test
-## web-app
-- * [IN PROGRESS] Checkout error states (e5f6a7b8) · feat/checkout-errors · updated 2026-04-11 18:40Z (15h)
-  Summary: Wired inline validation errors for declined cards
-  Next: Add Playwright test for network timeout retry
+- * [IN PROGRESS] Stripe webhook retry (a1b2c3d4) · fix/webhook-backoff · updated 2026-04-12 09:42Z (<1h)
+  Summary: Committed: Add idempotency key check on retry handler (9f3a1c2)
+  Next: Add exponential backoff with jitter
 ```
 
 **Instant `<500`-token agent handoff (`wl handoff`)** — notice the passive commit updated the summary while keeping the sticky `next_step` intact:
@@ -71,10 +71,10 @@ git commit -m "Add idempotency key check on retry handler"   # captured passivel
 ### Latest summary
 Committed: Add idempotency key check on retry handler (9f3a1c2)
 ### Next step
-Add exponential backoff with jitter and re-run staging webhook replay
+Add exponential backoff with jitter
 ### Recent checkpoints (newest first)
 - 2026-04-12 09:15Z · progress · Switched to deterministic idempotency keys per event ID
-- 2026-04-12 08:50Z · start · Started thread: Stripe webhook retry
+- 2026-04-12 08:50Z · start · Started: Stripe webhook retry
 Resume from the next step above; confirm it with the user before large changes.
 ```
 
@@ -125,6 +125,11 @@ WorkLog init
   [wired]              Claude Code MCP (~/.claude.json)
   [wired]              Copilot instructions (.github/copilot-instructions.md)
   [wired]              Cursor rule (.cursor/rules/worklog.mdc)
+
+Next steps:
+  wl start "my task"   # start a task thread
+  wl daily             # morning briefing  |  wl handoff  # agent handoff
+  wl init --prompt     # copy-paste setup prompt for other/unsupported agents
 ```
 
 ### What `worklog init` Configures
@@ -138,7 +143,7 @@ WorkLog init
 | **GitHub Copilot** | `.github/copilot-instructions.md` | Upserts the `<150`-line [SKILL.md](templates/skills/SKILL.md) playbook inside HTML comment markers |
 | **Gemini CLI** | `GEMINI.md` or `~/.gemini/GEMINI.md` | Upserts the [SKILL.md](templates/skills/SKILL.md) playbook inside HTML comment markers |
 
-Run `worklog init` again in each additional repo where you want passive Git hooks and repo-level agent instructions—global config, DB, and user-level MCP files are already configured and skipped cleanly.
+Run `worklog init` again in each additional repo where you want passive Git hooks and repo-level agent instructions—global config, DB, and user-level MCP files are reported as `[already configured]` and left untouched.
 
 ### Manual & Custom Setup
 
@@ -218,12 +223,12 @@ Tip: if a quick note starts with a command name or a dash, use `--`: `wl -- "rea
 | Command | Purpose |
 | :--- | :--- |
 | `worklog init` | Auto-wire config, DB, Git hooks, MCP, and `SKILL.md` (`-y`/`--yes`, `--dry-run`, `--prompt`, `--skip-hooks`, `--skip-mcp`, `--skip-skills`, `--json`) |
-| `wl "<note>"` / `worklog add "<note>"` | Append a checkpoint to the active thread (`-p`, `-s`, `-n`/`--next`, `-t`, `-b`, `--source`) |
-| `wl start "<title>"` | Create a new `in_progress` task thread and set it active (`-p`, `-n`/`--note`, `--next`, `-b`) |
-| `wl use [<query>]` | List open threads or switch the active thread by ID prefix or title substring (`-p`) |
-| `wl done ["<note>"]` | Complete the active thread, clear `next_step`, and clear the active pointer (`-p`, `-b`) |
+| `wl "<note>"` / `worklog add "<note>"` | Append a checkpoint to the active thread (`-p`/`--project`, `-s`/`--status`, `-n`/`--next`, `-t`/`--thread`, `-b`/`--branch`, `--source`) |
+| `wl start "<title>"` | Create a new `in_progress` task thread and set it active (`-p`/`--project`, `-n`/`--note`, `--next`, `-b`/`--branch`) |
+| `wl use [<query>]` | List open threads or switch the active thread by ID prefix or title substring (`-p`/`--project`) |
+| `wl done ["<note>"]` | Complete the active thread, clear `next_step`, and clear the active pointer (`-p`/`--project`, `-b`/`--branch`) |
 | `wl read` | List threads with filters (`--active`, `-s`/`--status`, `-p`/`--project`, `--limit`, `--include-archived`, `--json`, `--jsonl`) |
-| `wl daily` | Cross-repo morning briefing sorted with blockers first and stale threads (`>72h`) flagged `[STALE]` (`-p`, `--json`) |
+| `wl daily` | Cross-repo morning briefing sorted with blockers first and stale threads (`>72h`) flagged `[STALE]` (`-p`/`--project`, `--json`) |
 | `wl handoff` | Deterministic `<500`-token Markdown context handoff (`-t`/`--thread`, `-p`/`--project`, `--limit`, `--json`) |
 | `wl recap` | Time-window summary of completed and active work (`--week`, `--days <n>`, `-p`/`--project`, `--json`, `--jsonl`) |
 | `worklog mcp` | Run the local MCP server over stdio (`--db <path>`) |
