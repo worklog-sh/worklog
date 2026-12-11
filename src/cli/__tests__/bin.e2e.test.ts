@@ -340,9 +340,7 @@ describe('dist/bin.js', () => {
       expect(secondRun.stderr).toBe('');
 
       // 2b. `worklog cloud --json` emits structured output and records `command: "cloud"`.
-      const cloudRun = await runBinAsync(freshHome, ['cloud', '--json'], {
-        WORKLOG_TELEMETRY_ENDPOINT: server.url,
-      });
+      const cloudRun = await runBinAsync(freshHome, ['cloud', '--json'], telemetryEnv);
       expect(cloudRun.code).toBe(0);
       expect(cloudRun.stderr).toBe('');
       expect(JSON.parse(cloudRun.stdout)).toMatchObject({
