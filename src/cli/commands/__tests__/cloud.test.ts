@@ -104,5 +104,7 @@ describe('worklog cloud', () => {
     expect(resolveCloudWaitlistUrl({ [WORKLOG_CLOUD_URL_ENV]: 'https://worklog.sh/waitlist' })).toBe('https://worklog.sh/waitlist');
     expect(() => resolveCloudWaitlistUrl({ [WORKLOG_CLOUD_URL_ENV]: 'not-a-url' })).toThrow(UsageError);
     expect(() => resolveCloudWaitlistUrl({ [WORKLOG_CLOUD_URL_ENV]: 'file:///etc/passwd' })).toThrow(UsageError);
+    expect(() => resolveCloudWaitlistUrl({ [WORKLOG_CLOUD_URL_ENV]: 'https://worklog.sh/cloud\nfoo' })).toThrow(UsageError);
+    expect(() => resolveCloudWaitlistUrl({ [WORKLOG_CLOUD_URL_ENV]: 'https://worklog.sh/cloud extra' })).toThrow(UsageError);
   });
 });

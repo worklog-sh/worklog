@@ -115,7 +115,7 @@ Set `WORKLOG_CONFIG` to load a custom config file path instead of `~/.worklogrc`
 
 Before any thread title, checkpoint summary, or `next_step` is written to SQLite, WorkLog runs a deterministic local redaction filter (`src/core/redaction/`) that replaces sensitive values with typed markers (such as `[REDACTED:AWS_KEY]`, `[REDACTED:JWT]`, `[REDACTED:PRIVATE_IP]`):
 
-- **Credentials & tokens:** PEM private keys, URL basic auth credentials, `Authorization: Bearer` tokens, JWTs, AWS access & secret keys, Anthropic (`sk-ant-...`), OpenAI (`sk-...`), GitHub (`gh*_`, `github_pat_`), Stripe (`sk_live_`/`rk_live_`), Slack (`xox*`), Google API/OAuth keys, and generic `password=`/`token=`/`secret=` assignments.
+- **Credentials & tokens:** PEM private keys, URL basic auth credentials, `Authorization: Bearer` tokens, JWTs, AWS access & secret keys, Anthropic (`sk-ant-...`), OpenAI (`sk-...`), GitHub (`gh*_`, `github_pat_`), Stripe (`sk_live_`/`sk_test_`/`rk_live_`/`rk_test_`), Slack (`xox*`), Google API/OAuth keys, and generic `password=`/`token=`/`secret=` assignments.
 - **Internal infrastructure & PII:** RFC1918 private IPv4 addresses (`10.x`, `172.16-31.x`, `192.168.x`), internal corporate hostnames & URLs (`.internal`, `.corp`, `.local`, `.lan`, `.intranet`, `.priv`), and email addresses.
 
 ### Telemetry Transparency
@@ -135,7 +135,7 @@ WorkLog collects anonymous CLI command counts to understand which commands are u
 }
 ```
 
-**Never collected:** repository names, project names, file paths, checkpoint summaries, `next_step` text, Git branches or commit messages, CLI flags or arguments, persistent user/machine IDs, or IP addresses.
+**Never collected in the telemetry payload:** repository names, project names, file paths, checkpoint summaries, `next_step` text, Git branches or commit messages, CLI flags or arguments, persistent user/machine IDs, or IP addresses.
 
 **Opt out anytime (all three disable telemetry completely):**
 

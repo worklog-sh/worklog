@@ -68,6 +68,9 @@ export const resolveCloudWaitlistUrl = (
   if (raw === undefined || raw === '') {
     return WORKLOG_CLOUD_WAITLIST_URL;
   }
+  if (/[\u0000-\u001F\u007F\s]/.test(raw)) {
+    throw new UsageError(`${WORKLOG_CLOUD_URL_ENV} must not contain whitespace or control characters.`);
+  }
   let parsed: URL;
   try {
     parsed = new URL(raw);
@@ -77,7 +80,7 @@ export const resolveCloudWaitlistUrl = (
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
     throw new UsageError(`${WORKLOG_CLOUD_URL_ENV} must use http or https.`);
   }
-  return raw;
+  return parsed.toString();
 };
 
 /** Formats the human-readable WorkLog Cloud waitlist summary. */
