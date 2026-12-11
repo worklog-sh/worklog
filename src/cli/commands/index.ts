@@ -14,4 +14,5 @@ export const COMMANDS: readonly CommandEntry[] = [
   { name: 'feedback', usage: 'feedback', summary: 'Open a pre-filled GitHub issue URL.', load: async () => (await import('./feedback.js')).handler },
   { name: 'init', usage: 'init [options]', summary: 'Auto-configure WorkLog hooks, MCP servers, and agent instructions.', load: async () => (await import('./init.js')).handler },
   { name: 'mcp', usage: 'mcp [--db <path>]', summary: 'Run the WorkLog MCP server over stdio.', load: async () => (await import('./mcp.js')).handler },
+  { name: 'cloud', usage: 'cloud [--open] [--json]', summary: 'Learn about WorkLog Cloud & Team waitlist.', load: async () => (await import('./cloud.js')).handler },
 ];
