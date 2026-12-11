@@ -1,5 +1,5 @@
 import { parseArgs } from 'node:util';
-import { ConfigError, closestMatch, loadConfig, openApp } from '../core/index.js';
+import { ConfigError, closestMatch, loadConfig, openApp, recordCliTelemetry } from '../core/index.js';
 import { StorageError, ValidationError } from '../storage/contracts.js';
 import { COMMANDS } from './commands/index.js';
 import { CliError, EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, UsageError } from './errors.js';
@@ -9,7 +9,7 @@ import { cliVersion } from './version.js';
 
 /** Planned commands; they never fall through to `wl "<note>"`. */
 export const RESERVED_COMMANDS: readonly string[] = [
-  'mcp', 'cloud',
+  'cloud',
 ];
 
 const DEFAULT_COMMAND = 'add';
@@ -28,6 +28,23 @@ const findCommand = (commands: readonly CommandEntry[], name: string): CommandEn
 const isParseArgsError = (error: unknown): error is Error & { code: string } => {
   return error instanceof Error && 'code' in error
     && typeof error.code === 'string' && error.code.startsWith('ERR_PARSE_ARGS');
+};
+
+const emitCliTelemetry = (commandName: string, ctx: CommandContext): void => {
+  if (commandName === 'mcp') {
+    return;
+  }
+  try {
+    recordCliTelemetry(commandName, ctx.loadConfig(), {
+      env: ctx.env,
+      homeDir: ctx.homeDir,
+      cwd: ctx.cwd,
+      cliVersion: cliVersion(),
+      writeStderr: ctx.io.stderr,
+    });
+  } catch {
+    // Telemetry is best-effort and must never fail a CLI command.
+  }
 };
 
 const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: CommandContext): Promise<number> => {
@@ -58,6 +75,7 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
     return EXIT_OK;
   }
   await handler.run(ctx, parsed);
+  emitCliTelemetry(entry.name, ctx);
   return EXIT_OK;
 };
 

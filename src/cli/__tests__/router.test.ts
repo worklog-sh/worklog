@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ConfigError } from '../../core/config/index.js';
 import { ConnectionError } from '../../storage/errors.js';
 import { COMMANDS } from '../commands/index.js';
+import { RESERVED_COMMANDS } from '../router.js';
 import type { CommandEntry, CommandHandler } from '../types.js';
 import { createHarness } from './harness.js';
 
@@ -57,7 +58,15 @@ describe('router', () => {
 
   it('rejects reserved commands that are not registered yet', async () => {
     const { run } = createHarness();
+    expect(RESERVED_COMMANDS).not.toContain('mcp');
     expect(await run(['cloud'])).toMatchObject({ code: 2, stderr: 'worklog: "cloud" is not available yet.' });
+  });
+
+  it('registers mcp in help and command lookup', async () => {
+    const { run } = createHarness();
+    expect((await run(['--help'])).stdout).toContain('mcp [--db <path>]');
+    expect((await run(['mcp', '--help'])).stdout).toContain('Usage: worklog mcp [options]');
+    expect((await run(['help', 'mcp'])).stdout).toContain('JSON-RPC 2.0');
   });
 
   it('dispatches recap, telemetry, and feedback through the default registry', async () => {

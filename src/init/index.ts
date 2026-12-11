@@ -2,7 +2,7 @@ import { detectEnvironment } from './detect.js';
 import { buildAgentSetupPrompt } from './prompt.js';
 import type { InitOptions, InitResult, InitRuntime, WireStepResult } from './types.js';
 import { wireBootstrap } from './wirers/bootstrap.js';
-import { wireGitHook } from './wirers/hooks.js';
+import { wireGitHooks } from './wirers/hooks.js';
 import { wireMcpConfigs } from './wirers/mcp.js';
 import { loadSkillBody, wireSkillFiles } from './wirers/skills.js';
 
@@ -23,7 +23,7 @@ export {
   type UpsertSkillResult,
 } from './wirers/skills.js';
 export { wireBootstrap } from './wirers/bootstrap.js';
-export { wireGitHook } from './wirers/hooks.js';
+export { wireGitHooks } from './wirers/hooks.js';
 export type {
   DetectedClaudeCode,
   DetectedCopilot,
@@ -46,13 +46,13 @@ const runWirers = async (
   options: InitOptions,
 ): Promise<readonly WireStepResult[]> => {
   const bootstrapSteps = await wireBootstrap(runtime, options);
-  const hookStep = await wireGitHook(detected.git, runtime, options);
+  const hookSteps = await wireGitHooks(detected.git, runtime, options);
   const mcpSteps = await wireMcpConfigs(detected, options);
   const skillSteps = await wireSkillFiles(detected, runtime, options);
 
   return [
     ...bootstrapSteps,
-    hookStep,
+    ...hookSteps,
     ...mcpSteps,
     ...skillSteps,
   ];

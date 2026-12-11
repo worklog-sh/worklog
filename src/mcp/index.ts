@@ -1,7 +1,7 @@
 import os from 'node:os';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { createThreadService, loadConfig, openApp } from '../core/index.js';
-import type { AppContext, WorkLogConfig } from '../core/index.js';
+import type { AppContext, ThreadService, WorkLogConfig } from '../core/index.js';
 import type { StorageAdapter } from '../storage/contracts.js';
 import { createDebugLogger } from './errors.js';
 import { createMcpServer } from './server.js';
@@ -39,6 +39,7 @@ export {
 export type StartMcpServerOptions = {
   readonly config?: WorkLogConfig;
   readonly storage?: StorageAdapter;
+  readonly threads?: ThreadService;
   readonly cwd?: string;
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly homeDir?: string;
@@ -56,7 +57,7 @@ export const startMcpServer = async (options: StartMcpServerOptions = {}): Promi
   let ownedApp: AppContext | undefined;
 
   const storage = options.storage ?? (ownedApp = await openApp(config)).storage;
-  const threads = ownedApp?.threads ?? createThreadService({ storage });
+  const threads = options.threads ?? ownedApp?.threads ?? createThreadService({ storage });
 
   const server = createMcpServer({
     config,

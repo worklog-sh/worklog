@@ -1,4 +1,4 @@
-import { NotFoundError } from '../../storage/contracts.js';
+import { MAX_PAGE_LIMIT, NotFoundError } from '../../storage/contracts.js';
 import type { Checkpoint, Project, Thread } from '../../storage/contracts.js';
 import { clip, codePointLength, estimateTokens, HANDOFF_MAX_CHARS, singleLine } from './budget.js';
 import { NO_SUMMARY } from './format.js';
@@ -126,6 +126,17 @@ const toCheckpointView = (checkpoint: Checkpoint): CheckpointView => ({
   createdAt: checkpoint.createdAt,
 });
 
+const listAllThreadCheckpoints = async (storage: ViewStorage, threadId: string): Promise<Checkpoint[]> => {
+  const checkpoints: Checkpoint[] = [];
+  for (let offset = 0; ; offset += MAX_PAGE_LIMIT) {
+    const page = await storage.listCheckpoints({ threadId, order: 'desc', offset, limit: MAX_PAGE_LIMIT });
+    checkpoints.push(...page);
+    if (page.length < MAX_PAGE_LIMIT) {
+      return checkpoints;
+    }
+  }
+};
+
 /** Copy-ready Markdown for a fresh agent session, capped at HANDOFF_MAX_CHARS code points. */
 export const buildHandoffView = async (
   storage: ViewStorage,
@@ -158,12 +169,11 @@ export const buildHandoffView = async (
     now,
     project?.activeThreadId === thread.id,
   );
-  const checkpoints = await storage.listCheckpoints({ threadId: thread.id, order: 'desc', limit: limit + 1 });
+  const checkpoints = await listAllThreadCheckpoints(storage, thread.id);
   const latestBranch = view.branch ?? checkpoints.find((checkpoint) => checkpoint.branch !== undefined)?.branch ?? null;
-  const history = checkpoints
-    .filter(({ id }) => id !== thread.latestCheckpointId)
-    .slice(0, limit)
-    .map(toCheckpointView);
+  const olderCheckpoints = checkpoints.filter(({ id }) => id !== thread.latestCheckpointId);
+  const history = olderCheckpoints.slice(0, limit).map(toCheckpointView);
+  const omittedByLimit = olderCheckpoints.length - history.length;
 
   const summary = view.summary === null ? null : clip(view.summary, LATEST_SUMMARY_MAX);
   const rawNextStep = view.nextStep === null ? null : singleLine(view.nextStep);
@@ -178,7 +188,7 @@ export const buildHandoffView = async (
     summaryText: summary === null || summary === '' ? NO_SUMMARY : summary,
     nextText: nextStep,
     history,
-    omitted: 0,
+    omitted: omittedByLimit,
   }, now);
 
   const markdown = renderDraft(fitted, now);

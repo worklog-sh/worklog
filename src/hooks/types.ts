@@ -1,6 +1,6 @@
-export type HookName = 'post-commit';
+export type HookName = 'post-commit' | 'post-merge';
 
-export const DEFAULT_HOOKS: readonly HookName[] = ['post-commit'];
+export const DEFAULT_HOOKS: readonly HookName[] = ['post-commit', 'post-merge'];
 
 export const HOOK_START_MARKER = '# >>> worklog-hook-start';
 export const HOOK_END_MARKER = '# <<< worklog-hook-end';

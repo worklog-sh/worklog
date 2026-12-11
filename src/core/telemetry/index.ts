@@ -69,6 +69,10 @@ export const recordCliTelemetry = (
   config: Pick<WorkLogConfig, 'telemetryEnabled'>,
   deps: TelemetryDeps = {},
 ): void => {
+  if (commandName === 'mcp') {
+    return;
+  }
+
   const env = deps.env ?? process.env;
   const homeDir = deps.homeDir ?? os.homedir();
   const cwd = deps.cwd ?? process.cwd();

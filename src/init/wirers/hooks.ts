@@ -3,11 +3,11 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { installHooks } from '../../hooks/installer.js';
 import { upsertMarkerBlock } from '../../hooks/markers.js';
-import { HookInstallerError } from '../../hooks/types.js';
+import { DEFAULT_HOOKS, HookInstallerError, type HookName } from '../../hooks/types.js';
 import type { DetectedGit, InitOptions, InitRuntime, WireStepResult } from '../types.js';
 import { readOptionalFile } from './fs-utils.js';
 
-const HOOK_NAME = 'post-commit' as const;
+const HOOKS_LABEL = `Git hooks (${DEFAULT_HOOKS.join(', ')})`;
 const TRACKED_HOOKS_WARNING =
   'core.hooksPath points to a Git-tracked directory; skipped to avoid dirtying git status. Add manually to post-commit: worklog add "$(git log -1 --pretty=%s)" --source git --branch "$(git rev-parse --abbrev-ref HEAD)" >/dev/null 2>&1 || true';
 
@@ -15,61 +15,31 @@ const defaultHooksTemplatesDir = (): string => {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'templates', 'hooks');
 };
 
-const formatHookTarget = (hookPath: string, repoRoot: string): string => {
+const formatHookTarget = (hook: HookName, hookPath: string, repoRoot: string): string => {
   const rel = path.relative(repoRoot, hookPath);
   const label = rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
     ? rel.split(path.sep).join('/')
     : hookPath;
-  return `Git hook post-commit (${label})`;
+  return `Git hook ${hook} (${label})`;
 };
 
-/** Idempotently installs the passive post-commit Git hook via src/hooks/installer.ts. */
-export const wireGitHook = async (
-  git: DetectedGit,
-  runtime: Pick<InitRuntime, 'hooksTemplatesDir'>,
-  options: Pick<InitOptions, 'dryRun' | 'skipHooks'>,
+const wireSingleHook = async (
+  hook: HookName,
+  repoRoot: string,
+  hooksDir: string,
+  templatesDir: string,
+  dryRun: boolean,
 ): Promise<WireStepResult> => {
-  if (options.skipHooks === true) {
-    return {
-      category: 'hooks',
-      target: 'Git hook post-commit',
-      status: 'skipped',
-      detail: 'Skipped via --skip-hooks',
-    };
-  }
+  const hookPath = path.join(hooksDir, hook);
+  const target = formatHookTarget(hook, hookPath, repoRoot);
 
-  if (!git.inRepo || git.root === undefined) {
-    return {
-      category: 'hooks',
-      target: 'Git hook post-commit',
-      status: 'skipped',
-      detail: 'Not inside a Git repository',
-    };
-  }
-
-  const hooksDir = git.hooksDir ?? path.join(git.root, '.git', 'hooks');
-  const hookPath = path.join(hooksDir, HOOK_NAME);
-  const target = formatHookTarget(hookPath, git.root);
-
-  if (git.isTrackedHooksPath) {
-    return {
-      category: 'hooks',
-      target,
-      path: hookPath,
-      status: 'warning',
-      detail: TRACKED_HOOKS_WARNING,
-    };
-  }
-
-  const templatesDir = runtime.hooksTemplatesDir ?? defaultHooksTemplatesDir();
-
-  if (options.dryRun === true) {
+  if (dryRun) {
     const [snippet, existing] = await Promise.all([
-      fs.readFile(path.join(templatesDir, HOOK_NAME), 'utf8'),
+      fs.readFile(path.join(templatesDir, hook), 'utf8'),
       readOptionalFile(hookPath),
     ]);
     try {
-      const planned = upsertMarkerBlock(existing, snippet, HOOK_NAME);
+      const planned = upsertMarkerBlock(existing, snippet, hook);
       return {
         category: 'hooks',
         target,
@@ -77,7 +47,7 @@ export const wireGitHook = async (
         status: planned.action === 'unchanged' ? 'already_configured' : 'wired',
         detail: planned.action === 'unchanged'
           ? 'Already installed'
-          : `Would install post-commit hook (${planned.action})`,
+          : `Would install ${hook} hook (${planned.action})`,
       };
     } catch (error) {
       if (error instanceof HookInstallerError && error.code === 'MALFORMED_MARKERS') {
@@ -94,10 +64,7 @@ export const wireGitHook = async (
   }
 
   try {
-    const installed = await installHooks(git.root, {
-      hooks: [HOOK_NAME],
-      templatesDir,
-    });
+    const installed = await installHooks(repoRoot, { hooks: [hook], templatesDir });
     const entry = installed.results[0];
     if (entry === undefined) {
       return {
@@ -111,7 +78,7 @@ export const wireGitHook = async (
     if (entry.action === 'skipped' && entry.skipReason === 'tracked-hooks-path') {
       return {
         category: 'hooks',
-        target: formatHookTarget(entry.path, git.root),
+        target: formatHookTarget(hook, entry.path, repoRoot),
         path: entry.path,
         status: 'warning',
         detail: TRACKED_HOOKS_WARNING,
@@ -120,7 +87,7 @@ export const wireGitHook = async (
     if (entry.action === 'unchanged') {
       return {
         category: 'hooks',
-        target: formatHookTarget(entry.path, git.root),
+        target: formatHookTarget(hook, entry.path, repoRoot),
         path: entry.path,
         status: 'already_configured',
         detail: 'Already installed',
@@ -128,10 +95,10 @@ export const wireGitHook = async (
     }
     return {
       category: 'hooks',
-      target: formatHookTarget(entry.path, git.root),
+      target: formatHookTarget(hook, entry.path, repoRoot),
       path: entry.path,
       status: 'wired',
-      detail: `Installed post-commit hook (${entry.action})`,
+      detail: `Installed ${hook} hook (${entry.action})`,
     };
   } catch (error) {
     if (error instanceof HookInstallerError && error.code === 'MALFORMED_MARKERS') {
@@ -145,4 +112,49 @@ export const wireGitHook = async (
     }
     throw error;
   }
+};
+
+/** Idempotently installs passive Git hooks (post-commit, post-merge) via src/hooks/installer.ts. */
+export const wireGitHooks = async (
+  git: DetectedGit,
+  runtime: Pick<InitRuntime, 'hooksTemplatesDir'>,
+  options: Pick<InitOptions, 'dryRun' | 'skipHooks'>,
+): Promise<readonly WireStepResult[]> => {
+  if (options.skipHooks === true) {
+    return [{
+      category: 'hooks',
+      target: HOOKS_LABEL,
+      status: 'skipped',
+      detail: 'Skipped via --skip-hooks',
+    }];
+  }
+
+  if (!git.inRepo || git.root === undefined) {
+    return [{
+      category: 'hooks',
+      target: HOOKS_LABEL,
+      status: 'skipped',
+      detail: 'Not inside a Git repository',
+    }];
+  }
+
+  const hooksDir = git.hooksDir ?? path.join(git.root, '.git', 'hooks');
+
+  if (git.isTrackedHooksPath) {
+    return [{
+      category: 'hooks',
+      target: HOOKS_LABEL,
+      path: hooksDir,
+      status: 'warning',
+      detail: TRACKED_HOOKS_WARNING,
+    }];
+  }
+
+  const templatesDir = runtime.hooksTemplatesDir ?? defaultHooksTemplatesDir();
+  const dryRun = options.dryRun === true;
+  const steps: WireStepResult[] = [];
+  for (const hook of DEFAULT_HOOKS) {
+    steps.push(await wireSingleHook(hook, git.root, hooksDir, templatesDir, dryRun));
+  }
+  return steps;
 };

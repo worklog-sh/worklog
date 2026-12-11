@@ -20,7 +20,7 @@ export const INIT_HELP = [
   '  -y, --yes           Non-interactive mode; accept detected defaults without prompting',
   '      --dry-run       Show planned actions without writing any files or initializing the DB',
   '      --prompt        Print a copy-paste setup prompt for unsupported/custom agents (read-only)',
-  '      --skip-hooks    Skip installing the passive Git post-commit hook',
+  '      --skip-hooks    Skip installing passive Git hooks (post-commit, post-merge)',
   '      --skip-mcp      Skip wiring MCP server configs (Cursor, Claude Code)',
   '      --skip-skills   Skip wiring SKILL.md agent instructions (Copilot, Gemini, Cursor rules)',
   '      --json          Output machine-readable JSON',
