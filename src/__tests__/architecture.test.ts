@@ -97,6 +97,7 @@ describe('architecture', () => {
     const PUBLIC_URL_FILES = new Set([
       'src/core/telemetry/constants.ts',
       'src/cli/commands/feedback.ts',
+      'src/cli/commands/cloud.ts',
     ]);
     const files = [...productionSources(SRC_ROOT), path.join(REPO_ROOT, 'package.json')];
     const offenders = files
