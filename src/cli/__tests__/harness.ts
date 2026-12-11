@@ -26,14 +26,17 @@ export const createHarness = (config: WorkLogConfig = TEST_CONFIG) => {
     };
   };
 
-  const run = async (argv: readonly string[], options: RunCliOptions & { cwd?: string } = {}) => {
+  const run = async (
+    argv: readonly string[],
+    options: RunCliOptions & { cwd?: string; env?: Readonly<Record<string, string | undefined>> } = {},
+  ) => {
     const stdout: string[] = [];
     const stderr: string[] = [];
     const code = await runCli(
       {
         argv,
         cwd: options.cwd ?? process.cwd(),
-        env: {},
+        env: options.env ?? {},
         homeDir: process.cwd(),
         io: { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
       },

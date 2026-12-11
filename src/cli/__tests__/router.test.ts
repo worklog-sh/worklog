@@ -78,6 +78,14 @@ describe('router', () => {
     const cloud = await run(['cloud', '--json']);
     expect(cloud.code).toBe(0);
     expect(JSON.parse(cloud.stdout)).toMatchObject({ tier: 'cloud', status: 'waitlist' });
+    expect(await run(['cloud', 'unexpected'])).toMatchObject({
+      code: 2,
+      stderr: 'worklog: "cloud" does not take positional arguments.',
+    });
+    expect(await run(['cloud'], { env: { WORKLOG_CLOUD_URL: 'file:///etc/passwd' } })).toMatchObject({
+      code: 2,
+      stderr: 'worklog: WORKLOG_CLOUD_URL must use http or https.',
+    });
   });
 
   it('dispatches read, daily, and handoff through the default registry', async () => {
