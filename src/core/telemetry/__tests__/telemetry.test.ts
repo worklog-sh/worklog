@@ -48,6 +48,12 @@ describe('telemetry payload & allowlist', () => {
       nodeVersion: 'v22.15.0',
     });
     expect(Object.keys(JSON.parse(JSON.stringify(payload))).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+    expect(buildTelemetryPayload('cloud', {
+      cliVersion: '0.1.0',
+      os: 'darwin',
+      arch: 'arm64',
+      nodeVersion: 'v22.15.0',
+    })).toMatchObject({ event: 'cli_command', command: 'cloud' });
   });
 
   it('rejects unknown commands and free-text notes', () => {

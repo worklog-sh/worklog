@@ -16,12 +16,12 @@ const stubEntry = (name: string, run: CommandHandler['run'] = async () => {}): C
 describe('router', () => {
   it('prints global help listing registered commands', async () => {
     const { run } = createHarness();
-    const cloud = stubEntry('cloud');
+    const extra = stubEntry('sync');
     for (const argv of [[], ['--help'], ['-h'], ['help']]) {
-      const result = await run(argv, { commands: [...COMMANDS, cloud] });
+      const result = await run(argv, { commands: [...COMMANDS, extra] });
       expect(result.code).toBe(0);
       expect(result.stdout).toContain('Usage: worklog <command>');
-      expect(result.stdout).toContain('Stub cloud');
+      expect(result.stdout).toContain('Stub sync');
     }
   });
 
@@ -42,7 +42,7 @@ describe('router', () => {
   it('dispatches registered commands before the note fallback', async () => {
     const { run, storage } = createHarness();
     const handler = vi.fn(async () => {});
-    const result = await run(['cloud'], { commands: [...COMMANDS, stubEntry('cloud', handler)] });
+    const result = await run(['sync'], { commands: [...COMMANDS, stubEntry('sync', handler)] });
     expect(result.code).toBe(0);
     expect(handler).toHaveBeenCalledOnce();
     expect(await storage.listCheckpoints()).toEqual([]);
@@ -56,26 +56,36 @@ describe('router', () => {
     expect(summaries.sort()).toEqual(['daily -p demo', 'daily standup']);
   });
 
-  it('rejects reserved commands that are not registered yet', async () => {
+  it('removes mcp and cloud from reserved commands and registers both in help', async () => {
     const { run } = createHarness();
     expect(RESERVED_COMMANDS).not.toContain('mcp');
-    expect(await run(['cloud'])).toMatchObject({ code: 2, stderr: 'worklog: "cloud" is not available yet.' });
-  });
-
-  it('registers mcp in help and command lookup', async () => {
-    const { run } = createHarness();
+    expect(RESERVED_COMMANDS).not.toContain('cloud');
     expect((await run(['--help'])).stdout).toContain('mcp [--db <path>]');
+    expect((await run(['--help'])).stdout).toContain('cloud [--open] [--json]');
     expect((await run(['mcp', '--help'])).stdout).toContain('Usage: worklog mcp [options]');
     expect((await run(['help', 'mcp'])).stdout).toContain('JSON-RPC 2.0');
+    expect((await run(['cloud', '--help'])).stdout).toContain('Usage: worklog cloud [options]');
+    expect((await run(['help', 'cloud'])).stdout).toContain('WORKLOG_CLOUD_URL');
   });
 
-  it('dispatches recap, telemetry, and feedback through the default registry', async () => {
+  it('dispatches recap, telemetry, feedback, and cloud through the default registry', async () => {
     const { run } = createHarness();
     expect((await run(['recap', '--week'])).code).toBe(0);
     expect((await run(['telemetry', 'status'])).stdout).toContain('Collected fields:');
     const feedback = await run(['feedback', '--bug', '--no-open']);
     expect(feedback.code).toBe(0);
     expect(feedback.stdout).toContain('https://github.com/worklog-sh/worklog/issues/new?');
+    const cloud = await run(['cloud', '--json']);
+    expect(cloud.code).toBe(0);
+    expect(JSON.parse(cloud.stdout)).toMatchObject({ tier: 'cloud', status: 'waitlist' });
+    expect(await run(['cloud', 'unexpected'])).toMatchObject({
+      code: 2,
+      stderr: 'worklog: "cloud" does not take positional arguments.',
+    });
+    expect(await run(['cloud'], { env: { WORKLOG_CLOUD_URL: 'file:///etc/passwd' } })).toMatchObject({
+      code: 2,
+      stderr: 'worklog: WORKLOG_CLOUD_URL must use http or https.',
+    });
   });
 
   it('dispatches read, daily, and handoff through the default registry', async () => {

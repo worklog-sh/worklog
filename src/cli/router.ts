@@ -8,9 +8,7 @@ import type { CliEnv, CommandContext, CommandEntry, CommandServices } from './ty
 import { cliVersion } from './version.js';
 
 /** Planned commands; they never fall through to `wl "<note>"`. */
-export const RESERVED_COMMANDS: readonly string[] = [
-  'cloud',
-];
+export const RESERVED_COMMANDS: readonly string[] = [];
 
 const DEFAULT_COMMAND = 'add';
 const HELP_FLAGS = new Set(['-h', '--help']);

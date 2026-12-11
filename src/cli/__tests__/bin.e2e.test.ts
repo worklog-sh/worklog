@@ -233,8 +233,10 @@ describe('dist/bin.js', () => {
     const help = cli('--help');
     expect(help).toMatchObject({ code: 0 });
     expect(help.stdout).toContain('mcp');
+    expect(help.stdout).toContain('cloud');
     expect(cli('add', '--help').stdout).toContain('Usage: worklog add');
     expect(cli('mcp', '--help').stdout).toContain('Usage: worklog mcp');
+    expect(cli('cloud', '--help').stdout).toContain('Usage: worklog cloud');
   });
 
   it('logs via wl shorthand and add within the time budget', () => {
@@ -337,12 +339,27 @@ describe('dist/bin.js', () => {
       expect(secondRun.code).toBe(0);
       expect(secondRun.stderr).toBe('');
 
-      expect(server.received).toHaveLength(2);
-      const [dailyPayload, addPayload] = server.received;
+      // 2b. `worklog cloud --json` emits structured output and records `command: "cloud"`.
+      const cloudRun = await runBinAsync(freshHome, ['cloud', '--json'], {
+        WORKLOG_TELEMETRY_ENDPOINT: server.url,
+      });
+      expect(cloudRun.code).toBe(0);
+      expect(cloudRun.stderr).toBe('');
+      expect(JSON.parse(cloudRun.stdout)).toMatchObject({
+        tier: 'cloud',
+        status: 'waitlist',
+        waitlistUrl: 'https://worklog.sh/cloud',
+        openedInBrowser: false,
+      });
+
+      expect(server.received).toHaveLength(3);
+      const [dailyPayload, addPayload, cloudPayload] = server.received;
       expect(Object.keys(dailyPayload ?? {}).sort()).toEqual([...TELEMETRY_FIELDS].sort());
       expect(dailyPayload).toMatchObject({ event: 'cli_command', command: 'daily' });
       expect(Object.keys(addPayload ?? {}).sort()).toEqual([...TELEMETRY_FIELDS].sort());
       expect(addPayload).toMatchObject({ event: 'cli_command', command: 'add' });
+      expect(Object.keys(cloudPayload ?? {}).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+      expect(cloudPayload).toMatchObject({ event: 'cli_command', command: 'cloud' });
       expect(JSON.stringify(server.received)).not.toContain('secret note text');
       expect(JSON.stringify(server.received)).not.toContain('private-repo');
 
@@ -390,8 +407,8 @@ describe('dist/bin.js', () => {
       expect(mcpSession.stderr).toBe('');
       expect(fs.existsSync(noticeMarkerPath(mcpHome))).toBe(false);
 
-      // Still only the first 2 requests (daily + add).
-      expect(server.received).toHaveLength(2);
+      // Still only the first 3 requests (daily + add + cloud).
+      expect(server.received).toHaveLength(3);
     } finally {
       await server.close();
     }
