@@ -4,7 +4,7 @@ Idempotent setup wirers invoked by `src/init/index.ts`.
 
 - `bootstrap.ts`: creates default `~/.worklogrc` (if absent) and initializes the SQLite database through `openApp`.
 - `fs-utils.ts`: shared atomic file writer and optional UTF-8 reader.
-- `hooks.ts`: wires the passive `post-commit` Git hook via `src/hooks/installer.ts` (skips tracked `core.hooksPath` with a warning).
+- `hooks.ts`: wires the passive `post-commit` and `post-merge` Git hooks via `src/hooks/installer.ts` (skips tracked `core.hooksPath` with a warning).
 - `mcp.ts`: safely merges the `worklog` MCP server entry into user-global Cursor/Claude Code configs without clobbering existing keys or malformed JSON.
 - `skills.ts`: upserts the `templates/skills/SKILL.md` playbook inside HTML comment markers (`<!-- >>> worklog-skill-start -->` ... `<!-- <<< worklog-skill-end -->`).
 

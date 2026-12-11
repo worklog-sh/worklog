@@ -44,13 +44,15 @@ describe('buildHandoffView', () => {
     expect(view.budget.usedChars).toBe(codePointLength(view.markdown));
   });
 
-  it('respects --limit and omits the Next step section when nextStep is null', async () => {
+  it('respects --limit, reports accurate omitted count, and omits Next step when nextStep is null', async () => {
     const storage = await createStorage();
     for (let index = 0; index < 8; index += 1) {
       await seed(storage, { thread: 't1', summary: `Step ${index}`, at: hoursAgo(20 - index) });
     }
     const view = await buildHandoffView(storage, { threadId: 't1' }, { limit: 2 }, NOW);
     expect(view.checkpoints.map(({ summary }) => summary)).toEqual(['Step 6', 'Step 5']);
+    expect(view.omittedCheckpoints).toBe(5);
+    expect(view.markdown).toContain('_5 older checkpoints omitted._');
     expect(view.markdown).not.toContain('### Next step');
     expect(view.markdown).not.toContain('null');
     expect(view.markdown).toContain('Review the latest summary above and confirm next actions with the user.');
@@ -66,7 +68,7 @@ describe('buildHandoffView', () => {
     expect(view.budget.usedChars).toBeLessThanOrEqual(HANDOFF_MAX_CHARS);
     expect(view.budget.estimatedTokens).toBeLessThanOrEqual(500);
     expect(view.markdown).toContain('### Next step\nRun the migration\n');
-    expect(view.omittedCheckpoints).toBeGreaterThan(0);
+    expect(view.omittedCheckpoints).toBe(49 - view.checkpoints.length);
     expect(view.checkpoints[0]?.summary.startsWith('48 ')).toBe(true);
     expect(view.markdown).toContain(`_${view.omittedCheckpoints} older checkpoints omitted._`);
   });
@@ -81,7 +83,8 @@ describe('buildHandoffView', () => {
     expect(view.budget.usedChars).toBeLessThanOrEqual(HANDOFF_MAX_CHARS);
     expect(view.budget.estimatedTokens).toBeLessThanOrEqual(500);
     expect(view.checkpoints).toEqual([]);
-    expect(view.omittedCheckpoints).toBe(20);
+    expect(view.omittedCheckpoints).toBe(49);
+    expect(view.markdown).toContain('_49 older checkpoints omitted._');
     expect(codePointLength(view.thread?.summary ?? '')).toBe(120);
     expect(view.markdown).toContain('### Next step\nNEXT nnn');
     expect(codePointLength(view.thread?.nextStep ?? '')).toBeGreaterThan(1200);

@@ -46,23 +46,22 @@ afterEach(async () => {
 });
 
 describe('hook installer', () => {
-  it('installs post-commit into a fresh repo with executable permissions', async () => {
+  it('installs post-commit and post-merge into a fresh repo with executable permissions', async () => {
     const repo = await initRepo();
     const res = await installHooks(repo);
 
-    expect(res.results).toHaveLength(1);
-    expect(res.results[0]?.action).toBe('created');
-
-    const hookPath = res.results[0]?.path ?? '';
-    const content = await fs.readFile(hookPath, 'utf8');
-    const stat = await fs.stat(hookPath);
-
-    expect(content.startsWith('#!/bin/sh\n')).toBe(true);
-    expect(content).toContain(HOOK_START_MARKER);
-    expect(content).toContain(HOOK_END_MARKER);
-    expect(content).toContain('worklog add');
-    if (process.platform !== 'win32') {
-      expect(stat.mode & 0o100).toBe(0o100);
+    expect(res.results.map((entry) => entry.hook)).toEqual(['post-commit', 'post-merge']);
+    for (const entry of res.results) {
+      expect(entry.action).toBe('created');
+      const content = await fs.readFile(entry.path, 'utf8');
+      const stat = await fs.stat(entry.path);
+      expect(content.startsWith('#!/bin/sh\n')).toBe(true);
+      expect(content).toContain(HOOK_START_MARKER);
+      expect(content).toContain(HOOK_END_MARKER);
+      expect(content).toContain('worklog add');
+      if (process.platform !== 'win32') {
+        expect(stat.mode & 0o100).toBe(0o100);
+      }
     }
   });
 
@@ -101,9 +100,11 @@ describe('hook installer', () => {
 
     const customTemplates = await makeTempDir('worklog-tpl-');
     await fs.writeFile(path.join(customTemplates, 'post-commit'), '#!/bin/sh\necho "v2"\n', 'utf8');
+    await fs.writeFile(path.join(customTemplates, 'post-merge'), '#!/bin/sh\necho "merge-v2"\n', 'utf8');
 
     const third = await installHooks(repo, { templatesDir: customTemplates });
     expect(third.results[0]?.action).toBe('updated');
+    expect(third.results[1]?.action).toBe('updated');
     const afterThird = await fs.readFile(hookPath, 'utf8');
     expect(afterThird).toContain('echo "v2"');
     expect(afterThird.split(HOOK_START_MARKER)).toHaveLength(2);

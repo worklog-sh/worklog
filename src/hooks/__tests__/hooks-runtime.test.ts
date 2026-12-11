@@ -67,20 +67,26 @@ const readCalls = async (logFile: string): Promise<string[][]> => {
   }
 };
 
-const initRepoWithHook = async (): Promise<{ readonly repo: string; readonly hookPath: string }> => {
+const initRepoWithHook = async (): Promise<{
+  readonly repo: string;
+  readonly hookPath: string;
+  readonly postMergePath: string;
+}> => {
   const repo = await makeTempDir('worklog-hook-rt-');
   git(repo, ['init', '-b', 'main']);
   git(repo, ['config', 'user.name', 'Test User']);
   git(repo, ['config', 'user.email', 'test@example.com']);
   const installed = await installHooks(repo);
-  return { repo, hookPath: installed.results[0]?.path ?? '' };
+  const hookPath = installed.results.find((entry) => entry.hook === 'post-commit')?.path ?? '';
+  const postMergePath = installed.results.find((entry) => entry.hook === 'post-merge')?.path ?? '';
+  return { repo, hookPath, postMergePath };
 };
 
 afterEach(async () => {
   while (tempDirs.length > 0) {
     const dir = tempDirs.pop();
     if (dir !== undefined) {
-      await fs.rm(dir, { recursive: true, force: true });
+      await fs.rm(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
     }
   }
 });
@@ -223,5 +229,93 @@ describe('post-commit hook runtime', () => {
     const elapsedMs = performance.now() - start;
 
     expect(elapsedMs).toBeLessThan(200);
+  });
+});
+
+describe('post-merge hook runtime', () => {
+  it('captures clean git merge --no-ff merges with --source git and --branch', async () => {
+    const { repo } = await initRepoWithHook();
+    const { binDir, logFile } = await createStubWorklog('record');
+    const env = {
+      ...process.env,
+      PATH: prependPath(binDir),
+      WORKLOG_HOOK_SYNC: '1',
+    };
+
+    await fs.writeFile(path.join(repo, 'base.txt'), 'base\n', 'utf8');
+    git(repo, ['add', 'base.txt'], env);
+    git(repo, ['commit', '-m', 'chore: base'], env);
+
+    git(repo, ['checkout', '-b', 'feat/merge-me'], env);
+    await fs.writeFile(path.join(repo, 'feature.txt'), 'feature\n', 'utf8');
+    git(repo, ['add', 'feature.txt'], env);
+    git(repo, ['commit', '-m', 'feat: mergeable change'], env);
+
+    git(repo, ['checkout', 'main'], env);
+    git(repo, ['merge', '--no-ff', 'feat/merge-me', '-m', 'Merge branch feat/merge-me'], env);
+    const mergeSha = git(repo, ['rev-parse', '--short', 'HEAD'], env);
+
+    const calls = await readCalls(logFile);
+    expect(calls[calls.length - 1]).toEqual([
+      'add',
+      `Merged: Merge branch feat/merge-me (${mergeSha})`,
+      '--source',
+      'git',
+      '--branch',
+      'main',
+    ]);
+  });
+
+  it('skips squash merges ($1=1) so HEAD is not logged before commit', async () => {
+    const { repo } = await initRepoWithHook();
+    const { binDir, logFile } = await createStubWorklog('record');
+    const env = {
+      ...process.env,
+      PATH: prependPath(binDir),
+      WORKLOG_HOOK_SYNC: '1',
+    };
+
+    await fs.writeFile(path.join(repo, 'base.txt'), 'base\n', 'utf8');
+    git(repo, ['add', 'base.txt'], { ...env, WORKLOG_SKIP_HOOKS: '1' });
+    git(repo, ['commit', '-m', 'chore: base'], { ...env, WORKLOG_SKIP_HOOKS: '1' });
+
+    git(repo, ['checkout', '-b', 'feat/squash-me'], env);
+    await fs.writeFile(path.join(repo, 'squash.txt'), 'squash\n', 'utf8');
+    git(repo, ['add', 'squash.txt'], { ...env, WORKLOG_SKIP_HOOKS: '1' });
+    git(repo, ['commit', '-m', 'feat: squash work'], { ...env, WORKLOG_SKIP_HOOKS: '1' });
+
+    git(repo, ['checkout', 'main'], env);
+    git(repo, ['merge', '--squash', 'feat/squash-me'], env);
+
+    expect(await readCalls(logFile)).toEqual([]);
+  });
+
+  it('respects WORKLOG_SKIP_HOOKS=1, exits 0 silently on failure, and finishes under 200ms', async () => {
+    const { repo, postMergePath } = await initRepoWithHook();
+    const { binDir, logFile } = await createStubWorklog('record');
+    const { binDir: failBin } = await createStubWorklog('fail');
+
+    await fs.writeFile(path.join(repo, 'base.txt'), 'base\n', 'utf8');
+    git(repo, ['add', 'base.txt']);
+    git(repo, ['commit', '-m', 'chore: base'], { ...process.env, WORKLOG_SKIP_HOOKS: '1' });
+
+    runHookDirect(postMergePath, repo, {
+      ...process.env,
+      PATH: prependPath(binDir),
+      WORKLOG_HOOK_SYNC: '1',
+      WORKLOG_SKIP_HOOKS: '1',
+    });
+    expect(await readCalls(logFile)).toEqual([]);
+
+    const output = runHookDirect(postMergePath, repo, {
+      ...process.env,
+      PATH: prependPath(failBin),
+      WORKLOG_HOOK_SYNC: '1',
+    });
+    expect(output).toBe('');
+
+    const start = performance.now();
+    runHookDirect(postMergePath, repo, { ...process.env, PATH: prependPath(binDir) });
+    expect(performance.now() - start).toBeLessThan(200);
   });
 });

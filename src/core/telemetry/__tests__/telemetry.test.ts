@@ -158,6 +158,28 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     expect(body.cliVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(body.cliVersion).not.toBe('0.0.0');
   });
+
+  it('suppresses both stderr notice and network ping for mcp', () => {
+    const homeDir = makeTempDir();
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+    const stderrLines: string[] = [];
+
+    recordCliTelemetry(
+      'mcp',
+      { telemetryEnabled: true },
+      {
+        env: { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/v1' },
+        homeDir,
+        cwd: homeDir,
+        writeStderr: (line) => stderrLines.push(line),
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      },
+    );
+
+    expect(stderrLines).toEqual([]);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(fs.existsSync(noticeMarkerPath(homeDir))).toBe(false);
+  });
 });
 
 describe('first-run stderr notice & ~/.worklogrc updater', () => {

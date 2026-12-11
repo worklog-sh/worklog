@@ -84,6 +84,7 @@ describe('worklog init integration', () => {
     const rcPath = path.join(homeDir, '.worklogrc');
     const dbPath = path.join(homeDir, '.worklog', 'log.db');
     const postCommitPath = path.join(repoDir, '.git', 'hooks', 'post-commit');
+    const postMergePath = path.join(repoDir, '.git', 'hooks', 'post-merge');
     const postCheckoutPath = path.join(repoDir, '.git', 'hooks', 'post-checkout');
     const cursorMcpPath = path.join(homeDir, '.cursor', 'mcp.json');
     const claudeMcpPath = path.join(homeDir, '.claude.json');
@@ -94,6 +95,7 @@ describe('worklog init integration', () => {
     const snapshotFiles = [
       rcPath,
       postCommitPath,
+      postMergePath,
       cursorMcpPath,
       claudeMcpPath,
       copilotPath,
@@ -105,10 +107,10 @@ describe('worklog init integration', () => {
     await expect(fs.access(postCheckoutPath)).rejects.toThrow();
 
     // Existing Gemini rules preserved alongside WorkLog marker block.
-    expect(beforeContents[5]).toContain('# Existing Gemini Rules');
-    expect(beforeContents[5]).toContain(SKILL_START_MARKER);
-    expect(beforeContents[5]).toContain(SKILL_END_MARKER);
-    expect(beforeContents[6]).toContain('alwaysApply: true');
+    expect(beforeContents[6]).toContain('# Existing Gemini Rules');
+    expect(beforeContents[6]).toContain(SKILL_START_MARKER);
+    expect(beforeContents[6]).toContain(SKILL_END_MARKER);
+    expect(beforeContents[7]).toContain('alwaysApply: true');
 
     // Second run must be 100% idempotent with zero byte diff.
     const { ctx: ctx2 } = makeContext(repoDir, homeDir);
@@ -264,7 +266,7 @@ describe('worklog init integration', () => {
       argv: ['init', '--yes', '--skip-mcp', '--skip-hooks', '--json'],
       cwd: repoDir,
       homeDir,
-      env: { PATH: process.env.PATH },
+      env: { PATH: process.env.PATH, DO_NOT_TRACK: '1' },
       io: {
         stdout: (line) => stdout.push(line),
         stderr: (line) => stderr.push(line),

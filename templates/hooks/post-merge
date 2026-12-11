@@ -1,0 +1,25 @@
+#!/bin/sh
+# WorkLog passive post-merge hook (POSIX sh).
+# Skip squash merges ($1=1): HEAD has not advanced yet; post-commit captures the squash commit.
+if [ "${WORKLOG_SKIP_HOOKS:-0}" != "1" ] && [ "${1:-0}" != "1" ] && command -v worklog >/dev/null 2>&1; then
+  wl_worklog_post_merge() {
+    WL_GIT_DIR=$(git rev-parse --git-dir 2>/dev/null) || return 0
+    if [ -d "$WL_GIT_DIR/rebase-merge" ] || [ -d "$WL_GIT_DIR/rebase-apply" ]; then
+      return 0
+    fi
+
+    SHA=$(git rev-parse --short HEAD 2>/dev/null) || return 0
+    SUBJECT=$(git log -1 --format=%s 2>/dev/null) || return 0
+    BRANCH=$(git symbolic-ref --short -q HEAD 2>/dev/null || echo "detached")
+    SUMMARY="Merged: $SUBJECT ($SHA)"
+
+    worklog add "$SUMMARY" --source git --branch "$BRANCH" >/dev/null 2>&1 || true
+  }
+
+  if [ "${WORKLOG_HOOK_SYNC:-0}" = "1" ]; then
+    (wl_worklog_post_merge) </dev/null >/dev/null 2>&1 || true
+  else
+    (wl_worklog_post_merge) </dev/null >/dev/null 2>&1 &
+  fi
+  unset -f wl_worklog_post_merge 2>/dev/null || true
+fi
