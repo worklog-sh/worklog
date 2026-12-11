@@ -166,7 +166,12 @@ const runMcpSession = async (
     });
   });
 
-  return { code, stdout, stderr, frames };
+  // Verify the entire stdout stream (including any bytes emitted during shutdown) contains only valid JSON-RPC lines.
+  const rawLines = stdout.endsWith('\n') ? stdout.slice(0, -1).split('\n') : stdout.split('\n');
+  const parsedFrames = rawLines.map((line) => JSON.parse(line) as JsonRpcFrame);
+  expect(parsedFrames).toHaveLength(expectedResponses);
+
+  return { code, stdout, stderr, frames: parsedFrames };
 };
 
 const startMockTelemetryServer = async (): Promise<{

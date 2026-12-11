@@ -2,6 +2,8 @@
 # WorkLog passive post-merge hook (POSIX sh).
 (
   [ "${WORKLOG_SKIP_HOOKS:-0}" = "1" ] && exit 0
+  # Skip squash merges ($1=1): HEAD has not advanced yet; post-commit captures the squash commit.
+  [ "${1:-0}" = "1" ] && exit 0
   command -v worklog >/dev/null 2>&1 || exit 0
 
   WL_GIT_DIR=$(git rev-parse --git-dir 2>/dev/null) || exit 0

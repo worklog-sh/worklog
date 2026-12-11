@@ -9,7 +9,7 @@ import { readOptionalFile } from './fs-utils.js';
 
 const HOOKS_LABEL = `Git hooks (${DEFAULT_HOOKS.join(', ')})`;
 const TRACKED_HOOKS_WARNING =
-  'core.hooksPath points to a Git-tracked directory; skipped to avoid dirtying git status. Add manually to post-commit: worklog add "$(git log -1 --pretty=%s)" --source git --branch "$(git rev-parse --abbrev-ref HEAD)" >/dev/null 2>&1 || true';
+  'core.hooksPath points to a Git-tracked directory; skipped to avoid dirtying git status. Add manually to post-commit/post-merge: worklog add "$(git log -1 --pretty=%s)" --source git --branch "$(git rev-parse --abbrev-ref HEAD)" >/dev/null 2>&1 || true';
 
 const defaultHooksTemplatesDir = (): string => {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'templates', 'hooks');

@@ -266,6 +266,30 @@ describe('post-merge hook runtime', () => {
     ]);
   });
 
+  it('skips squash merges ($1=1) so HEAD is not logged before commit', async () => {
+    const { repo } = await initRepoWithHook();
+    const { binDir, logFile } = await createStubWorklog('record');
+    const env = {
+      ...process.env,
+      PATH: prependPath(binDir),
+      WORKLOG_HOOK_SYNC: '1',
+    };
+
+    await fs.writeFile(path.join(repo, 'base.txt'), 'base\n', 'utf8');
+    git(repo, ['add', 'base.txt'], { ...env, WORKLOG_SKIP_HOOKS: '1' });
+    git(repo, ['commit', '-m', 'chore: base'], { ...env, WORKLOG_SKIP_HOOKS: '1' });
+
+    git(repo, ['checkout', '-b', 'feat/squash-me'], env);
+    await fs.writeFile(path.join(repo, 'squash.txt'), 'squash\n', 'utf8');
+    git(repo, ['add', 'squash.txt'], { ...env, WORKLOG_SKIP_HOOKS: '1' });
+    git(repo, ['commit', '-m', 'feat: squash work'], { ...env, WORKLOG_SKIP_HOOKS: '1' });
+
+    git(repo, ['checkout', 'main'], env);
+    git(repo, ['merge', '--squash', 'feat/squash-me'], env);
+
+    expect(await readCalls(logFile)).toEqual([]);
+  });
+
   it('respects WORKLOG_SKIP_HOOKS=1, exits 0 silently on failure, and finishes under 200ms', async () => {
     const { repo, postMergePath } = await initRepoWithHook();
     const { binDir, logFile } = await createStubWorklog('record');
