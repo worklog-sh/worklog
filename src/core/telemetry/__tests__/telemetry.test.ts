@@ -154,8 +154,7 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     );
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
-    const [url] = fetchImpl.mock.calls[0]!;
-    expect(url).toBe(DEFAULT_TELEMETRY_ENDPOINT);
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(DEFAULT_TELEMETRY_ENDPOINT);
   });
 
   it('reports exact disable reason in evaluateTelemetryStatus', () => {
