@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  DEFAULT_TELEMETRY_ENDPOINT,
   TELEMETRY_FIELDS,
   TELEMETRY_NOTICE_LINE,
   buildTelemetryPayload,
@@ -10,6 +11,7 @@ import {
   maybeShowTelemetryNotice,
   noticeMarkerPath,
   recordCliTelemetry,
+  resolveTelemetryEndpoint,
   sendTelemetry,
   updateTelemetryPreference,
 } from '../index.js';
@@ -119,13 +121,46 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
       fetchImpl: fetchImpl as unknown as typeof fetch,
     };
 
+    recordCliTelemetry('daily', { telemetryEnabled: false }, { ...baseDeps, env: {} });
     recordCliTelemetry('daily', { telemetryEnabled: false }, { ...baseDeps, env: { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { DO_NOT_TRACK: '1' } });
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { DO_NOT_TRACK: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { WORKLOG_NO_TELEMETRY: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { WORKLOG_TELEMETRY: '0', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
-    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: {} }); // empty endpoint => no-op
 
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('resolves the default collector endpoint and honors WORKLOG_TELEMETRY_ENDPOINT overrides', () => {
+    expect(DEFAULT_TELEMETRY_ENDPOINT).toBe('https://worklog-telemetry-worker.amosi.workers.dev/events');
+    expect(resolveTelemetryEndpoint({})).toBe(DEFAULT_TELEMETRY_ENDPOINT);
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: '   ' })).toBe(DEFAULT_TELEMETRY_ENDPOINT);
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/v1' })).toBe(
+      'https://telemetry.example.test/v1',
+    );
+  });
+
+  it('sends to the default collector endpoint when enabled and no env override is set', () => {
+    const homeDir = makeTempDir();
+    const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
+
+    recordCliTelemetry(
+      'daily',
+      { telemetryEnabled: true },
+      {
+        env: {},
+        homeDir,
+        cwd: homeDir,
+        platform: 'darwin',
+        arch: 'arm64',
+        nodeVersion: 'v22.15.0',
+        writeStderr: () => {},
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      },
+    );
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(DEFAULT_TELEMETRY_ENDPOINT);
   });
 
   it('reports exact disable reason in evaluateTelemetryStatus', () => {

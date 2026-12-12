@@ -23,8 +23,8 @@ export const TELEMETRY_FIELDS = [
   'nodeVersion',
 ] as const;
 
-/** Centralized telemetry collector URL; empty disables network sends until configured. */
-export const DEFAULT_TELEMETRY_ENDPOINT = '';
+/** Default public telemetry collector URL; override via WORKLOG_TELEMETRY_ENDPOINT. */
+export const DEFAULT_TELEMETRY_ENDPOINT = 'https://worklog-telemetry-worker.amosi.workers.dev/events';
 export const TELEMETRY_ENDPOINT_ENV = 'WORKLOG_TELEMETRY_ENDPOINT';
 export const TELEMETRY_TIMEOUT_MS = 400;
 export const TELEMETRY_NOTICE_FILE = '.telemetry-notice-shown';

@@ -56,6 +56,7 @@ jobs:
       - name: Run installed commands
         env:
           WORKLOG_DB_PATH: ${{ runner.temp }}/worklog-smoke/log.db
+          WORKLOG_NO_TELEMETRY: '1'
         run: |
           worklog --version
           wl --help

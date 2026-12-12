@@ -27,10 +27,10 @@ const cleanCliEnv = (homeDir: string, overrides: Record<string, string | undefin
     HOME: homeDir,
     USERPROFILE: homeDir,
     WORKLOG_DB_PATH: path.join(homeDir, 'log.db'),
+    WORKLOG_NO_TELEMETRY: '1',
   };
   delete env.WORKLOG_CONFIG;
   delete env.DO_NOT_TRACK;
-  delete env.WORKLOG_NO_TELEMETRY;
   delete env.WORKLOG_TELEMETRY;
   delete env.WORKLOG_TELEMETRY_ENDPOINT;
   for (const [key, value] of Object.entries(overrides)) {
@@ -324,26 +324,23 @@ describe('dist/bin.js', () => {
 
   it('emits 1-shot stderr telemetry notice and allowlisted payloads, and suppresses on opt-out or mcp', async () => {
     const server = await startMockTelemetryServer();
+    const telemetryEnv = { WORKLOG_NO_TELEMETRY: undefined, WORKLOG_TELEMETRY_ENDPOINT: server.url };
     try {
       // 1. Fresh HOME: daily prints notice once to stderr and sends allowlisted payload.
       const freshHome = makeTempHome();
-      const firstRun = await runBinAsync(freshHome, ['daily'], { WORKLOG_TELEMETRY_ENDPOINT: server.url });
+      const firstRun = await runBinAsync(freshHome, ['daily'], telemetryEnv);
       expect(firstRun.code).toBe(0);
       expect(firstRun.stderr).toBe(TELEMETRY_NOTICE_LINE);
       expect(firstRun.stdout).not.toContain('WorkLog collects');
       expect(fs.existsSync(noticeMarkerPath(freshHome))).toBe(true);
 
       // 2. Second run in same HOME (shorthand wl "<note>"): no stderr notice, maps to "add".
-      const secondRun = await runBinAsync(freshHome, ['secret note text', '-p', 'private-repo'], {
-        WORKLOG_TELEMETRY_ENDPOINT: server.url,
-      });
+      const secondRun = await runBinAsync(freshHome, ['secret note text', '-p', 'private-repo'], telemetryEnv);
       expect(secondRun.code).toBe(0);
       expect(secondRun.stderr).toBe('');
 
       // 2b. `worklog cloud --json` emits structured output and records `command: "cloud"`.
-      const cloudRun = await runBinAsync(freshHome, ['cloud', '--json'], {
-        WORKLOG_TELEMETRY_ENDPOINT: server.url,
-      });
+      const cloudRun = await runBinAsync(freshHome, ['cloud', '--json'], telemetryEnv);
       expect(cloudRun.code).toBe(0);
       expect(cloudRun.stderr).toBe('');
       expect(JSON.parse(cloudRun.stdout)).toMatchObject({
@@ -366,7 +363,7 @@ describe('dist/bin.js', () => {
 
       // 3. Opt-out via DO_NOT_TRACK=1, WORKLOG_NO_TELEMETRY=1, and `worklog telemetry off`: zero requests, zero notice.
       const dntHome = makeTempHome();
-      const dntRun = await runBinAsync(dntHome, ['daily'], { WORKLOG_TELEMETRY_ENDPOINT: server.url, DO_NOT_TRACK: '1' });
+      const dntRun = await runBinAsync(dntHome, ['daily'], { ...telemetryEnv, DO_NOT_TRACK: '1' });
       expect(dntRun).toMatchObject({ code: 0, stderr: '' });
       expect(fs.existsSync(noticeMarkerPath(dntHome))).toBe(false);
 
@@ -379,9 +376,9 @@ describe('dist/bin.js', () => {
       expect(fs.existsSync(noticeMarkerPath(noTelHome))).toBe(false);
 
       const rcOffHome = makeTempHome();
-      const offRun = await runBinAsync(rcOffHome, ['telemetry', 'off'], { WORKLOG_TELEMETRY_ENDPOINT: server.url });
+      const offRun = await runBinAsync(rcOffHome, ['telemetry', 'off'], telemetryEnv);
       expect(offRun).toMatchObject({ code: 0, stderr: '' });
-      const afterOff = await runBinAsync(rcOffHome, ['daily'], { WORKLOG_TELEMETRY_ENDPOINT: server.url });
+      const afterOff = await runBinAsync(rcOffHome, ['daily'], telemetryEnv);
       expect(afterOff).toMatchObject({ code: 0, stderr: '' });
       expect(fs.existsSync(noticeMarkerPath(rcOffHome))).toBe(false);
 
@@ -402,7 +399,7 @@ describe('dist/bin.js', () => {
           },
         ],
         1,
-        { WORKLOG_TELEMETRY_ENDPOINT: server.url },
+        telemetryEnv,
       );
       expect(mcpSession.code).toBe(0);
       expect(mcpSession.stderr).toBe('');
