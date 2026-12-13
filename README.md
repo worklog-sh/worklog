@@ -48,6 +48,10 @@ git commit -m "Add idempotency key check on retry handler"   # captured passivel
 
 **Morning briefing across every repo (`wl daily`)** — blockers first, threads idle `>72h` flagged `[STALE]`:
 
+<p align="center">
+  <img src="assets/demo-daily.gif" alt="WorkLog morning briefing across multiple repositories using wl daily" width="700" />
+</p>
+
 ```markdown
 # Daily briefing · 2026-04-12 · 1 blocked · 1 in progress · 0 stale
 ## billing-service
@@ -60,7 +64,11 @@ git commit -m "Add idempotency key check on retry handler"   # captured passivel
   Next: Add exponential backoff with jitter
 ```
 
-**Instant `<500`-token agent handoff (`wl handoff`)** — notice the passive commit updated the summary while keeping the sticky `next_step` intact:
+**Instant `<500`-token agent handoff (`wl handoff` & MCP)** — autonomous cross-agent context handoff across Claude Code, passive Git hooks, and Cursor with zero copy-pasting:
+
+<p align="center">
+  <img src="assets/demo-mcp.gif" alt="Autonomous cross-agent handoff from Claude Code to Git post-commit hook to Cursor IDE via WorkLog MCP" width="700" />
+</p>
 
 ```markdown
 ## WorkLog handoff: Stripe webhook retry
@@ -99,6 +107,10 @@ npx @worklog-sh/worklog init
 ### 2. Wire Your Environment (`worklog init`)
 
 Run `worklog init` from inside any Git repository. It detects your repo and installed AI tools, shows a plan, asks for confirmation in interactive terminals, and wires everything idempotently without overwriting your existing configs:
+
+<p align="center">
+  <img src="assets/demo-init.gif" alt="One-command WorkLog setup wiring SQLite, Git hooks, MCP servers, and agent skills" width="700" />
+</p>
 
 ```sh
 worklog init
