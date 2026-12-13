@@ -33,6 +33,7 @@ const baseDetected = (homeDir: string, overrides: Partial<DetectedEnvironment> =
   copilot: { detected: false },
   copilotCli: {
     detected: false,
+    displayDir: '~/.copilot',
     mcpPath: path.join(homeDir, '.copilot', 'mcp-config.json'),
     skillPath: path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md'),
   },
@@ -143,6 +144,25 @@ describe('wireSkillFiles (Copilot CLI)', () => {
     const third = await wireSkillFiles(detected, { homeDir }, {});
     expect(third.map((step) => step.status)).toEqual(['warning']);
     expect(await fs.readFile(skillPath, 'utf8')).toBe(foreign);
+
+    // A custom COPILOT_HOME is shown in the label, and a template without frontmatter falls back to a valid one.
+    const customDir = path.join(homeDir, 'custom-copilot');
+    const templatePath = path.join(homeDir, 'bare-template.md');
+    await fs.writeFile(templatePath, '# Bare playbook\n', 'utf8');
+    const custom = {
+      ...detected,
+      copilotCli: {
+        detected: true,
+        displayDir: customDir,
+        mcpPath: path.join(customDir, 'mcp-config.json'),
+        skillPath: path.join(customDir, 'skills', 'worklog', 'SKILL.md'),
+      },
+    };
+    const [customStep] = await wireSkillFiles(custom, { homeDir, skillTemplatePath: templatePath }, {});
+    expect(customStep?.target).toBe(`Copilot CLI skill (${customDir}/skills/worklog/SKILL.md)`);
+    expect(await fs.readFile(custom.copilotCli.skillPath, 'utf8')).toMatch(/^---\nname: worklog\ndescription: .+\n---\n\n/);
+    const [customMcp] = await wireMcpConfigs({ ...custom, cursor: { ...custom.cursor, detected: false }, claudeCode: { ...custom.claudeCode, detected: false } }, { dryRun: true });
+    expect(customMcp?.target).toBe(`Copilot CLI MCP (${customDir}/mcp-config.json)`);
   });
 });
 

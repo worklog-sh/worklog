@@ -188,12 +188,12 @@ const detectCopilotCli = async (
   hasBinary: boolean,
 ): Promise<DetectedCopilotCli> => {
   const copilotHome = env.COPILOT_HOME?.trim();
-  const configDir = copilotHome === undefined || copilotHome === ''
-    ? path.join(homeDir, '.copilot')
-    : path.resolve(copilotHome);
+  const isDefaultHome = copilotHome === undefined || copilotHome === '';
+  const configDir = isDefaultHome ? path.join(homeDir, '.copilot') : path.resolve(copilotHome);
 
   return {
     detected: hasBinary || await pathExists(configDir),
+    displayDir: isDefaultHome ? '~/.copilot' : configDir,
     mcpPath: path.join(configDir, 'mcp-config.json'),
     skillPath: path.join(configDir, 'skills', 'worklog', 'SKILL.md'),
   };

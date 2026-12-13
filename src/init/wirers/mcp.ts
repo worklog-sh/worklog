@@ -162,7 +162,7 @@ export const wireMcpConfigs = async (
 
   if (detected.copilotCli.detected) {
     steps.push(await wireSingleMcpTarget({
-      label: 'Copilot CLI MCP (~/.copilot/mcp-config.json)',
+      label: `Copilot CLI MCP (${detected.copilotCli.displayDir}/mcp-config.json)`,
       filePath: detected.copilotCli.mcpPath,
       entry: buildCopilotCliMcpEntry(detected.worklogOnPath),
       dryRun,

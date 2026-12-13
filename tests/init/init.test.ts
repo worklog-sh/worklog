@@ -204,6 +204,7 @@ describe('worklog init integration', () => {
     await Promise.all([fs.mkdir(homeDir), fs.mkdir(repoDir)]);
     initGitRepo(repoDir);
     await fs.mkdir(path.join(homeDir, '.cursor'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.copilot'), { recursive: true });
 
     // --dry-run writes nothing
     const dryRunCtx = makeContext(repoDir, homeDir);
@@ -215,6 +216,8 @@ describe('worklog init integration', () => {
     await expect(fs.access(path.join(homeDir, '.worklogrc'))).rejects.toThrow();
     await expect(fs.access(path.join(homeDir, '.worklog', 'log.db'))).rejects.toThrow();
     await expect(fs.access(path.join(homeDir, '.cursor', 'mcp.json'))).rejects.toThrow();
+    await expect(fs.access(path.join(homeDir, '.copilot', 'mcp-config.json'))).rejects.toThrow();
+    await expect(fs.access(path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md'))).rejects.toThrow();
     await expect(fs.access(path.join(repoDir, '.git', 'hooks', 'post-commit'))).rejects.toThrow();
 
     // --prompt --json writes nothing and emits prompt

@@ -49,6 +49,8 @@ export type DetectedCopilot = {
 
 export type DetectedCopilotCli = {
   readonly detected: boolean;
+  /** `~/.copilot`, or the resolved `COPILOT_HOME`, for user-facing labels. */
+  readonly displayDir: string;
   readonly mcpPath: string;
   readonly skillPath: string;
 };

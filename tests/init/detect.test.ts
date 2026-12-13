@@ -57,12 +57,14 @@ describe('detectEnvironment', () => {
     const fromDir = await detectEnvironment({ cwd, homeDir, env: { PATH: '' }, findBinary: noBinaries });
     expect(fromDir.copilotCli).toEqual({
       detected: true,
+      displayDir: '~/.copilot',
       mcpPath: path.join(homeDir, '.copilot', 'mcp-config.json'),
       skillPath: path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md'),
     });
 
     const fromEnv = await detectEnvironment({ cwd, homeDir, env: { PATH: '', COPILOT_HOME: customHome }, findBinary: noBinaries });
     expect(fromEnv.copilotCli.detected).toBe(true);
+    expect(fromEnv.copilotCli.displayDir).toBe(path.resolve(customHome));
     expect(fromEnv.copilotCli.mcpPath).toBe(path.join(customHome, 'mcp-config.json'));
 
     const emptyHome = path.join(root, 'empty-home');
