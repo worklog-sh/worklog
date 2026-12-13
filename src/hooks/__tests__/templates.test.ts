@@ -20,6 +20,11 @@ describe('templates', () => {
     expect(lines.length).toBeGreaterThan(20);
     expect(lines.length).toBeLessThan(150);
 
+    expect(content).toContain('get_handoff');
+    expect(content).toContain('read_logs');
+    expect(content).toContain('start_thread');
+    expect(content).toContain('switch_thread');
+    expect(content).toContain('log_checkpoint');
     expect(content).toContain('worklog handoff');
     expect(content).toContain('worklog read --active --jsonl');
     expect(content).toContain('wl start');

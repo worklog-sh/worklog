@@ -1,5 +1,5 @@
 import type { DetectedEnvironment } from './types.js';
-import { buildMcpServerEntry } from './wirers/mcp.js';
+import { buildCopilotCliMcpEntry, buildMcpServerEntry, buildVsCodeMcpEntry } from './wirers/mcp.js';
 
 const HOOK_ONE_LINER =
   'worklog add "$(git log -1 --pretty=%s)" --source git --branch "$(git rev-parse --abbrev-ref HEAD)" >/dev/null 2>&1 || true';
@@ -11,6 +11,8 @@ export const buildAgentSetupPrompt = (
 ): string => {
   const mcpEntry = buildMcpServerEntry(detected.worklogOnPath);
   const mcpJson = JSON.stringify({ mcpServers: { worklog: mcpEntry } }, null, 2);
+  const vsCodeMcpJson = JSON.stringify({ servers: { worklog: buildVsCodeMcpEntry(detected.worklogOnPath) } }, null, 2);
+  const copilotCliMcpJson = JSON.stringify({ mcpServers: { worklog: buildCopilotCliMcpEntry(detected.worklogOnPath) } }, null, 2);
 
   const hookGuidance = !detected.git.inRepo
     ? '- This directory is not a Git repository yet. Once initialized, run `worklog init --yes` inside the repo to wire the passive `post-commit` hook.'
@@ -31,13 +33,25 @@ export const buildAgentSetupPrompt = (
     mcpJson,
     '```',
     '',
+    'For VS Code Copilot (`User/mcp.json` or `.vscode/mcp.json`), merge under `"servers"` instead:',
+    '',
+    '```json',
+    vsCodeMcpJson,
+    '```',
+    '',
+    'For GitHub Copilot CLI (`~/.copilot/mcp-config.json`), include `type` and `tools`:',
+    '',
+    '```json',
+    copilotCliMcpJson,
+    '```',
+    '',
     '## 2. Configure the Passive `post-commit` Git Hook',
     '',
     hookGuidance,
     '',
     '## 3. Add the WorkLog Agent Playbook to Your Rules File',
     '',
-    'Place the following instructions into your agent\'s rules/instructions file (for example: `AGENTS.md`, `CLAUDE.md`, `.windsurfrules`, `.clinerules`, or your editor\'s custom instructions):',
+    'Place the following instructions into your agent\'s rules/instructions file (for example: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `~/.copilot/skills/worklog/SKILL.md`, `.windsurfrules`, `.clinerules`, or your editor\'s custom instructions):',
     '',
     '```markdown',
     skillBody.trim(),

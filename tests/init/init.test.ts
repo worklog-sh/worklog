@@ -53,23 +53,25 @@ afterEach(async () => {
 });
 
 describe('worklog init integration', () => {
-  it('sets up fresh Git repo + all 4 tools, is 100% idempotent on 2nd run, and finishes under 2s', async () => {
+  it('sets up fresh Git repo + all 5 tools, is 100% idempotent on 2nd run, and finishes under 2s', async () => {
     const root = await makeTempDir();
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
     await Promise.all([fs.mkdir(homeDir), fs.mkdir(repoDir)]);
     initGitRepo(repoDir);
 
-    // Simulate all 4 tools present.
+    // Simulate all 5 tools present (including VS Code Copilot extension).
     await fs.mkdir(path.join(homeDir, '.cursor'), { recursive: true });
     await fs.mkdir(path.join(homeDir, '.claude'), { recursive: true });
-    await fs.mkdir(path.join(repoDir, '.github'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.copilot'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.vscode', 'extensions', 'github.copilot-1.0.0'), { recursive: true });
     await fs.writeFile(path.join(repoDir, 'GEMINI.md'), '# Existing Gemini Rules\n', 'utf8');
 
     const { ctx, stdout } = makeContext(repoDir, homeDir);
     const startMs = performance.now();
     const first = await runInitCommand(ctx, parsed({ yes: true }), {
       isTty: false,
+      platform: 'linux',
       findBinary: async (name) => (name === 'worklog' ? '/usr/local/bin/worklog' : null),
     });
     const elapsedMs = performance.now() - startMs;
@@ -88,9 +90,12 @@ describe('worklog init integration', () => {
     const postCheckoutPath = path.join(repoDir, '.git', 'hooks', 'post-checkout');
     const cursorMcpPath = path.join(homeDir, '.cursor', 'mcp.json');
     const claudeMcpPath = path.join(homeDir, '.claude.json');
+    const vsCodeMcpPath = path.join(homeDir, '.config', 'Code', 'User', 'mcp.json');
     const copilotPath = path.join(repoDir, '.github', 'copilot-instructions.md');
     const geminiPath = path.join(repoDir, 'GEMINI.md');
     const cursorRulePath = path.join(repoDir, '.cursor', 'rules', 'worklog.mdc');
+    const copilotCliMcpPath = path.join(homeDir, '.copilot', 'mcp-config.json');
+    const copilotCliSkillPath = path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md');
 
     const snapshotFiles = [
       rcPath,
@@ -98,24 +103,32 @@ describe('worklog init integration', () => {
       postMergePath,
       cursorMcpPath,
       claudeMcpPath,
+      vsCodeMcpPath,
       copilotPath,
       geminiPath,
       cursorRulePath,
+      copilotCliMcpPath,
+      copilotCliSkillPath,
     ];
     const beforeContents = await Promise.all(snapshotFiles.map((f) => fs.readFile(f, 'utf8')));
     await expect(fs.access(dbPath)).resolves.toBeUndefined();
     await expect(fs.access(postCheckoutPath)).rejects.toThrow();
 
-    // Existing Gemini rules preserved alongside WorkLog marker block.
-    expect(beforeContents[6]).toContain('# Existing Gemini Rules');
-    expect(beforeContents[6]).toContain(SKILL_START_MARKER);
-    expect(beforeContents[6]).toContain(SKILL_END_MARKER);
-    expect(beforeContents[7]).toContain('alwaysApply: true');
+    // Existing Gemini rules preserved alongside WorkLog marker block; VS Code MCP uses "servers".
+    expect(beforeContents[5]).toContain('"servers"');
+    expect(beforeContents[5]).toContain('"type": "stdio"');
+    expect(beforeContents[7]).toContain('# Existing Gemini Rules');
+    expect(beforeContents[7]).toContain(SKILL_START_MARKER);
+    expect(beforeContents[7]).toContain(SKILL_END_MARKER);
+    expect(beforeContents[8]).toContain('alwaysApply: true');
+    expect(beforeContents[9]).toContain('"tools": [');
+    expect(beforeContents[10]).toMatch(/^---\nname: worklog\n/);
 
     // Second run must be 100% idempotent with zero byte diff.
     const { ctx: ctx2 } = makeContext(repoDir, homeDir);
     const second = await runInitCommand(ctx2, parsed({ yes: true }), {
       isTty: false,
+      platform: 'linux',
       findBinary: async (name) => (name === 'worklog' ? '/usr/local/bin/worklog' : null),
     });
 
@@ -197,17 +210,24 @@ describe('worklog init integration', () => {
     await Promise.all([fs.mkdir(homeDir), fs.mkdir(repoDir)]);
     initGitRepo(repoDir);
     await fs.mkdir(path.join(homeDir, '.cursor'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.copilot'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.vscode', 'extensions', 'github.copilot-1.0.0'), { recursive: true });
 
     // --dry-run writes nothing
     const dryRunCtx = makeContext(repoDir, homeDir);
     const dryRes = await runInitCommand(dryRunCtx.ctx, parsed({ 'dry-run': true }), {
       isTty: false,
+      platform: 'linux',
       findBinary: async () => null,
     });
     expect(dryRes.dryRun).toBe(true);
     await expect(fs.access(path.join(homeDir, '.worklogrc'))).rejects.toThrow();
     await expect(fs.access(path.join(homeDir, '.worklog', 'log.db'))).rejects.toThrow();
     await expect(fs.access(path.join(homeDir, '.cursor', 'mcp.json'))).rejects.toThrow();
+    await expect(fs.access(path.join(homeDir, '.config', 'Code', 'User', 'mcp.json'))).rejects.toThrow();
+    await expect(fs.access(path.join(homeDir, '.copilot', 'mcp-config.json'))).rejects.toThrow();
+    await expect(fs.access(path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md'))).rejects.toThrow();
+    await expect(fs.access(path.join(repoDir, '.github', 'copilot-instructions.md'))).rejects.toThrow();
     await expect(fs.access(path.join(repoDir, '.git', 'hooks', 'post-commit'))).rejects.toThrow();
 
     // --prompt --json writes nothing and emits prompt
@@ -276,7 +296,7 @@ describe('worklog init integration', () => {
     expect(exitCode).toBe(0);
     expect(stderr).toEqual([]);
     const parsedOut = JSON.parse(stdout.join('\n')) as { steps: WireStepResult[] };
-    const geminiStep = parsedOut.steps.find((s) => s.category === 'skills');
+    const geminiStep = parsedOut.steps.find((s) => s.category === 'skills' && s.target.startsWith('Gemini'));
     expect(geminiStep?.target).toBe('Gemini instructions (GEMINI.md)');
     expect(geminiStep?.status).toBe('wired');
   });
