@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.resolve(SRC_ROOT, '..');
-const SKILLS_ROOT = path.join(REPO_ROOT, '.github', 'skills');
+const GITHUB_ROOT = path.join(REPO_ROOT, '.github');
+const SKILLS_ROOT = path.join(GITHUB_ROOT, 'skills');
 const ALLOWED_SQLITE_DIR = path.join(SRC_ROOT, 'storage', 'sqlite');
 
 const DRIVER_IMPORT = /\bfrom\s+['"](better-sqlite3|node:sqlite|sqlite3)['"]|import\(\s*['"](better-sqlite3|node:sqlite|sqlite3)['"]\s*\)/;
@@ -51,6 +52,11 @@ const importedTopLayers = (file: string): string[] => {
 };
 
 const toPosix = (value: string): string => value.split(path.sep).join('/');
+
+// GitHub renders .github/README.md ahead of root README.md, so .github uses OVERVIEW.md instead.
+const folderDocPath = (dir: string): string => {
+  return path.join(dir, dir === GITHUB_ROOT ? 'OVERVIEW.md' : 'README.md');
+};
 
 describe('architecture', () => {
   it('imports the SQLite driver only from src/storage/sqlite', () => {
@@ -118,23 +124,23 @@ describe('architecture', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('requires every folder to have a README.md (or SKILL.md for skills) within the line budget', () => {
+  it('requires every folder to have a README.md (OVERVIEW.md in .github, SKILL.md in skills) within the line budget', () => {
     const missing: string[] = [];
     const oversized: string[] = [];
 
     for (const dir of repoDirectories(REPO_ROOT)) {
       const isSkillFolder = path.dirname(dir) === SKILLS_ROOT;
-      const readmePath = path.join(dir, 'README.md');
+      const docPath = folderDocPath(dir);
       const skillPath = path.join(dir, 'SKILL.md');
-      const hasDoc = fs.existsSync(readmePath) || (isSkillFolder && fs.existsSync(skillPath));
+      const hasDoc = fs.existsSync(docPath) || (isSkillFolder && fs.existsSync(skillPath));
       if (!hasDoc) {
         missing.push(toPosix(path.relative(REPO_ROOT, dir)) || '.');
         continue;
       }
-      if (dir !== REPO_ROOT && fs.existsSync(readmePath)) {
-        const lines = fs.readFileSync(readmePath, 'utf8').trimEnd().split(/\r?\n/).length;
+      if (dir !== REPO_ROOT && fs.existsSync(docPath)) {
+        const lines = fs.readFileSync(docPath, 'utf8').trimEnd().split(/\r?\n/).length;
         if (lines > MAX_FOLDER_README_LINES) {
-          oversized.push(`${toPosix(path.relative(REPO_ROOT, readmePath))} (${lines} lines)`);
+          oversized.push(`${toPosix(path.relative(REPO_ROOT, docPath))} (${lines} lines)`);
         }
       }
     }
@@ -143,23 +149,27 @@ describe('architecture', () => {
     expect(oversized).toEqual([]);
   });
 
-  it('lists every direct non-test child folder in its parent README.md', () => {
+  it('forbids .github/README.md so GitHub renders the root README.md on the repository page', () => {
+    expect(fs.existsSync(path.join(GITHUB_ROOT, 'README.md'))).toBe(false);
+  });
+
+  it('lists every direct non-test child folder in its parent folder doc', () => {
     const missingEntries: string[] = [];
 
     for (const dir of repoDirectories(REPO_ROOT)) {
-      const readmePath = path.join(dir, 'README.md');
-      if (!fs.existsSync(readmePath)) {
+      const docPath = folderDocPath(dir);
+      if (!fs.existsSync(docPath)) {
         continue;
       }
-      const content = fs.readFileSync(readmePath, 'utf8');
+      const content = fs.readFileSync(docPath, 'utf8');
       const childDirs = fs.readdirSync(dir, { withFileTypes: true })
         .filter((entry) => entry.isDirectory() && !IGNORED_DIRS.has(entry.name) && !NON_INDEXED_CHILD_DIRS.has(entry.name))
         .map((entry) => entry.name);
 
       for (const child of childDirs) {
         if (!content.includes(`${child}/`)) {
-          const relReadme = toPosix(path.relative(REPO_ROOT, readmePath));
-          missingEntries.push(`${relReadme} missing ${child}/`);
+          const relDoc = toPosix(path.relative(REPO_ROOT, docPath));
+          missingEntries.push(`${relDoc} missing ${child}/`);
         }
       }
     }
