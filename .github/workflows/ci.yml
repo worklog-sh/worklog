@@ -25,6 +25,7 @@ jobs:
           cache: npm
       # better-sqlite3 bundles prebuilt binaries; skip npm 10's implicit node-gyp rebuild.
       - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
       - run: npm run typecheck
       - run: npm test
 

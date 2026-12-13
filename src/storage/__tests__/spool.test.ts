@@ -200,4 +200,35 @@ describe('checkpoint spool', () => {
       await opened.storage.close();
     }
   });
+
+  it('quarantines oversized or symlink spool files and applies sanitizeText on replay', async () => {
+    const spool = createCheckpointSpool(spoolDir);
+    await spool.enqueue({
+      version: 2,
+      command: {
+        ...record('raw-secret', '2025-01-02T00:00:00.000Z').command,
+        checkpoint: {
+          ...record('raw-secret', '2025-01-02T00:00:00.000Z').command.checkpoint,
+          summary: 'SECRET_TOKEN',
+        },
+      },
+    });
+    fs.writeFileSync(path.join(spoolDir, 'oversized.json'), 'x'.repeat(70_000));
+    const outside = path.join(directory, 'outside.json');
+    fs.writeFileSync(outside, JSON.stringify(record('sym', '2025-01-03T00:00:00.000Z')));
+    if (process.platform !== 'win32') {
+      fs.symlinkSync(outside, path.join(spoolDir, 'symlink.json'));
+    }
+
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    const res = await spool.replay(storage, {
+      sanitizeText: (text) => text.replace(/SECRET_TOKEN/g, '[REDACTED]'),
+    });
+
+    expect(res.applied).toBe(1);
+    expect(res.quarantined).toBe(process.platform === 'win32' ? 1 : 2);
+    expect((await storage.getCheckpointById('raw-secret'))?.summary).toBe('[REDACTED]');
+    expect(await storage.getCheckpointById('sym')).toBeNull();
+  });
 });

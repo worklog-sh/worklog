@@ -8,8 +8,9 @@ import { UnknownProjectError } from '../project.js';
 import { createStorage, hoursAgo, NOW, seed } from './fixtures.js';
 
 describe('clip and estimateTokens', () => {
-  it('collapses whitespace and ends shortened text with an ellipsis', () => {
+  it('collapses whitespace, strips ANSI/Bidi/tag chars, and ends shortened text with an ellipsis', () => {
     expect(clip('  a \n b  ', 10)).toBe('a b');
+    expect(clip('hi \x1b[31mred\x1b[0m \x1b]8;;https://evil.test\x07x\x1b]8;;\x07 \u202Ey\u{E0041}', 30)).toBe('hi red x y');
     expect(clip('abcdefghij', 5)).toBe('abcd…');
     expect(codePointLength(clip('😀'.repeat(10), 5))).toBe(5);
     expect(estimateTokens('abcde')).toBe(2);

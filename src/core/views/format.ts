@@ -1,4 +1,4 @@
-import { clip } from './budget.js';
+import { clip, singleLine } from './budget.js';
 import { formatAge, formatTimestamp, shortId } from './time.js';
 import type { DailyView, HandoffView, ReadView, RecapView, ThreadView } from './types.js';
 
@@ -21,7 +21,10 @@ const textOr = (text: string | null, fallback: string, max: number): string => {
   return text === null || text.trim() === '' ? fallback : clip(text, max);
 };
 
-const projectLabel = (name: string, id: string): string => (name === id ? name : `${name} (\`${id}\`)`);
+const projectLabel = (name: string, id: string): string => {
+  const safeName = singleLine(name);
+  return safeName === id ? safeName : `${safeName} (\`${id}\`)`;
+};
 
 export const renderReadMarkdown = (view: ReadView): string => {
   const scope = [
@@ -40,9 +43,9 @@ export const renderReadMarkdown = (view: ReadView): string => {
     ].join(' ');
     const nextStep = thread.nextStep?.trim();
     const active = thread.active ? '* ' : '';
-    const branch = thread.branch === null ? '' : ` · ${thread.branch}`;
+    const branch = thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`;
     return [
-      `- ${active}${flags} ${thread.projectName} · ${clip(thread.title, 80)}${branch} · ${formatTimestamp(thread.updatedAt)} · ${shortId(thread.id)}`,
+      `- ${active}${flags} ${singleLine(thread.projectName)} · ${clip(thread.title, 80)}${branch} · ${formatTimestamp(thread.updatedAt)} · ${shortId(thread.id)}`,
       `  summary: ${textOr(thread.summary, NO_SUMMARY, READ_TEXT_MAX)}`,
       ...(nextStep === undefined || nextStep === '' ? [] : [`  next: ${clip(nextStep, READ_TEXT_MAX)}`]),
     ];
@@ -69,7 +72,7 @@ export const renderDailyMarkdown = (view: DailyView, now: Date): string => {
     ...project.threads.flatMap((thread) => {
       const nextStep = thread.nextStep?.trim();
       return [
-        `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${thread.branch}`} · updated ${formatTimestamp(thread.updatedAt)} (${formatAge(thread.updatedAt, now)})`,
+        `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`} · updated ${formatTimestamp(thread.updatedAt)} (${formatAge(thread.updatedAt, now)})`,
         `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
         ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, DAILY_TEXT_MAX)}`]),
       ];
@@ -105,8 +108,8 @@ export const renderRecapMarkdown = (view: RecapView): string => {
       : [
           '### Completed',
           ...project.completed.flatMap((thread) => [
-            `- [COMPLETED] ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${thread.branch}`} · ${plural(thread.checkpointCount, 'checkpoint')}`,
-            ...(thread.highlights.length === 0 ? [] : [`  Highlights: ${thread.highlights.join('; ')}`]),
+            `- [COMPLETED] ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`} · ${plural(thread.checkpointCount, 'checkpoint')}`,
+            ...(thread.highlights.length === 0 ? [] : [`  Highlights: ${thread.highlights.map(singleLine).join('; ')}`]),
           ]),
         ];
     const activeLines = project.active.length === 0
@@ -116,7 +119,7 @@ export const renderRecapMarkdown = (view: RecapView): string => {
           ...project.active.flatMap((thread) => {
             const nextStep = thread.nextStep?.trim();
             return [
-              `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${thread.branch}`} · ${plural(thread.checkpointCount, 'checkpoint')}`,
+              `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`} · ${plural(thread.checkpointCount, 'checkpoint')}`,
               `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
               ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, DAILY_TEXT_MAX)}`]),
             ];

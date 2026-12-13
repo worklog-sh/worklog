@@ -19,6 +19,7 @@ import {
 } from './validation.js';
 
 export const MAX_SPOOL_FILES = 1000;
+export const MAX_SPOOL_FILE_BYTES = 65_536;
 export const DEFAULT_REPLAY_LIMIT = 500;
 const SPOOL_EXTENSION = '.json';
 const LEGACY_PROJECT_KEY = 'legacy-project';
@@ -54,6 +55,8 @@ export type SpoolReplayResult = {
 export type SpoolReplayOptions = {
   /** Maximum records applied per replay. Defaults to 500. */
   maxRecords?: number;
+  /** Optional text sanitizer (e.g. redactor) applied to spooled text before storage. */
+  sanitizeText?: (text: string) => string;
 };
 
 export type CheckpointSpool = {
@@ -268,12 +271,70 @@ const applyLegacyRecord = async (storage: StorageAdapter, record: LegacySpoolRec
   });
 };
 
-const applyRecord = async (storage: StorageAdapter, record: AnySpoolRecord): Promise<void> => {
+const sanitizeRecord = (
+  record: AnySpoolRecord,
+  sanitizeText?: (text: string) => string,
+): AnySpoolRecord => {
+  if (sanitizeText === undefined) {
+    return record;
+  }
   if (record.version === 1) {
-    await applyLegacyRecord(storage, record);
+    return {
+      ...record,
+      ...(record.thread === undefined ? {} : {
+        thread: {
+          ...record.thread,
+          title: sanitizeText(record.thread.title),
+          ...(record.thread.branch === undefined ? {} : { branch: sanitizeText(record.thread.branch) }),
+        },
+      }),
+      checkpoint: {
+        ...record.checkpoint,
+        summary: sanitizeText(record.checkpoint.summary),
+        ...(record.checkpoint.nextStep === undefined ? {} : { nextStep: sanitizeText(record.checkpoint.nextStep) }),
+        ...(record.checkpoint.branch === undefined ? {} : { branch: sanitizeText(record.checkpoint.branch) }),
+      },
+    };
+  }
+  const { command } = record;
+  return {
+    version: 2,
+    command: {
+      ...command,
+      checkpoint: {
+        ...command.checkpoint,
+        summary: sanitizeText(command.checkpoint.summary),
+        ...(command.checkpoint.nextStep === undefined ? {} : { nextStep: sanitizeText(command.checkpoint.nextStep) }),
+        ...(command.checkpoint.branch === undefined ? {} : { branch: sanitizeText(command.checkpoint.branch) }),
+      },
+      target: command.target.kind === 'resolve'
+        ? {
+            ...command.target,
+            project: {
+              ...command.target.project,
+              displayName: sanitizeText(command.target.project.displayName),
+            },
+            newThread: {
+              ...command.target.newThread,
+              title: sanitizeText(command.target.newThread.title),
+            },
+          }
+        : command.target,
+    },
+  };
+};
+
+const applyRecord = async (
+  storage: StorageAdapter,
+  record: AnySpoolRecord,
+  sanitizeText?: (text: string) => string,
+): Promise<void> => {
+  const safeRecord = sanitizeRecord(record, sanitizeText);
+  if (safeRecord.version === 1) {
+    await applyLegacyRecord(storage, safeRecord);
     return;
   }
-  await storage.recordCheckpoint(record.command);
+  await storage.recordCheckpoint(safeRecord.command);
 };
 
 type SpoolEntry = { readonly file: string; readonly record: AnySpoolRecord };
@@ -322,9 +383,15 @@ export const createCheckpointSpool = (directory: string): CheckpointSpool => {
     const entries: SpoolEntry[] = [];
     const invalid: string[] = [];
     for (const file of files) {
+      const filePath = path.join(directory, file);
       let content: string;
       try {
-        content = await fs.readFile(path.join(directory, file), 'utf8');
+        const stat = await fs.lstat(filePath);
+        if (stat.isSymbolicLink() || !stat.isFile() || stat.size > MAX_SPOOL_FILE_BYTES) {
+          invalid.push(file);
+          continue;
+        }
+        content = await fs.readFile(filePath, 'utf8');
       } catch (error) {
         if (isMissingFileError(error)) {
           continue;
@@ -390,7 +457,7 @@ export const createCheckpointSpool = (directory: string): CheckpointSpool => {
 
         for (const { file, record } of entries.slice(0, maxRecords)) {
           try {
-            await applyRecord(storage, record);
+            await applyRecord(storage, record, options.sanitizeText);
             await remove(file);
             result.applied += 1;
           } catch (error) {

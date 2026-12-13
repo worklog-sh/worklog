@@ -14,7 +14,7 @@ export type HookAction =
   | 'deleted'
   | 'skipped';
 
-export type HookSkipReason = 'tracked-hooks-path';
+export type HookSkipReason = 'tracked-hooks-path' | 'unsafe-hook-path';
 
 export type InstallHooksOptions = {
   readonly hooks?: readonly HookName[];

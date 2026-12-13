@@ -12,3 +12,4 @@ Idempotent setup wirers invoked by `src/init/index.ts`.
 - Every wirer must support `dryRun: true` with zero filesystem or database writes.
 - Never import SQLite here; always initialize storage through `openApp`.
 - Never overwrite malformed JSON or unbalanced marker blocks; emit a `warning` step instead.
+- Never follow symlinks or write outside the target root; preserve or clamp private config permissions (`0o600`).

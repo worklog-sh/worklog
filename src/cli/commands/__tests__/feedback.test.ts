@@ -68,6 +68,12 @@ describe('worklog feedback', () => {
     });
     expect(openUrlInBrowser('https://example.test', { env: {}, platform: 'darwin', spawnImpl: throwingSpawn })).toBe(false);
 
+    const mockSpawn = vi.fn();
+    expect(openUrlInBrowser('file:///etc/passwd', { env: {}, platform: 'darwin', spawnImpl: mockSpawn })).toBe(false);
+    expect(openUrlInBrowser('javascript:alert(1)', { env: {}, platform: 'darwin', spawnImpl: mockSpawn })).toBe(false);
+    expect(openUrlInBrowser('https://example.test\n--bad', { env: {}, platform: 'darwin', spawnImpl: mockSpawn })).toBe(false);
+    expect(mockSpawn).not.toHaveBeenCalled();
+
     const out: string[] = [];
     const url = runFeedbackCommand(
       { env: {}, io: { stdout: (l) => out.push(l), stderr: () => {} } },

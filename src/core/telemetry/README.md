@@ -13,3 +13,4 @@ Anonymous, opt-out CLI usage telemetry (`WL-20`, `WL-21`).
 **Rules**
 - Never collect or transmit repo names, project names, paths, summaries, branches, flags, or user IDs.
 - Never block, throw, or write to `stdout` (especially under `worklog mcp`).
+- Validate `WORKLOG_TELEMETRY_ENDPOINT` (https-only except loopback, no credentials or private LAN/metadata hosts) and disable HTTP redirects (`redirect: 'error'`).

@@ -1,6 +1,7 @@
 import type { StorageAdapter } from '../storage/contracts.js';
 import { archiveStaleCompletedThreads } from './archive.js';
 import type { WorkLogConfig } from './config/index.js';
+import { redactText } from './redaction/index.js';
 import { createThreadService, type ThreadService } from './thread-service.js';
 
 export type AppContext = {
@@ -22,7 +23,10 @@ export const openApp = async (
   const now = options.now ?? (() => new Date());
   // Lazy import keeps --help/--version fast without eagerly loading SQLite.
   const { openStorage } = await import('../storage/open.js');
-  const { storage } = await openStorage({ type: 'sqlite', dbPath: config.dbPath });
+  const { storage } = await openStorage(
+    { type: 'sqlite', dbPath: config.dbPath },
+    { sanitizeText: redactText },
+  );
   try {
     await archiveStaleCompletedThreads(storage, now(), config.archiveAfterDays);
   } catch (error) {

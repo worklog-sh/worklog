@@ -37,10 +37,47 @@ export const resolveBusyTimeout = (busyTimeoutMs: number | undefined): number =>
 };
 
 export const ensureDatabaseDirectory = (resolvedPath: string): void => {
+  const dir = path.dirname(resolvedPath);
   try {
-    fs.mkdirSync(path.dirname(resolvedPath), { recursive: true, mode: 0o700 });
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (process.platform !== 'win32' && path.basename(dir) === '.worklog') {
+      const stat = fs.lstatSync(dir);
+      if (stat.isDirectory() && !stat.isSymbolicLink() && (stat.mode & 0o077) !== 0) {
+        fs.chmodSync(dir, 0o700);
+      }
+    }
   } catch (cause) {
     throw new ConnectionError('Unable to create the WorkLog data directory.', { cause });
+  }
+};
+
+/** Pre-creates a missing database file with 0o600 to close the open-to-chmod TOCTOU window. */
+export const ensurePrivateDatabaseFile = (resolvedPath: string): void => {
+  if (process.platform === 'win32' || resolvedPath === MEMORY_DB_PATH) {
+    return;
+  }
+  try {
+    const fd = fs.openSync(resolvedPath, 'ax', 0o600);
+    fs.closeSync(fd);
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (code !== 'EEXIST') {
+      throw new ConnectionError('Unable to open the WorkLog database file.', { cause: error });
+    }
+  }
+};
+
+const restrictSingleFileMode = (filePath: string): void => {
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (stat.isFile() && !stat.isSymbolicLink() && (stat.mode & 0o777) !== 0o600) {
+      fs.chmodSync(filePath, 0o600);
+    }
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (code !== 'ENOENT') {
+      throw error;
+    }
   }
 };
 
@@ -48,5 +85,7 @@ export const restrictDatabaseFileMode = (resolvedPath: string): void => {
   if (process.platform === 'win32' || resolvedPath === MEMORY_DB_PATH) {
     return;
   }
-  fs.chmodSync(resolvedPath, 0o600);
+  restrictSingleFileMode(resolvedPath);
+  restrictSingleFileMode(`${resolvedPath}-wal`);
+  restrictSingleFileMode(`${resolvedPath}-shm`);
 };

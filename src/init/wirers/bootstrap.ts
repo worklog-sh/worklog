@@ -7,7 +7,9 @@ import {
 } from '../../core/config/schema.js';
 import { loadConfig as defaultLoadConfig, openApp as defaultOpenApp } from '../../core/index.js';
 import type { InitOptions, InitRuntime, WireStepResult } from '../types.js';
-import { writeFileAtomic } from './fs-utils.js';
+import { checkSafeTargetPath, writeFileAtomic } from './fs-utils.js';
+
+const PRIVATE_RC_MODE = 0o600;
 
 const DEFAULT_RC_CONTENT = `${JSON.stringify(
   {
@@ -70,16 +72,27 @@ export const wireBootstrap = async (
   const steps: WireStepResult[] = [];
 
   if (!rcExisted) {
-    if (!dryRun) {
-      await writeFileAtomic(rcPath, DEFAULT_RC_CONTENT);
+    const rcSafety = await checkSafeTargetPath(rcPath);
+    if (!rcSafety.safe) {
+      steps.push({
+        category: 'config',
+        target: `Config (${rcDisplay})`,
+        path: rcPath,
+        status: 'warning',
+        detail: rcSafety.reason,
+      });
+    } else {
+      if (!dryRun) {
+        await writeFileAtomic(rcPath, DEFAULT_RC_CONTENT, { maxMode: PRIVATE_RC_MODE });
+      }
+      steps.push({
+        category: 'config',
+        target: `Config (${rcDisplay})`,
+        path: rcPath,
+        status: 'wired',
+        detail: dryRun ? 'Would create default config file' : 'Created default config file',
+      });
     }
-    steps.push({
-      category: 'config',
-      target: `Config (${rcDisplay})`,
-      path: rcPath,
-      status: 'wired',
-      detail: dryRun ? 'Would create default config file' : 'Created default config file',
-    });
   } else {
     steps.push({
       category: 'config',

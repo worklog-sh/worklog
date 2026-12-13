@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DetectedEnvironment, InitOptions, InitRuntime, WireStepResult } from '../types.js';
-import { readOptionalFile, writeFileAtomic } from './fs-utils.js';
+import { checkSafeTargetPath, readOptionalFile, writeFileAtomic } from './fs-utils.js';
 
 export const SKILL_START_MARKER = '<!-- >>> worklog-skill-start -->';
 export const SKILL_END_MARKER = '<!-- <<< worklog-skill-end -->';
@@ -107,10 +107,22 @@ export const upsertSkillBlock = (
 const wireSingleSkillTarget = async (input: {
   readonly label: string;
   readonly filePath: string;
+  readonly allowedRoot?: string;
   readonly skillBody: string;
   readonly newFilePrefix?: string;
   readonly dryRun: boolean;
 }): Promise<WireStepResult> => {
+  const safety = await checkSafeTargetPath(input.filePath, input.allowedRoot);
+  if (!safety.safe) {
+    return {
+      category: 'skills',
+      target: input.label,
+      path: input.filePath,
+      status: 'warning',
+      detail: safety.reason,
+    };
+  }
+
   const existing = await readOptionalFile(input.filePath);
   const upserted = upsertSkillBlock(existing, input.skillBody, input.newFilePrefix);
 
@@ -167,6 +179,7 @@ export const wireSkillFiles = async (
   const targets: Array<{
     readonly label: string;
     readonly filePath: string;
+    readonly allowedRoot?: string;
     readonly newFilePrefix?: string;
   }> = [];
 
@@ -174,6 +187,7 @@ export const wireSkillFiles = async (
     targets.push({
       label: 'Copilot instructions (.github/copilot-instructions.md)',
       filePath: detected.copilot.instructionsPath,
+      allowedRoot: detected.git.root ?? path.dirname(path.dirname(detected.copilot.instructionsPath)),
     });
   }
 
@@ -183,6 +197,7 @@ export const wireSkillFiles = async (
     targets.push({
       label: isHomeFile ? 'Gemini instructions (~/.gemini/GEMINI.md)' : 'Gemini instructions (GEMINI.md)',
       filePath: detected.gemini.instructionsPath,
+      allowedRoot: isHomeFile ? runtime.homeDir : detected.git.root,
     });
   }
 
@@ -190,6 +205,7 @@ export const wireSkillFiles = async (
     targets.push({
       label: 'Cursor rule (.cursor/rules/worklog.mdc)',
       filePath: detected.cursor.rulesPath,
+      ...(detected.git.root === undefined ? {} : { allowedRoot: detected.git.root }),
       newFilePrefix: CURSOR_RULE_FRONTMATTER,
     });
   }
@@ -210,6 +226,7 @@ export const wireSkillFiles = async (
     steps.push(await wireSingleSkillTarget({
       label: target.label,
       filePath: target.filePath,
+      ...(target.allowedRoot === undefined ? {} : { allowedRoot: target.allowedRoot }),
       skillBody,
       ...(target.newFilePrefix === undefined ? {} : { newFilePrefix: target.newFilePrefix }),
       dryRun,

@@ -1,5 +1,7 @@
 import type { DetectedEnvironment, InitOptions, WireStepResult } from '../types.js';
-import { readOptionalFile, writeFileAtomic } from './fs-utils.js';
+import { checkSafeTargetPath, readOptionalFile, writeFileAtomic } from './fs-utils.js';
+
+const PRIVATE_CONFIG_MODE = 0o600;
 
 export type McpServerEntry = {
   readonly command: string;
@@ -40,12 +42,22 @@ const wireSingleMcpTarget = async (input: {
 }): Promise<WireStepResult> => {
   const { label, filePath, entry, dryRun } = input;
   const snippet = formatMcpSnippet(entry);
+  const safety = await checkSafeTargetPath(filePath);
+  if (!safety.safe) {
+    return {
+      category: 'mcp',
+      target: label,
+      path: filePath,
+      status: 'warning',
+      detail: `${safety.reason}; add manually under "mcpServers": ${snippet}`,
+    };
+  }
   const existingText = await readOptionalFile(filePath);
 
   if (existingText === undefined) {
     const nextContent = `${JSON.stringify({ mcpServers: { worklog: entry } }, null, 2)}\n`;
     if (!dryRun) {
-      await writeFileAtomic(filePath, nextContent);
+      await writeFileAtomic(filePath, nextContent, { maxMode: PRIVATE_CONFIG_MODE });
     }
     return {
       category: 'mcp',
@@ -110,7 +122,7 @@ const wireSingleMcpTarget = async (input: {
   };
 
   if (!dryRun) {
-    await writeFileAtomic(filePath, `${JSON.stringify(merged, null, 2)}\n`);
+    await writeFileAtomic(filePath, `${JSON.stringify(merged, null, 2)}\n`, { maxMode: PRIVATE_CONFIG_MODE });
   }
 
   return {

@@ -138,6 +138,14 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/v1' })).toBe(
       'https://telemetry.example.test/v1',
     );
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'http://127.0.0.1:4321/collect' })).toBe(
+      'http://127.0.0.1:4321/collect',
+    );
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'http://169.254.169.254/latest/meta-data' })).toBeNull();
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'http://10.0.0.1/events' })).toBeNull();
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'http://remote.example.test/events' })).toBeNull();
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'https://user:pass@telemetry.example.test/v1' })).toBeNull();
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'file:///etc/passwd' })).toBeNull();
   });
 
   it('sends to the default collector endpoint when enabled and no env override is set', () => {
@@ -193,6 +201,7 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
 
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [, init] = fetchImpl.mock.calls[0]!;
+    expect(init.redirect).toBe('error');
     const body = JSON.parse(String(init.body));
     expect(Object.keys(body).sort()).toEqual([...TELEMETRY_FIELDS].sort());
     expect(body.command).toBe('recap');
@@ -256,5 +265,8 @@ describe('first-run stderr notice & ~/.worklogrc updater', () => {
       archiveAfterDays: 30,
       telemetryEnabled: false,
     });
+    if (process.platform !== 'win32') {
+      expect(fs.lstatSync(customRc).mode & 0o777).toBe(0o600);
+    }
   });
 });

@@ -25,9 +25,17 @@ const projectSegment = (raw: string): string => {
   return /[\\/]/.test(value) ? lastSegment(value) : value;
 };
 
-/** Removes `user:password@` from URL remotes so tokens never reach storage. */
+/** Removes `user:password@`, query/fragment tokens, and SCP passwords from remotes before storage. */
 export const stripUrlCredentials = (url: string): string => {
-  return url.trim().replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1');
+  const trimmed = url.trim();
+  if (URL_PATTERN.test(trimmed)) {
+    const withoutQuery = trimmed.split(/[?#]/, 1)[0] ?? '';
+    return withoutQuery.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i, '$1');
+  }
+  if (SCP_REMOTE_PATTERN.test(trimmed)) {
+    return trimmed.replace(/^[^\s@/\\:]+:[^\s@/\\]+@/, '');
+  }
+  return trimmed;
 };
 
 /** Human-readable project name safe to store: paths and remotes reduce to their last segment. */

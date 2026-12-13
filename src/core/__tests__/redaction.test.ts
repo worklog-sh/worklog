@@ -160,4 +160,41 @@ describe('redaction engine', () => {
       ruleIds: ['CUSTOM'],
     });
   });
+
+  it('redacts truncated PEM/PGP keys, Basic auth, cookies, suffixed env vars, CLI flags, and common tokens', () => {
+    const cases: ReadonlyArray<{ readonly input: string; readonly leak: string }> = [
+      { input: '-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEAtruncatedsecret', leak: 'truncatedsecret' },
+      { input: '-----BEGIN PGP PRIVATE KEY BLOCK-----\nsecret-pgp-body\n-----END PGP PRIVATE KEY BLOCK-----', leak: 'secret-pgp-body' },
+      { input: 'Authorization: Basic dXNlcjpzZWNyZXRwYXNzd29yZA==', leak: 'dXNlcjpzZWNyZXRwYXNzd29yZA==' },
+      { input: 'Cookie: session=super-secret-cookie-value', leak: 'super-secret-cookie-value' },
+      { input: 'API_KEY_PROD=super_secret_value_12345', leak: 'super_secret_value_12345' },
+      { input: 'DB_PASSWORD_PRIMARY=MyS3cr3tPass!', leak: 'MyS3cr3tPass!' },
+      { input: 'psql --password mySecretPassword123', leak: 'mySecretPassword123' },
+      { input: 'curl -u admin:SuperSecret123 https://api.example.com', leak: 'SuperSecret123' },
+      { input: `NPM=npm_${'a'.repeat(24)}`, leak: 'a'.repeat(24) },
+      { input: `GITLAB=glpat-${'b'.repeat(24)}`, leak: 'b'.repeat(24) },
+      { input: `SG=SG.${'c'.repeat(18)}.${'d'.repeat(24)}`, leak: 'd'.repeat(24) },
+      { input: `https://hooks.slack.com/services/T12345678/B12345678/${'X'.repeat(24)}`, leak: 'X'.repeat(24) },
+    ];
+    for (const { input, leak } of cases) {
+      const report = redactWithReport(input);
+      expect(report.redactedCount).toBeGreaterThanOrEqual(1);
+      expect(report.text).not.toContain(leak);
+      expect(redactText(report.text)).toBe(report.text);
+    }
+  });
+
+  it('handles pathological ReDoS inputs in linear time (<50ms)', () => {
+    const payloads = [
+      `https://${'a.'.repeat(5000)}com`,
+      `${'a.'.repeat(5000)}com`,
+      `${'a'.repeat(15000)}@${'b'.repeat(4000)}!`,
+      `${'-----BEGIN PRIVATE KEY-----'.repeat(200)}${'a'.repeat(5000)}`,
+    ];
+    for (const input of payloads) {
+      const start = performance.now();
+      redactWithReport(input);
+      expect(performance.now() - start).toBeLessThan(50);
+    }
+  });
 });

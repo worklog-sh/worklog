@@ -1,4 +1,5 @@
 import { TELEMETRY_TIMEOUT_MS } from './constants.js';
+import { isSafeTelemetryEndpoint } from './opt-out.js';
 import type { TelemetryPayload } from './payload.js';
 
 export type TelemetryFetch = typeof fetch;
@@ -15,7 +16,7 @@ const MAX_TIMEOUT_MS = 499;
 /** Fire-and-forget POST with <500ms timeout; swallows all network and HTTP errors. */
 export const sendTelemetry = async (options: SendTelemetryOptions): Promise<void> => {
   const endpoint = options.endpoint.trim();
-  if (endpoint === '') {
+  if (!isSafeTelemetryEndpoint(endpoint)) {
     return;
   }
 
@@ -38,6 +39,7 @@ export const sendTelemetry = async (options: SendTelemetryOptions): Promise<void
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(options.payload),
+      redirect: 'error',
       signal: controller.signal,
     });
   } catch {

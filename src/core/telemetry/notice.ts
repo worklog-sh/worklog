@@ -25,8 +25,8 @@ export const maybeShowTelemetryNotice = (options: TelemetryNoticeOptions): boole
       return false;
     }
     options.writeStderr(TELEMETRY_NOTICE_LINE);
-    fs.mkdirSync(path.dirname(markerPath), { recursive: true });
-    fs.writeFileSync(markerPath, '1\n', 'utf8');
+    fs.mkdirSync(path.dirname(markerPath), { recursive: true, mode: 0o700 });
+    fs.writeFileSync(markerPath, '1\n', { encoding: 'utf8', mode: 0o600 });
     return true;
   } catch {
     return false;

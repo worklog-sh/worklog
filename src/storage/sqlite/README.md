@@ -22,3 +22,4 @@ Lookups must use indexes so they stay fast as data grows. Sorting oldest-first m
 **Rules**
 - Never `await` in the middle of a database transaction.
 - Closing the database must never fail after a successful save.
+- Restrict `~/.worklog` to `0o700` and `log.db` + `-wal`/`-shm` sidecars to `0o600` on POSIX; keep the prepared-statement cache bounded.

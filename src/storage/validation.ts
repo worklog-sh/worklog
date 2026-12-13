@@ -15,6 +15,12 @@ import type {
 
 export const DEFAULT_PAGE_LIMIT = 100;
 export const MAX_PAGE_LIMIT = 1000;
+export const MAX_SUMMARY_LENGTH = 16_384;
+export const MAX_NEXT_STEP_LENGTH = 8_192;
+export const MAX_TITLE_LENGTH = 512;
+export const MAX_DISPLAY_NAME_LENGTH = 256;
+export const MAX_REMOTE_URL_LENGTH = 2_048;
+export const MAX_BRANCH_LENGTH = 255;
 
 export const THREAD_STATUSES: readonly ThreadStatus[] = ['in_progress', 'blocked', 'completed'];
 export const OPEN_THREAD_STATUSES: readonly ThreadStatus[] = ['in_progress', 'blocked'];
@@ -66,15 +72,21 @@ export const validateId = (value: unknown, name: string): void => {
   }
 };
 
-const requireText = (value: unknown, name: string): void => {
+const requireText = (value: unknown, name: string, maxLength: number): void => {
   if (typeof value !== 'string' || value.trim().length === 0) {
     throw new ValidationError(`${name} must be a non-empty string.`);
   }
+  if (value.length > maxLength) {
+    throw new ValidationError(`${name} exceeds the maximum length of ${maxLength} characters.`);
+  }
 };
 
-const requireOptionalString = (value: unknown, name: string): void => {
+const requireOptionalString = (value: unknown, name: string, maxLength: number): void => {
   if (value !== undefined && typeof value !== 'string') {
     throw new ValidationError(`${name} must be a string.`);
+  }
+  if (typeof value === 'string' && value.length > maxLength) {
+    throw new ValidationError(`${name} exceeds the maximum length of ${maxLength} characters.`);
   }
 };
 
@@ -86,23 +98,23 @@ export const validateProjectKey = (value: unknown, name: string): void => {
 
 export const validateProjectRef = (ref: ProjectRef): void => {
   validateProjectKey(ref.key, 'ProjectRef.key');
-  requireText(ref.displayName, 'ProjectRef.displayName');
-  requireOptionalString(ref.remoteUrl, 'ProjectRef.remoteUrl');
+  requireText(ref.displayName, 'ProjectRef.displayName', MAX_DISPLAY_NAME_LENGTH);
+  requireOptionalString(ref.remoteUrl, 'ProjectRef.remoteUrl', MAX_REMOTE_URL_LENGTH);
 };
 
 export const validateNewThread = (thread: NewThread): void => {
   validateId(thread.id, 'Thread.id');
   validateProjectKey(thread.projectId, 'Thread.projectId');
-  requireText(thread.title, 'Thread.title');
-  requireOptionalString(thread.latestBranch, 'Thread.latestBranch');
+  requireText(thread.title, 'Thread.title', MAX_TITLE_LENGTH);
+  requireOptionalString(thread.latestBranch, 'Thread.latestBranch', MAX_BRANCH_LENGTH);
   timestampValue(thread.createdAt, 'Thread.createdAt');
 };
 
 export const validateCheckpointFields = (checkpoint: Omit<Checkpoint, 'threadId'>): number => {
   validateId(checkpoint.id, 'Checkpoint.id');
-  requireText(checkpoint.summary, 'Checkpoint.summary');
-  requireOptionalString(checkpoint.nextStep, 'Checkpoint.nextStep');
-  requireOptionalString(checkpoint.branch, 'Checkpoint.branch');
+  requireText(checkpoint.summary, 'Checkpoint.summary', MAX_SUMMARY_LENGTH);
+  requireOptionalString(checkpoint.nextStep, 'Checkpoint.nextStep', MAX_NEXT_STEP_LENGTH);
+  requireOptionalString(checkpoint.branch, 'Checkpoint.branch', MAX_BRANCH_LENGTH);
   if (!isCheckpointSource(checkpoint.source)) {
     throw new ValidationError('Checkpoint.source is not a supported source.');
   }
@@ -146,7 +158,7 @@ export const validateRecordCommand = (command: RecordCheckpointCommand): void =>
   } else if (target.kind === 'resolve') {
     validateProjectRef(target.project);
     validateId(target.newThread.id, 'target.newThread.id');
-    requireText(target.newThread.title, 'target.newThread.title');
+    requireText(target.newThread.title, 'target.newThread.title', MAX_TITLE_LENGTH);
   } else {
     throw new ValidationError('RecordCheckpointCommand.target is not supported.');
   }

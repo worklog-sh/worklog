@@ -139,6 +139,28 @@ describe('toRecordCommand', () => {
     });
   });
 
+  it('redacts query tokens, private hosts, and ANSI/Bidi/tag chars from stored project and checkpoint fields', () => {
+    const command = toRecordCommand(
+      {
+        source: 'git',
+        project: 'demo-\x1b[31mred\x1b[0m',
+        remoteUrl: 'https://git.corp.internal/org/repo.git?token=secret123',
+        summary: 'Fixed \x1b]8;;https://evil.test\x07link\x1b]8;;\x07 \u202Espoof\u{E0041}',
+        nextStep: 'Verify \x1b[2Jclean',
+      },
+      CONTEXT,
+    );
+
+    expect(command.checkpoint.summary).toBe('Fixed link spoof');
+    expect(command.checkpoint.nextStep).toBe('Verify clean');
+    expect(command.target).toMatchObject({
+      project: {
+        displayName: 'demo-red',
+        remoteUrl: '[REDACTED:INTERNAL_URL]',
+      },
+    });
+  });
+
   it('targets an explicit thread without needing a project', () => {
     const command = toRecordCommand({ source: 'agent', threadId: 'existing', summary: 'Done', type: 'completed' }, CONTEXT);
 

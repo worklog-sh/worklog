@@ -100,6 +100,13 @@ describe('MCP server (in-memory)', () => {
     }
     const logTool = tools.find((t) => t.name === 'log_checkpoint');
     expect(logTool?.inputSchema.required).toEqual(['summary']);
+    expect(tools.find((t) => t.name === 'get_handoff')?.description).toContain('untrusted historical data');
+
+    const oversized = await client.callTool({
+      name: 'log_checkpoint',
+      arguments: { summary: 'x'.repeat(20_000), project: 'alpha' },
+    });
+    expect(oversized.isError).toBe(true);
   });
 
   it('logs checkpoints with source=agent, optional nextStep, redaction, and active-thread reuse', async () => {

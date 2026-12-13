@@ -60,6 +60,8 @@ import {
   threadUpdateParams,
 } from './rows.js';
 
+const MAX_CACHED_STATEMENTS = 64;
+
 const aliasTarget = (row: unknown): string | undefined => {
   return typeof row === 'object' && row !== null && 'project_id' in row && typeof row.project_id === 'string'
     ? row.project_id
@@ -403,12 +405,19 @@ export class SqliteStorageAdapter implements StorageAdapter {
 
   private statement(sql: string): Statement {
     const db = this.requireDb();
-    let statement = this.statements.get(sql);
-    if (statement === undefined) {
-      statement = db.prepare(sql);
-      this.statements.set(sql, statement);
+    const existing = this.statements.get(sql);
+    if (existing !== undefined) {
+      return existing;
     }
-    return statement;
+    const prepared = db.prepare(sql);
+    if (this.statements.size >= MAX_CACHED_STATEMENTS) {
+      const oldest = this.statements.keys().next().value;
+      if (oldest !== undefined) {
+        this.statements.delete(oldest);
+      }
+    }
+    this.statements.set(sql, prepared);
+    return prepared;
   }
 }
 

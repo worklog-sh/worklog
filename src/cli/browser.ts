@@ -49,8 +49,23 @@ export const browserLaunchSpec = (
   return { command: 'xdg-open', args: [url] };
 };
 
-/** Best-effort browser launch; returns false when headless or if launch fails. */
+const isSafeHttpUrl = (raw: string): boolean => {
+  if (raw === '' || /[\u0000-\u001F\u007F\s]/.test(raw)) {
+    return false;
+  }
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+};
+
+/** Best-effort browser launch; returns false for non-http(s) URLs, headless envs, or launch failure. */
 export const openUrlInBrowser = (url: string, options: OpenBrowserOptions = {}): boolean => {
+  if (!isSafeHttpUrl(url)) {
+    return false;
+  }
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   if (isHeadlessEnv(env, platform)) {

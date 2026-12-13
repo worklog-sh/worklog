@@ -5,11 +5,11 @@ import { installHooks } from '../../hooks/installer.js';
 import { upsertMarkerBlock } from '../../hooks/markers.js';
 import { DEFAULT_HOOKS, HookInstallerError, type HookName } from '../../hooks/types.js';
 import type { DetectedGit, InitOptions, InitRuntime, WireStepResult } from '../types.js';
-import { readOptionalFile } from './fs-utils.js';
+import { checkSafeTargetPath, readOptionalFile } from './fs-utils.js';
 
 const HOOKS_LABEL = `Git hooks (${DEFAULT_HOOKS.join(', ')})`;
 const TRACKED_HOOKS_WARNING =
-  'core.hooksPath points to a Git-tracked directory; skipped to avoid dirtying git status. Add manually to post-commit/post-merge: worklog add "$(git log -1 --pretty=%s)" --source git --branch "$(git rev-parse --abbrev-ref HEAD)" >/dev/null 2>&1 || true';
+  'core.hooksPath points to a Git-tracked directory; skipped to avoid dirtying git status. Add manually to post-commit/post-merge: worklog add --source git --branch "$(git rev-parse --abbrev-ref HEAD)" -- "Committed: $(git log -1 --pretty=%s)" >/dev/null 2>&1 || true';
 
 const defaultHooksTemplatesDir = (): string => {
   return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'templates', 'hooks');
@@ -34,6 +34,16 @@ const wireSingleHook = async (
   const target = formatHookTarget(hook, hookPath, repoRoot);
 
   if (dryRun) {
+    const safety = await checkSafeTargetPath(hookPath, hooksDir);
+    if (!safety.safe) {
+      return {
+        category: 'hooks',
+        target,
+        path: hookPath,
+        status: 'warning',
+        detail: safety.reason,
+      };
+    }
     const [snippet, existing] = await Promise.all([
       fs.readFile(path.join(templatesDir, hook), 'utf8'),
       readOptionalFile(hookPath),
@@ -82,6 +92,15 @@ const wireSingleHook = async (
         path: entry.path,
         status: 'warning',
         detail: TRACKED_HOOKS_WARNING,
+      };
+    }
+    if (entry.action === 'skipped' && entry.skipReason === 'unsafe-hook-path') {
+      return {
+        category: 'hooks',
+        target: formatHookTarget(hook, entry.path, repoRoot),
+        path: entry.path,
+        status: 'warning',
+        detail: entry.warning ?? 'Target hook path is unsafe (left untouched)',
       };
     }
     if (entry.action === 'unchanged') {

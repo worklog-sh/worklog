@@ -219,4 +219,24 @@ describe('hook installer', () => {
     await expect(installHooks(plainDir)).rejects.toBeInstanceOf(HookInstallerError);
     await expect(installHooks(plainDir)).rejects.toMatchObject({ code: 'NOT_A_GIT_REPO' });
   });
+
+  it.skipIf(process.platform === 'win32')('skips symlinked hook files without reading, overwriting, or chmodding their targets', async () => {
+    const repo = await initRepo();
+    const outsideDir = await makeTempDir('worklog-hook-outside-');
+    const secretFile = path.join(outsideDir, 'target.txt');
+    await fs.writeFile(secretFile, 'SECRET_DATA\n', { mode: 0o600 });
+
+    const { hooksDir } = await resolveHooksDir(repo);
+    await fs.mkdir(hooksDir, { recursive: true });
+    await fs.symlink(secretFile, path.join(hooksDir, 'post-commit'));
+
+    const res = await installHooks(repo, { hooks: ['post-commit'] });
+    expect(res.results[0]).toMatchObject({
+      hook: 'post-commit',
+      action: 'skipped',
+      skipReason: 'unsafe-hook-path',
+    });
+    expect(await fs.readFile(secretFile, 'utf8')).toBe('SECRET_DATA\n');
+    expect((await fs.stat(secretFile)).mode & 0o777).toBe(0o600);
+  });
 });

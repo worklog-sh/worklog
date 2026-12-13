@@ -1,4 +1,4 @@
-export { clip, codePointLength, estimateTokens, HANDOFF_MAX_CHARS, singleLine } from './budget.js';
+export { clip, codePointLength, estimateTokens, HANDOFF_MAX_CHARS, singleLine, stripUnsafeChars } from './budget.js';
 export { buildDailyView } from './daily-view.js';
 export {
   NO_SUMMARY,

@@ -51,10 +51,36 @@ export const resolveRcPath = (env: EnvRecord, homeDir: string, cwd: string): str
     : path.resolve(cwd, expandHome(custom, homeDir));
 };
 
+const LOOPBACK_HOST_RE = /^(?:localhost|127\.\d+\.\d+\.\d+|\[::1\])$/i;
+const PRIVATE_NON_LOOPBACK_HOST_RE = /^(?:0\.0\.0\.0|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|169\.254\.\d+\.\d+|172\.(?:1[6-9]|2\d|3[01])\.\d+\.\d+|\[::\]|\[fe[89ab][0-9a-f]:.*\]|\[f[cd][0-9a-f]{2}:.*\])$/i;
+
+/** Validates a telemetry endpoint URL: https-only (http allowed on loopback for local testing), no credentials or private LAN/metadata hosts. */
+export const isSafeTelemetryEndpoint = (raw: string): boolean => {
+  if (raw === '' || /[\u0000-\u001F\u007F\s]/.test(raw)) {
+    return false;
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return false;
+  }
+  if (parsed.username !== '' || parsed.password !== '' || parsed.hostname === '') {
+    return false;
+  }
+  if (PRIVATE_NON_LOOPBACK_HOST_RE.test(parsed.hostname)) {
+    return false;
+  }
+  if (parsed.protocol === 'https:') {
+    return true;
+  }
+  return parsed.protocol === 'http:' && LOOPBACK_HOST_RE.test(parsed.hostname);
+};
+
 export const resolveTelemetryEndpoint = (env: EnvRecord): string | null => {
   const override = trimmedEnv(env, TELEMETRY_ENDPOINT_ENV);
   const candidate = override ?? DEFAULT_TELEMETRY_ENDPOINT.trim();
-  return candidate === '' ? null : candidate;
+  return isSafeTelemetryEndpoint(candidate) ? candidate : null;
 };
 
 export const evaluateTelemetryStatus = (
