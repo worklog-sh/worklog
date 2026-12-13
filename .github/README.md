@@ -1,6 +1,10 @@
 # .github
 
-GitHub setup for the repo.
+GitHub repository automation, ownership, and contributor templates.
 
-- `workflows/` ? CI that runs on every PR
-- `skills/` ? extra instructions that AI agents load when they need them
+- `CODEOWNERS` — requires maintainer review on pull requests to `main`
+- `dependabot.yml` — weekly dependency update PRs for npm and GitHub Actions
+- `ISSUE_TEMPLATE/` — structured bug report and feature request forms
+- `PULL_REQUEST_TEMPLATE.md` — checklist aligned with `AGENTS.md` and `CODE_STANDARDS.md`
+- `workflows/` — CI checks and automated npm release workflow
+- `skills/` — extra instructions that AI agents load when they need them

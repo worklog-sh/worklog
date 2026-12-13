@@ -9,10 +9,15 @@ import { loadSkillBody, wireSkillFiles } from './wirers/skills.js';
 export { defaultFindBinary, detectEnvironment } from './detect.js';
 export { buildAgentSetupPrompt } from './prompt.js';
 export {
+  buildCopilotCliMcpEntry,
   buildMcpServerEntry,
+  buildVsCodeMcpEntry,
   formatMcpSnippet,
   wireMcpConfigs,
+  type CopilotCliMcpServerEntry,
   type McpServerEntry,
+  type McpServersKey,
+  type VsCodeMcpServerEntry,
 } from './wirers/mcp.js';
 export {
   loadSkillBody,
@@ -27,10 +32,12 @@ export { wireGitHooks } from './wirers/hooks.js';
 export type {
   DetectedClaudeCode,
   DetectedCopilot,
+  DetectedCopilotCli,
   DetectedCursor,
   DetectedEnvironment,
   DetectedGemini,
   DetectedGit,
+  DetectedVsCodeMcpTarget,
   GitCommandResult,
   InitOptions,
   InitResult,

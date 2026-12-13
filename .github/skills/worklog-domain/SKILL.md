@@ -70,7 +70,7 @@ Do not rely only on agent instructions (`SKILL.md`) to log everything.
 
 | Command | Purpose |
 | :--- | :--- |
-| `worklog init` | Idempotent onboarding in under 2 minutes. Detects Git, Cursor, Claude Code, Copilot, and Gemini; wires hooks, MCP config, and `SKILL.md`. |
+| `worklog init` | Idempotent onboarding in under 2 minutes. Detects Git, Cursor, Claude Code, Copilot, Copilot CLI, and Gemini; wires hooks, MCP config, and `SKILL.md`. |
 | `wl start "<title>"` | Create a new task/user-story `Thread` and set it as the project's active thread. |
 | `wl use [<title\|id>]` | Switch the project's active thread to an existing thread. |
 | `wl done ["<note>"]` | Complete the project's active thread (optionally logging a final note). |

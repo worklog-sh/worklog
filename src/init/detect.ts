@@ -6,16 +6,39 @@ import { resolveHooksDir as defaultResolveHooksDir } from '../hooks/installer.js
 import type {
   DetectedClaudeCode,
   DetectedCopilot,
+  DetectedCopilotCli,
   DetectedCursor,
   DetectedEnvironment,
   DetectedGemini,
   DetectedGit,
+  DetectedVsCodeMcpTarget,
   GitCommandResult,
   InitRuntime,
 } from './types.js';
 
 const GIT_TIMEOUT_MS = 3000;
 const WIN32_EXTS = ['.cmd', '.exe', '.bat', ''];
+
+type VsCodeEdition = {
+  readonly name: string;
+  readonly appDir: string;
+  readonly extDir: string;
+};
+
+const VSCODE_EDITIONS: readonly VsCodeEdition[] = [
+  { name: 'VS Code Copilot MCP', appDir: 'Code', extDir: '.vscode' },
+  { name: 'VS Code Insiders Copilot MCP', appDir: 'Code - Insiders', extDir: '.vscode-insiders' },
+];
+
+const expandHome = (value: string, homeDir: string): string => {
+  if (value === '~') {
+    return homeDir;
+  }
+  if (value.startsWith('~/') || value.startsWith('~\\')) {
+    return path.join(homeDir, value.slice(2));
+  }
+  return value;
+};
 
 const pathExists = async (targetPath: string): Promise<boolean> => {
   try {
@@ -81,14 +104,54 @@ const defaultRunGit = (
   });
 };
 
-const hasVsCodeCopilotExtension = async (homeDir: string): Promise<boolean> => {
-  const extensionsDir = path.join(homeDir, '.vscode', 'extensions');
+const hasVsCodeCopilotExtension = async (homeDir: string, extDir: string): Promise<boolean> => {
+  const extensionsDir = path.join(homeDir, extDir, 'extensions');
   try {
     const entries = await fs.readdir(extensionsDir);
     return entries.some((entry) => entry.toLowerCase().includes('copilot'));
   } catch {
     return false;
   }
+};
+
+const resolveVsCodeMcpTarget = (
+  edition: VsCodeEdition,
+  homeDir: string,
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform,
+): DetectedVsCodeMcpTarget => {
+  if (platform === 'darwin') {
+    return {
+      label: `${edition.name} (~/Library/Application Support/${edition.appDir}/User/mcp.json)`,
+      path: path.join(homeDir, 'Library', 'Application Support', edition.appDir, 'User', 'mcp.json'),
+    };
+  }
+  if (platform === 'win32') {
+    const appData = env.APPDATA?.trim();
+    if (appData !== undefined && appData !== '') {
+      return {
+        label: `${edition.name} (%APPDATA%\\${edition.appDir}\\User\\mcp.json)`,
+        path: path.join(appData, edition.appDir, 'User', 'mcp.json'),
+      };
+    }
+    return {
+      label: `${edition.name} (~/AppData/Roaming/${edition.appDir}/User/mcp.json)`,
+      path: path.join(homeDir, 'AppData', 'Roaming', edition.appDir, 'User', 'mcp.json'),
+    };
+  }
+  const xdgConfigHome = env.XDG_CONFIG_HOME?.trim();
+  if (xdgConfigHome !== undefined && xdgConfigHome !== '') {
+    const resolvedXdg = path.resolve(cwd, expandHome(xdgConfigHome, homeDir));
+    return {
+      label: `${edition.name} (${resolvedXdg}/${edition.appDir}/User/mcp.json)`,
+      path: path.join(resolvedXdg, edition.appDir, 'User', 'mcp.json'),
+    };
+  }
+  return {
+    label: `${edition.name} (~/.config/${edition.appDir}/User/mcp.json)`,
+    path: path.join(homeDir, '.config', edition.appDir, 'User', 'mcp.json'),
+  };
 };
 
 const detectGit = async (runtime: InitRuntime): Promise<DetectedGit> => {
@@ -161,23 +224,48 @@ const detectClaudeCode = async (
 
 const detectCopilot = async (
   homeDir: string,
+  cwd: string,
   baseDir: string,
   inRepo: boolean,
-  hasCodeBinary: boolean,
+  env: Readonly<Record<string, string | undefined>>,
+  platform: NodeJS.Platform,
 ): Promise<DetectedCopilot> => {
-  const githubDir = path.join(baseDir, '.github');
-  const instructionsPath = path.join(githubDir, 'copilot-instructions.md');
-  const [hasInstructions, hasGithubDir, hasCopilotExt] = await Promise.all([
+  const instructionsPath = path.join(baseDir, '.github', 'copilot-instructions.md');
+  const [hasInstructions, ...editionMatches] = await Promise.all([
     pathExists(instructionsPath),
-    pathExists(githubDir),
-    hasCodeBinary ? hasVsCodeCopilotExtension(homeDir) : Promise.resolve(false),
+    ...VSCODE_EDITIONS.map((edition) => hasVsCodeCopilotExtension(homeDir, edition.extDir)),
   ]);
 
-  const detected = hasInstructions || hasGithubDir || hasCopilotExt;
-  const canWriteRepoFile = inRepo || hasGithubDir;
+  const mcpTargets = VSCODE_EDITIONS
+    .filter((_, index) => editionMatches[index] === true)
+    .map((edition) => resolveVsCodeMcpTarget(edition, homeDir, cwd, env, platform));
+
+  const detected = hasInstructions || mcpTargets.length > 0;
+  const canWriteRepoFile = inRepo || hasInstructions;
   return {
     detected,
+    mcpTargets,
     ...(canWriteRepoFile ? { instructionsPath } : {}),
+  };
+};
+
+const detectCopilotCli = async (
+  homeDir: string,
+  cwd: string,
+  env: Readonly<Record<string, string | undefined>>,
+  hasBinary: boolean,
+): Promise<DetectedCopilotCli> => {
+  const copilotHome = env.COPILOT_HOME?.trim();
+  const isDefaultHome = copilotHome === undefined || copilotHome === '';
+  const configDir = isDefaultHome
+    ? path.join(homeDir, '.copilot')
+    : path.resolve(cwd, expandHome(copilotHome, homeDir));
+
+  return {
+    detected: hasBinary || await pathExists(configDir),
+    displayDir: isDefaultHome ? '~/.copilot' : configDir,
+    mcpPath: path.join(configDir, 'mcp-config.json'),
+    skillPath: path.join(configDir, 'skills', 'worklog', 'SKILL.md'),
   };
 };
 
@@ -206,20 +294,22 @@ const detectGemini = async (
 /** Deterministically detects Git, WorkLog binary, and supported AI coding tools. */
 export const detectEnvironment = async (runtime: InitRuntime): Promise<DetectedEnvironment> => {
   const findBinary = runtime.findBinary ?? defaultFindBinary;
-  const [git, worklogBin, cursorBin, claudeBin, codeBin, geminiBin] = await Promise.all([
+  const platform = runtime.platform ?? process.platform;
+  const [git, worklogBin, cursorBin, claudeBin, copilotBin, geminiBin] = await Promise.all([
     detectGit(runtime),
     findBinary('worklog', runtime.env),
     findBinary('cursor', runtime.env),
     findBinary('claude', runtime.env),
-    findBinary('code', runtime.env),
+    findBinary('copilot', runtime.env),
     findBinary('gemini', runtime.env),
   ]);
 
   const baseDir = git.root ?? runtime.cwd;
-  const [cursor, claudeCode, copilot, gemini] = await Promise.all([
+  const [cursor, claudeCode, copilot, copilotCli, gemini] = await Promise.all([
     detectCursor(runtime.homeDir, git.root, cursorBin !== null),
     detectClaudeCode(runtime.homeDir, git.root, claudeBin !== null),
-    detectCopilot(runtime.homeDir, baseDir, git.inRepo, codeBin !== null),
+    detectCopilot(runtime.homeDir, runtime.cwd, baseDir, git.inRepo, runtime.env, platform),
+    detectCopilotCli(runtime.homeDir, runtime.cwd, runtime.env, copilotBin !== null),
     detectGemini(runtime.homeDir, git.root, geminiBin !== null),
   ]);
 
@@ -229,6 +319,7 @@ export const detectEnvironment = async (runtime: InitRuntime): Promise<DetectedE
     cursor,
     claudeCode,
     copilot,
+    copilotCli,
     gemini,
   };
 };

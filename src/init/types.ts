@@ -10,6 +10,7 @@ export type InitRuntime = {
   readonly cwd: string;
   readonly homeDir: string;
   readonly env: Readonly<Record<string, string | undefined>>;
+  readonly platform?: NodeJS.Platform;
   readonly isTty?: boolean;
   readonly promptConfirm?: (question: string, plannedSteps: readonly WireStepResult[]) => Promise<boolean>;
   readonly findBinary?: (
@@ -42,9 +43,23 @@ export type DetectedClaudeCode = {
   readonly mcpPath: string;
 };
 
+export type DetectedVsCodeMcpTarget = {
+  readonly label: string;
+  readonly path: string;
+};
+
 export type DetectedCopilot = {
   readonly detected: boolean;
   readonly instructionsPath?: string;
+  readonly mcpTargets: readonly DetectedVsCodeMcpTarget[];
+};
+
+export type DetectedCopilotCli = {
+  readonly detected: boolean;
+  /** `~/.copilot`, or the resolved `COPILOT_HOME`, for user-facing labels. */
+  readonly displayDir: string;
+  readonly mcpPath: string;
+  readonly skillPath: string;
 };
 
 export type DetectedGemini = {
@@ -58,6 +73,7 @@ export type DetectedEnvironment = {
   readonly cursor: DetectedCursor;
   readonly claudeCode: DetectedClaudeCode;
   readonly copilot: DetectedCopilot;
+  readonly copilotCli: DetectedCopilotCli;
   readonly gemini: DetectedGemini;
 };
 

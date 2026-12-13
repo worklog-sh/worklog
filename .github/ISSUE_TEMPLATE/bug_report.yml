@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a CLI, Git hook, MCP server, or storage bug
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Tip: you can also pre-fill environment info with `worklog feedback --bug`.
+        Please remove any secrets, tokens, or private repository details before submitting.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `wl ...`
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: input
+    id: cli_version
+    attributes:
+      label: WorkLog version
+      description: Output of `worklog --version`
+      placeholder: 0.1.0
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, shell, and `node -v`
+      placeholder: macOS 15 (arm64), zsh, Node v22.15.0
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output or error message
+      render: shell
+    validations:
+      required: false
