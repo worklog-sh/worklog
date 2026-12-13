@@ -114,8 +114,8 @@ describe('post-commit hook runtime', () => {
 
     const calls = await readCalls(logFile);
     expect(calls).toEqual([
-      ['add', `Committed: feat: add parser (${sha1})`, '--source', 'git', '--branch', 'main'],
-      ['add', `Merged: feat: ship oauth (#42) (${sha2})`, '--source', 'git', '--branch', 'feat/auth'],
+      ['add', '--source', 'git', '--branch', 'main', '--', `Committed: feat: add parser (${sha1})`],
+      ['add', '--source', 'git', '--branch', 'feat/auth', '--', `Merged: feat: ship oauth (#42) (${sha2})`],
     ]);
   });
 
@@ -146,11 +146,12 @@ describe('post-commit hook runtime', () => {
     const lastCall = calls[calls.length - 1];
     expect(lastCall).toEqual([
       'add',
-      `Merged: Integrate topic (${mergeSha})`,
       '--source',
       'git',
       '--branch',
       'main',
+      '--',
+      `Merged: Integrate topic (${mergeSha})`,
     ]);
   });
 
@@ -258,11 +259,12 @@ describe('post-merge hook runtime', () => {
     const calls = await readCalls(logFile);
     expect(calls[calls.length - 1]).toEqual([
       'add',
-      `Merged: Merge branch feat/merge-me (${mergeSha})`,
       '--source',
       'git',
       '--branch',
       'main',
+      '--',
+      `Merged: Merge branch feat/merge-me (${mergeSha})`,
     ]);
   });
 

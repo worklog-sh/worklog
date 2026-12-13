@@ -64,6 +64,8 @@ export {
   renderRecapJsonl,
   renderRecapMarkdown,
   shortId,
+  singleLine,
+  stripUnsafeChars,
   type HandoffTarget,
   type ReadTextFile,
   type RecapProjectGroup,

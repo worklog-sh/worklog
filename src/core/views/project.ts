@@ -2,6 +2,7 @@ import { NotFoundError, normalizeProjectKey } from '../../storage/contracts.js';
 import type { Project, Thread, ThreadStatus } from '../../storage/contracts.js';
 import { isStale } from '../thread-queries.js';
 import { displayTitle } from '../thread-service.js';
+import { stripUnsafeChars } from './budget.js';
 import type { ThreadView, ViewStorage } from './types.js';
 
 export const OPEN_STATUSES: readonly ThreadStatus[] = ['in_progress', 'blocked'];
@@ -49,13 +50,13 @@ export const toThreadView = (
 ): ThreadView => ({
   id: thread.id,
   projectId: thread.projectId,
-  projectName,
+  projectName: stripUnsafeChars(projectName),
   title: displayTitle(thread),
   status: thread.status,
   active,
-  branch: thread.latestBranch ?? null,
-  summary: thread.latestSummary ?? null,
-  nextStep: thread.latestNextStep ?? null,
+  branch: thread.latestBranch === undefined ? null : stripUnsafeChars(thread.latestBranch),
+  summary: thread.latestSummary === undefined ? null : stripUnsafeChars(thread.latestSummary),
+  nextStep: thread.latestNextStep === undefined ? null : stripUnsafeChars(thread.latestNextStep),
   updatedAt: thread.updatedAt,
   archived: thread.archivedAt !== undefined,
   stale: isStale(thread, now),

@@ -154,4 +154,36 @@ describe('SQLite connection', () => {
     );
     expect(results).toEqual(Array.from({ length: count }, () => ({ busyTimeout: 5000 })));
   });
+
+  it.skipIf(process.platform === 'win32')('tightens ~/.worklog dir to 0o700 and restricts db, wal, and shm files to 0o600', async () => {
+    const worklogDir = path.join(directory, '.worklog');
+    fs.mkdirSync(worklogDir, { mode: 0o755 });
+    fs.chmodSync(worklogDir, 0o755);
+
+    const dbPath = path.join(worklogDir, 'log.db');
+    const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
+    await adapter.init();
+    await seedThread(adapter, 'perm-check');
+
+    const modeOf = (target: string): number => fs.lstatSync(target).mode & 0o777;
+    expect(modeOf(worklogDir)).toBe(0o700);
+    expect(modeOf(dbPath)).toBe(0o600);
+    if (fs.existsSync(`${dbPath}-wal`)) {
+      expect(modeOf(`${dbPath}-wal`)).toBe(0o600);
+    }
+    if (fs.existsSync(`${dbPath}-shm`)) {
+      expect(modeOf(`${dbPath}-shm`)).toBe(0o600);
+    }
+    await adapter.close();
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses to open a symlinked database file or sidecar', async () => {
+    const target = path.join(directory, 'real-target.db');
+    const linkPath = path.join(directory, 'symlink.db');
+    fs.symlinkSync(target, linkPath);
+
+    await expect(new SqliteStorageAdapter({ type: 'sqlite', dbPath: linkPath }).init())
+      .rejects.toBeInstanceOf(ConnectionError);
+    expect(fs.existsSync(target)).toBe(false);
+  });
 });

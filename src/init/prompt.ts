@@ -2,7 +2,7 @@ import type { DetectedEnvironment } from './types.js';
 import { buildCopilotCliMcpEntry, buildMcpServerEntry, buildVsCodeMcpEntry } from './wirers/mcp.js';
 
 const HOOK_ONE_LINER =
-  'worklog add "$(git log -1 --pretty=%s)" --source git --branch "$(git rev-parse --abbrev-ref HEAD)" >/dev/null 2>&1 || true';
+  'worklog add --source git --branch "$(git rev-parse --abbrev-ref HEAD)" -- "Committed: $(git log -1 --pretty=%s)" >/dev/null 2>&1 || true';
 
 /** Builds a deterministic, privacy-safe Markdown setup prompt for any coding agent. */
 export const buildAgentSetupPrompt = (

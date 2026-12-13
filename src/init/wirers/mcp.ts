@@ -1,5 +1,8 @@
+import path from 'node:path';
 import type { DetectedEnvironment, InitOptions, WireStepResult } from '../types.js';
-import { readOptionalFile, writeFileAtomic } from './fs-utils.js';
+import { checkSafeTargetPath, readOptionalFile, writeFileAtomic } from './fs-utils.js';
+
+const PRIVATE_CONFIG_MODE = 0o600;
 
 export type McpServerEntry = {
   readonly command: string;
@@ -53,19 +56,30 @@ const isSameMcpEntry = (existing: unknown, expected: Readonly<Record<string, unk
 const wireSingleMcpTarget = async (input: {
   readonly label: string;
   readonly filePath: string;
+  readonly allowedRoot?: string;
   readonly entry: Readonly<Record<string, unknown>>;
   readonly serversKey?: McpServersKey;
   readonly dryRun: boolean;
 }): Promise<WireStepResult> => {
-  const { label, filePath, entry, dryRun } = input;
+  const { label, filePath, allowedRoot, entry, dryRun } = input;
   const serversKey: McpServersKey = input.serversKey ?? 'mcpServers';
   const snippet = formatMcpSnippet(entry);
+  const safety = await checkSafeTargetPath(filePath, allowedRoot);
+  if (!safety.safe) {
+    return {
+      category: 'mcp',
+      target: label,
+      path: filePath,
+      status: 'warning',
+      detail: `${safety.reason}; add manually under "${serversKey}": ${snippet}`,
+    };
+  }
   const existingText = await readOptionalFile(filePath);
 
   if (existingText === undefined) {
     const nextContent = `${JSON.stringify({ [serversKey]: { worklog: entry } }, null, 2)}\n`;
     if (!dryRun) {
-      await writeFileAtomic(filePath, nextContent);
+      await writeFileAtomic(filePath, nextContent, { maxMode: PRIVATE_CONFIG_MODE });
     }
     return {
       category: 'mcp',
@@ -130,7 +144,7 @@ const wireSingleMcpTarget = async (input: {
   };
 
   if (!dryRun) {
-    await writeFileAtomic(filePath, `${JSON.stringify(merged, null, 2)}\n`);
+    await writeFileAtomic(filePath, `${JSON.stringify(merged, null, 2)}\n`, { maxMode: PRIVATE_CONFIG_MODE });
   }
 
   return {
@@ -164,6 +178,7 @@ export const wireMcpConfigs = async (
     steps.push(await wireSingleMcpTarget({
       label: 'Cursor MCP (~/.cursor/mcp.json)',
       filePath: detected.cursor.mcpPath,
+      allowedRoot: path.dirname(path.dirname(detected.cursor.mcpPath)),
       entry,
       dryRun,
     }));
@@ -173,6 +188,7 @@ export const wireMcpConfigs = async (
     steps.push(await wireSingleMcpTarget({
       label: 'Claude Code MCP (~/.claude.json)',
       filePath: detected.claudeCode.mcpPath,
+      allowedRoot: path.dirname(detected.claudeCode.mcpPath),
       entry,
       dryRun,
     }));
@@ -184,6 +200,7 @@ export const wireMcpConfigs = async (
       steps.push(await wireSingleMcpTarget({
         label: target.label,
         filePath: target.path,
+        allowedRoot: path.dirname(path.dirname(target.path)),
         entry: vsCodeEntry,
         serversKey: 'servers',
         dryRun,
@@ -195,6 +212,7 @@ export const wireMcpConfigs = async (
     steps.push(await wireSingleMcpTarget({
       label: `Copilot CLI MCP (${detected.copilotCli.displayDir}/mcp-config.json)`,
       filePath: detected.copilotCli.mcpPath,
+      allowedRoot: path.dirname(path.dirname(detected.copilotCli.mcpPath)),
       entry: buildCopilotCliMcpEntry(detected.worklogOnPath),
       dryRun,
     }));

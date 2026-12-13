@@ -6,6 +6,7 @@ import { primarySqliteCode, sqliteErrorCode, translateSqliteError } from './erro
 import { assertWorkLogDatabase, MIGRATIONS, runMigrations, type Migration } from './migrations.js';
 import {
   ensureDatabaseDirectory,
+  ensurePrivateDatabaseFile,
   MEMORY_DB_PATH,
   resolveBusyTimeout,
   resolveDatabasePath,
@@ -82,6 +83,7 @@ export const openDatabase = (
   const isMemory = resolvedPath === MEMORY_DB_PATH;
   if (!isMemory) {
     ensureDatabaseDirectory(resolvedPath);
+    ensurePrivateDatabaseFile(resolvedPath);
   }
 
   // Switching a fresh database into WAL can bypass busy_timeout; see src/storage/sqlite/README.md#opening.

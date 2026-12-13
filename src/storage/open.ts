@@ -15,6 +15,8 @@ export const GIT_HOOK_BUSY_TIMEOUT_MS = 100;
 export type OpenStorageOptions = {
   /** Replay spooled Git hook writes after init. Defaults to true; Git hooks pass false. */
   replaySpool?: boolean;
+  /** Optional text sanitizer (e.g. redactor) applied when replaying spooled records. */
+  sanitizeText?: (text: string) => string;
 };
 
 export type OpenedStorage = {
@@ -47,7 +49,10 @@ export const openStorage = async (
   }
 
   try {
-    const replay = await spool.replay(storage);
+    const replay = await spool.replay(
+      storage,
+      options.sanitizeText === undefined ? undefined : { sanitizeText: options.sanitizeText },
+    );
     return { storage, spool, replay };
   } catch (error) {
     await storage.close();

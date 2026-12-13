@@ -13,7 +13,7 @@ if [ "${WORKLOG_SKIP_HOOKS:-0}" != "1" ] && [ "${1:-0}" != "1" ] && command -v w
     BRANCH=$(git symbolic-ref --short -q HEAD 2>/dev/null || echo "detached")
     SUMMARY="Merged: $SUBJECT ($SHA)"
 
-    worklog add "$SUMMARY" --source git --branch "$BRANCH" >/dev/null 2>&1 || true
+    worklog add --source git --branch "$BRANCH" -- "$SUMMARY" >/dev/null 2>&1 || true
   }
 
   if [ "${WORKLOG_HOOK_SYNC:-0}" = "1" ]; then

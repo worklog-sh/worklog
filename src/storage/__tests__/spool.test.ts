@@ -200,4 +200,46 @@ describe('checkpoint spool', () => {
       await opened.storage.close();
     }
   });
+
+  it('quarantines oversized or symlink spool files and applies sanitizeText on replay', async () => {
+    const spool = createCheckpointSpool(spoolDir);
+    const base = record('raw-secret', '2025-01-02T00:00:00.000Z');
+    await spool.enqueue({
+      version: 2,
+      command: {
+        ...base.command,
+        checkpoint: {
+          ...base.command.checkpoint,
+          summary: 'SECRET_TOKEN',
+        },
+        target: base.command.target.kind === 'resolve'
+          ? {
+              ...base.command.target,
+              project: {
+                ...base.command.target.project,
+                remoteUrl: 'https://user:pass@SECRET_HOST/org/repo.git?token=raw',
+              },
+            }
+          : base.command.target,
+      },
+    });
+    fs.writeFileSync(path.join(spoolDir, 'oversized.json'), 'x'.repeat(70_000));
+    const outside = path.join(directory, 'outside.json');
+    fs.writeFileSync(outside, JSON.stringify(record('sym', '2025-01-03T00:00:00.000Z')));
+    if (process.platform !== 'win32') {
+      fs.symlinkSync(outside, path.join(spoolDir, 'symlink.json'));
+    }
+
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    const res = await spool.replay(storage, {
+      sanitizeText: (text) => text.replace(/SECRET_TOKEN|SECRET_HOST/g, '[REDACTED]'),
+    });
+
+    expect(res.applied).toBe(1);
+    expect(res.quarantined).toBe(process.platform === 'win32' ? 1 : 2);
+    expect((await storage.getCheckpointById('raw-secret'))?.summary).toBe('[REDACTED]');
+    expect((await storage.findProject('worklog'))?.remoteUrl).toBe('https://[REDACTED]/org/repo.git');
+    expect(await storage.getCheckpointById('sym')).toBeNull();
+  });
 });

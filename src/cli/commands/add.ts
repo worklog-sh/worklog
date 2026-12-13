@@ -1,3 +1,4 @@
+import { singleLine } from '../../core/index.js';
 import {
   InvalidTransitionError,
   NotFoundError,
@@ -31,7 +32,7 @@ export const ADD_HELP = [
 ].join('\n');
 
 export const formatConfirmation = (result: RecordCheckpointResult): string => {
-  const oneLine = result.checkpoint.summary.replace(/\s+/g, ' ').trim();
+  const oneLine = singleLine(result.checkpoint.summary);
   const preview = oneLine.length > SUMMARY_PREVIEW_LENGTH
     ? `${oneLine.slice(0, SUMMARY_PREVIEW_LENGTH - 3).trimEnd()}...`
     : oneLine;

@@ -22,9 +22,11 @@ import type {
   ThreadStatus,
 } from '../storage/contracts.js';
 import { redactText, redactWithReport, type RedactionOptions } from './redaction/index.js';
+import { stripUnsafeChars } from './views/budget.js';
 
 const TITLE_MAX_LENGTH = 80;
 const BRANCH_MAX_LENGTH = 255;
+const GIT_SCP_PREFIX_RE = /^(git@)([^\s:/\\]+:.*)$/i;
 
 /** Raw capture from a CLI, hook, or MCP tool; redacted and normalized before storage. */
 export type RecordInput = {
@@ -133,15 +135,17 @@ const defaultTitle = (summary: string): string => {
 
 /** Safe human-readable title with fallback for blank or legacy null titles. */
 export const displayTitle = (thread: Pick<Thread, 'title' | 'latestSummary'>): string => {
-  const title = typeof thread.title === 'string' ? thread.title.replace(/\s+/g, ' ').trim() : '';
+  const title = typeof thread.title === 'string' ? stripUnsafeChars(thread.title).replace(/\s+/g, ' ').trim() : '';
   if (title !== '') {
     return title;
   }
-  const summary = thread.latestSummary?.replace(/\s+/g, ' ').trim() ?? '';
+  const summary = thread.latestSummary === undefined
+    ? ''
+    : stripUnsafeChars(thread.latestSummary).replace(/\s+/g, ' ').trim();
   return summary !== '' ? summary : '(untitled)';
 };
 
-/** Strips control characters, drops empty/HEAD placeholders, and redacts any embedded secrets. */
+/** Strips terminal escapes and control characters, drops empty/HEAD placeholders, and redacts any embedded secrets. */
 export const sanitizeBranch = (
   branch: string | undefined,
   redaction?: RedactionOptions,
@@ -149,21 +153,32 @@ export const sanitizeBranch = (
   if (branch === undefined) {
     return undefined;
   }
-  const cleaned = branch.replace(/[\u0000-\u001F\u007F]/g, '').trim();
+  const cleaned = stripUnsafeChars(branch).replace(/[\r\n\t]/g, '').trim();
   if (cleaned === '' || cleaned === 'HEAD') {
     return undefined;
   }
   return redactText(cleaned, redaction).slice(0, BRANCH_MAX_LENGTH);
 };
 
-const toProjectRef = (input: ProjectTargetInput): ProjectRef => {
-  const remoteUrl = input.remoteUrl === undefined ? undefined : stripUrlCredentials(input.remoteUrl);
-  const rawProject = remoteUrl ?? input.project;
+const sanitizeRemoteUrl = (rawUrl: string, redaction?: RedactionOptions): string => {
+  const stripped = stripUnsafeChars(stripUrlCredentials(rawUrl)).replace(/[\r\n\t]/g, '').trim();
+  const gitScp = GIT_SCP_PREFIX_RE.exec(stripped);
+  if (gitScp?.[1] !== undefined && gitScp[2] !== undefined) {
+    return `${gitScp[1]}${redactText(gitScp[2], redaction)}`;
+  }
+  return redactText(stripped, redaction);
+};
+
+const toProjectRef = (input: ProjectTargetInput, redaction?: RedactionOptions): ProjectRef => {
+  const rawRemote = input.remoteUrl === undefined ? undefined : stripUrlCredentials(input.remoteUrl);
+  const rawProject = rawRemote ?? input.project;
   if (rawProject === undefined) {
     throw new ValidationError('A project or remote URL is required when no thread ID is given.');
   }
   const key = normalizeProjectKey(rawProject);
-  const displayName = projectDisplayName(input.project ?? rawProject, key);
+  const rawDisplay = projectDisplayName(input.project ?? rawProject, key);
+  const displayName = stripUnsafeChars(redactText(rawDisplay, redaction)).replace(/\s+/g, ' ').trim() || key;
+  const remoteUrl = rawRemote === undefined ? undefined : sanitizeRemoteUrl(rawRemote, redaction);
   return {
     key,
     displayName,
@@ -194,7 +209,7 @@ const buildRecordCommand = (
 ): { command: RecordCheckpointCommand; redactedRules: readonly string[] } => {
   const matchedRules = new Set<string>();
   const redact = (text: string): string => {
-    const report = redactWithReport(text, context.redaction);
+    const report = redactWithReport(stripUnsafeChars(text), context.redaction);
     for (const ruleId of report.ruleIds) {
       matchedRules.add(ruleId);
     }
@@ -225,7 +240,7 @@ const buildRecordCommand = (
     };
   }
 
-  const project = toProjectRef(input);
+  const project = toProjectRef(input, context.redaction);
   const title = input.title === undefined ? defaultTitle(summary) : redact(input.title);
   return {
     command: {
@@ -253,7 +268,7 @@ export const toRecordCommand = (
 export const createThreadService = (options: ThreadServiceOptions): ThreadService => {
   const now = options.now ?? (() => new Date());
   const newId = options.newId ?? randomUUID;
-  const redact = (text: string): string => redactText(text, options.redaction);
+  const redact = (text: string): string => redactText(stripUnsafeChars(text), options.redaction);
 
   return {
     async record(input) {
@@ -274,7 +289,7 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
       }
       const createdAt = input.createdAt ?? now().toISOString();
       timestampValue(createdAt, 'Thread.createdAt');
-      const projectRef = toProjectRef(input);
+      const projectRef = toProjectRef(input, options.redaction);
       const branch = sanitizeBranch(input.branch, options.redaction);
 
       const hasInitialCheckpoint = input.note !== undefined || input.nextStep !== undefined;
@@ -321,7 +336,7 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
     },
 
     async listOpenThreads(input) {
-      const projectRef = toProjectRef(input);
+      const projectRef = toProjectRef(input, options.redaction);
       const project = await options.storage.findProject(projectRef.key);
       if (project === null) {
         return null;
@@ -335,7 +350,7 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
     },
 
     async switchThread(input) {
-      const projectRef = toProjectRef(input);
+      const projectRef = toProjectRef(input, options.redaction);
       const project = await options.storage.findProject(projectRef.key);
       if (project === null) {
         return { kind: 'not_found', project: null, candidates: [] };
@@ -361,7 +376,7 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
     },
 
     async completeActiveThread(input) {
-      const projectRef = toProjectRef(input);
+      const projectRef = toProjectRef(input, options.redaction);
       const project = await options.storage.findProject(projectRef.key);
       if (project === null) {
         return null;

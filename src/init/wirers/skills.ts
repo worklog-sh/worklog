@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DetectedEnvironment, InitOptions, InitRuntime, WireStepResult } from '../types.js';
-import { readOptionalFile, writeFileAtomic } from './fs-utils.js';
+import { checkSafeTargetPath, readOptionalFile, writeFileAtomic } from './fs-utils.js';
 
 export const SKILL_START_MARKER = '<!-- >>> worklog-skill-start -->';
 export const SKILL_END_MARKER = '<!-- <<< worklog-skill-end -->';
@@ -131,6 +131,7 @@ export const upsertSkillBlock = (
 type SkillTarget = {
   readonly label: string;
   readonly filePath: string;
+  readonly allowedRoot?: string;
   readonly newFilePrefix?: string;
   /** Prefer YAML frontmatter from SKILL.md when creating the file. */
   readonly useTemplateFrontmatter?: boolean;
@@ -143,6 +144,17 @@ const wireSingleSkillTarget = async (
   template: { readonly frontmatter?: string; readonly body: string },
   dryRun: boolean,
 ): Promise<WireStepResult> => {
+  const safety = await checkSafeTargetPath(target.filePath, target.allowedRoot);
+  if (!safety.safe) {
+    return {
+      category: 'skills',
+      target: target.label,
+      path: target.filePath,
+      status: 'warning',
+      detail: safety.reason,
+    };
+  }
+
   const existing = await readOptionalFile(target.filePath);
   const prefix = target.useTemplateFrontmatter === true
     ? (template.frontmatter ?? target.newFilePrefix)
@@ -205,6 +217,7 @@ export const wireSkillFiles = async (
     targets.push({
       label: 'Copilot instructions (.github/copilot-instructions.md)',
       filePath: detected.copilot.instructionsPath,
+      allowedRoot: detected.git.root ?? path.dirname(path.dirname(detected.copilot.instructionsPath)),
     });
   }
 
@@ -212,6 +225,7 @@ export const wireSkillFiles = async (
     targets.push({
       label: `Copilot CLI skill (${detected.copilotCli.displayDir}/skills/worklog/SKILL.md)`,
       filePath: detected.copilotCli.skillPath,
+      allowedRoot: path.dirname(path.dirname(path.dirname(detected.copilotCli.skillPath))),
       newFilePrefix: COPILOT_CLI_SKILL_FRONTMATTER,
       useTemplateFrontmatter: true,
       requireOwnership: true,
@@ -224,6 +238,7 @@ export const wireSkillFiles = async (
     targets.push({
       label: isHomeFile ? 'Gemini instructions (~/.gemini/GEMINI.md)' : 'Gemini instructions (GEMINI.md)',
       filePath: detected.gemini.instructionsPath,
+      allowedRoot: isHomeFile ? runtime.homeDir : detected.git.root,
     });
   }
 
@@ -231,6 +246,7 @@ export const wireSkillFiles = async (
     targets.push({
       label: 'Cursor rule (.cursor/rules/worklog.mdc)',
       filePath: detected.cursor.rulesPath,
+      ...(detected.git.root === undefined ? {} : { allowedRoot: detected.git.root }),
       newFilePrefix: CURSOR_RULE_FRONTMATTER,
     });
   }

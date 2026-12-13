@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,17 +79,41 @@ const readTemplate = async (templatesDir: string, hook: HookName): Promise<strin
   }
 };
 
-const readExistingFile = async (filePath: string): Promise<{ readonly content: string; readonly mode: number } | undefined> => {
+type ExistingHookFile =
+  | { readonly kind: 'missing' }
+  | { readonly kind: 'unsafe'; readonly reason: string }
+  | { readonly kind: 'file'; readonly content: string; readonly mode: number };
+
+const readExistingFile = async (filePath: string): Promise<ExistingHookFile> => {
+  let stats;
   try {
-    const [content, stats] = await Promise.all([
-      fs.readFile(filePath, 'utf8'),
-      fs.stat(filePath),
-    ]);
-    return { content, mode: stats.mode & 0o777 };
+    stats = await fs.lstat(filePath);
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
-      return undefined;
+      return { kind: 'missing' };
     }
+    throw error;
+  }
+  if (stats.isSymbolicLink()) {
+    return { kind: 'unsafe', reason: 'Skipped Git hook: target hook file is a symbolic link.' };
+  }
+  if (!stats.isFile()) {
+    return { kind: 'unsafe', reason: 'Skipped Git hook: target hook path is not a regular file.' };
+  }
+  const content = await fs.readFile(filePath, 'utf8');
+  return { kind: 'file', content, mode: stats.mode & 0o777 };
+};
+
+const writeHookAtomic = async (hookPath: string, content: string, mode: number): Promise<void> => {
+  const tempPath = `${hookPath}.worklog-tmp-${process.pid}-${randomBytes(8).toString('hex')}`;
+  try {
+    await fs.writeFile(tempPath, content, { encoding: 'utf8', flag: 'wx', mode });
+    if (process.platform !== 'win32') {
+      await fs.chmod(tempPath, mode);
+    }
+    await fs.rename(tempPath, hookPath);
+  } catch (error) {
+    await fs.unlink(tempPath).catch(() => undefined);
     throw error;
   }
 };
@@ -153,6 +178,29 @@ export const resolveHooksDir = async (repoPath: string): Promise<ResolvedHooksDi
   return { hooksDir, isTrackedHooksPath };
 };
 
+const checkHooksDirSafety = async (
+  hooksDir: string,
+): Promise<{ readonly safe: true } | { readonly safe: false; readonly reason: string }> => {
+  try {
+    const stat = await fs.lstat(hooksDir);
+    if (stat.isSymbolicLink()) {
+      return { safe: false, reason: 'Skipped Git hooks: hooks directory is a symbolic link.' };
+    }
+    if (!stat.isDirectory()) {
+      return { safe: false, reason: 'Skipped Git hooks: hooks path is not a directory.' };
+    }
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (code === 'ENOTDIR' || code === 'ELOOP') {
+      return { safe: false, reason: 'Skipped Git hooks: hooks directory path is invalid or cyclic.' };
+    }
+    if (code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  return { safe: true };
+};
+
 /** Idempotently installs WorkLog Git hooks without clobbering existing or tracked hooks. */
 export const installHooks = async (
   repoPath: string,
@@ -174,6 +222,18 @@ export const installHooks = async (
     return { hooksDir, results };
   }
 
+  const dirSafety = await checkHooksDirSafety(hooksDir);
+  if (!dirSafety.safe) {
+    const results: HookResult[] = hooks.map((hook) => ({
+      hook,
+      path: path.join(hooksDir, hook),
+      action: 'skipped',
+      skipReason: 'unsafe-hook-path',
+      warning: dirSafety.reason,
+    }));
+    return { hooksDir, results };
+  }
+
   await fs.mkdir(hooksDir, { recursive: true });
   const results: HookResult[] = [];
 
@@ -181,16 +241,30 @@ export const installHooks = async (
     const snippet = await readTemplate(templatesDir, hook);
     const hookPath = path.join(hooksDir, hook);
     const existing = await readExistingFile(hookPath);
-    const upserted = upsertMarkerBlock(existing?.content, snippet, hook);
-
-    if (upserted.action !== 'unchanged') {
-      await fs.writeFile(hookPath, upserted.content, 'utf8');
+    if (existing.kind === 'unsafe') {
+      results.push({
+        hook,
+        path: hookPath,
+        action: 'skipped',
+        skipReason: 'unsafe-hook-path',
+        warning: existing.reason,
+      });
+      continue;
     }
 
-    if (existing === undefined) {
-      await fs.chmod(hookPath, NEW_HOOK_MODE);
-    } else if ((existing.mode & OWNER_EXEC_BIT) === 0) {
-      await fs.chmod(hookPath, existing.mode | OWNER_EXEC_BIT);
+    const upserted = upsertMarkerBlock(
+      existing.kind === 'file' ? existing.content : undefined,
+      snippet,
+      hook,
+    );
+    const targetMode = existing.kind === 'missing'
+      ? NEW_HOOK_MODE
+      : (existing.mode | OWNER_EXEC_BIT);
+
+    if (upserted.action !== 'unchanged') {
+      await writeHookAtomic(hookPath, upserted.content, targetMode);
+    } else if (existing.kind === 'file' && (existing.mode & OWNER_EXEC_BIT) === 0 && process.platform !== 'win32') {
+      await fs.chmod(hookPath, targetMode);
     }
 
     results.push({ hook, path: hookPath, action: upserted.action });
@@ -205,13 +279,36 @@ export const uninstallHooks = async (
   hooks: readonly HookName[] = DEFAULT_HOOKS,
 ): Promise<UninstallHooksResult> => {
   const { hooksDir } = await resolveHooksDir(repoPath);
+  const dirSafety = await checkHooksDirSafety(hooksDir);
+  if (!dirSafety.safe) {
+    return {
+      hooksDir,
+      results: hooks.map((hook) => ({
+        hook,
+        path: path.join(hooksDir, hook),
+        action: 'skipped',
+        skipReason: 'unsafe-hook-path',
+        warning: dirSafety.reason,
+      })),
+    };
+  }
   const results: HookResult[] = [];
 
   for (const hook of hooks) {
     const hookPath = path.join(hooksDir, hook);
     const existing = await readExistingFile(hookPath);
-    if (existing === undefined) {
+    if (existing.kind === 'missing') {
       results.push({ hook, path: hookPath, action: 'skipped' });
+      continue;
+    }
+    if (existing.kind === 'unsafe') {
+      results.push({
+        hook,
+        path: hookPath,
+        action: 'skipped',
+        skipReason: 'unsafe-hook-path',
+        warning: existing.reason,
+      });
       continue;
     }
 
@@ -219,7 +316,7 @@ export const uninstallHooks = async (
     if (removed.action === 'deleted') {
       await fs.unlink(hookPath);
     } else if (removed.action === 'removed' && removed.content !== undefined) {
-      await fs.writeFile(hookPath, removed.content, 'utf8');
+      await writeHookAtomic(hookPath, removed.content, existing.mode);
     }
 
     results.push({ hook, path: hookPath, action: removed.action });

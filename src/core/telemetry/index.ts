@@ -34,6 +34,7 @@ export {
 export { maybeShowTelemetryNotice, noticeMarkerPath, type TelemetryNoticeOptions } from './notice.js';
 export {
   evaluateTelemetryStatus,
+  isSafeTelemetryEndpoint,
   resolveRcPath,
   resolveTelemetryEndpoint,
   type EnvRecord,

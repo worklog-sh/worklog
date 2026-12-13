@@ -91,6 +91,30 @@ describe('wireMcpConfigs', () => {
     expect(await fs.readFile(cursorMcp, 'utf8')).toBe(broken);
   });
 
+  it.skipIf(process.platform === 'win32')('preserves 0o600 permissions on MCP configs and refuses symlink targets', async () => {
+    const homeDir = await makeTempDir();
+    const claudePath = path.join(homeDir, '.claude.json');
+    await fs.writeFile(claudePath, JSON.stringify({ mcpServers: { other: { command: 'x', args: [] } } }), { mode: 0o600 });
+    await fs.chmod(claudePath, 0o600);
+
+    const secretTarget = path.join(homeDir, 'secret-outside.json');
+    await fs.writeFile(secretTarget, '{"secret":"do-not-touch"}\n', { mode: 0o600 });
+    const cursorMcp = path.join(homeDir, '.cursor', 'mcp.json');
+    await fs.mkdir(path.dirname(cursorMcp), { recursive: true });
+    await fs.symlink(secretTarget, cursorMcp);
+
+    const detected = baseDetected(homeDir);
+    const steps = await wireMcpConfigs(detected, {});
+
+    const cursorStep = steps.find((step) => step.path === cursorMcp);
+    const claudeStep = steps.find((step) => step.path === claudePath);
+    expect(cursorStep?.status).toBe('warning');
+    expect(claudeStep?.status).toBe('wired');
+    expect((await fs.lstat(claudePath)).mode & 0o777).toBe(0o600);
+    expect((await fs.lstat(cursorMcp)).isSymbolicLink()).toBe(true);
+    expect(await fs.readFile(secretTarget, 'utf8')).toBe('{"secret":"do-not-touch"}\n');
+  });
+
   it('merges a Copilot CLI entry with type and tools, keeping other servers', async () => {
     const homeDir = await makeTempDir();
     const detected = baseDetected(homeDir, {
@@ -183,6 +207,45 @@ describe('wireMcpConfigs', () => {
     expect(results).toHaveLength(1);
     expect(results[0]?.status).toBe('skipped');
     expect(await fs.readdir(homeDir)).toEqual([]);
+  });
+});
+
+describe('wireSkillFiles symlink protection', () => {
+  it.skipIf(process.platform === 'win32')('refuses symlinked repo skill files and parent directory escapes', async () => {
+    const homeDir = await makeTempDir();
+    const repoRoot = path.join(homeDir, 'repo');
+    const outsideSecret = path.join(homeDir, 'id_rsa');
+    await fs.writeFile(outsideSecret, 'PRIVATE_KEY_MATERIAL\n', { mode: 0o600 });
+
+    const githubDir = path.join(repoRoot, '.github');
+    await fs.mkdir(githubDir, { recursive: true });
+    const copilotPath = path.join(githubDir, 'copilot-instructions.md');
+    await fs.symlink(outsideSecret, copilotPath);
+
+    // Parent-directory symlink escape (.cursor -> outsideDir).
+    const outsideDir = await makeTempDir();
+    await fs.symlink(outsideDir, path.join(repoRoot, '.cursor'));
+    const cursorRulePath = path.join(repoRoot, '.cursor', 'rules', 'worklog.mdc');
+
+    const detected = baseDetected(homeDir, {
+      git: { inRepo: true, root: repoRoot, isTrackedHooksPath: false },
+      cursor: { detected: true, mcpPath: path.join(homeDir, '.cursor', 'mcp.json'), rulesPath: cursorRulePath },
+      claudeCode: { detected: false, mcpPath: path.join(homeDir, '.claude.json') },
+      copilot: { detected: true, instructionsPath: copilotPath, mcpTargets: [] },
+    });
+
+    const steps = await wireSkillFiles(detected, { homeDir }, {});
+    expect(steps).toHaveLength(2);
+    expect(steps.every((step) => step.status === 'warning')).toBe(true);
+    expect((await fs.lstat(copilotPath)).isSymbolicLink()).toBe(true);
+    expect(await fs.readFile(outsideSecret, 'utf8')).toBe('PRIVATE_KEY_MATERIAL\n');
+    await expect(fs.access(path.join(outsideDir, 'rules'))).rejects.toThrow();
+
+    // Parent-directory symlink escape in MCP config (~/.cursor -> outsideDir).
+    await fs.symlink(outsideDir, path.join(homeDir, '.cursor'));
+    const mcpSteps = await wireMcpConfigs(detected, {});
+    expect(mcpSteps[0]?.status).toBe('warning');
+    await expect(fs.access(path.join(outsideDir, 'mcp.json'))).rejects.toThrow();
   });
 });
 
@@ -300,6 +363,7 @@ describe('buildAgentSetupPrompt', () => {
     expect(prompt).toContain('"type": "local"');
     expect(prompt).toContain('"tools"');
     expect(prompt).toContain('.husky/');
+    expect(prompt).toContain(' -- "Committed:');
     expect(prompt).toContain('# WorkLog Agent Playbook');
     expect(prompt).toContain('worklog feedback');
     expect(prompt).not.toContain(secretHome);

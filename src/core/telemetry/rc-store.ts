@@ -1,7 +1,10 @@
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { ConfigError, ENV, RC_FILE_NAME } from '../config/schema.js';
 import { resolveRcPath, type EnvRecord } from './opt-out.js';
+
+const PRIVATE_RC_MODE = 0o600;
 
 export type UpdateRcOptions = {
   readonly env: EnvRecord;
@@ -19,7 +22,13 @@ export const updateTelemetryPreference = (enabled: boolean, options: UpdateRcOpt
   const rcLabel = options.env[ENV.config]?.trim() ? `${ENV.config} file` : `~/${RC_FILE_NAME}`;
   let existing: Record<string, unknown> = {};
 
+  let existingMode: number | undefined;
   try {
+    const stat = fs.lstatSync(rcPath);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new ConfigError(`${rcLabel} must be a regular file.`, rcLabel);
+    }
+    existingMode = stat.mode & 0o777;
     const raw = fs.readFileSync(rcPath, 'utf8').replace(/^\uFEFF/, '');
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed)) {
@@ -38,10 +47,18 @@ export const updateTelemetryPreference = (enabled: boolean, options: UpdateRcOpt
 
   const updated = { ...existing, telemetryEnabled: enabled };
   const dir = path.dirname(rcPath);
-  const tempPath = `${rcPath}.${process.pid}.${Date.now()}.tmp`;
+  const mode = existingMode === undefined ? PRIVATE_RC_MODE : existingMode & PRIVATE_RC_MODE;
+  const tempPath = `${rcPath}.${process.pid}.${randomBytes(8).toString('hex')}.tmp`;
   try {
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(tempPath, `${JSON.stringify(updated, null, 2)}\n`, 'utf8');
+    fs.writeFileSync(tempPath, `${JSON.stringify(updated, null, 2)}\n`, {
+      encoding: 'utf8',
+      flag: 'wx',
+      mode,
+    });
+    if (process.platform !== 'win32') {
+      fs.chmodSync(tempPath, mode);
+    }
     fs.renameSync(tempPath, rcPath);
   } catch (cause) {
     try {
