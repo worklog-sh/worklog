@@ -2,11 +2,32 @@
   "name": "@worklog-sh/worklog",
   "version": "0.1.0",
   "description": "Local-first context memory for developers and their AI agents.",
+  "author": "WorkLog Contributors",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/worklog-sh/worklog#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/worklog-sh/worklog.git"
+  },
+  "bugs": {
+    "url": "https://github.com/worklog-sh/worklog/issues"
+  },
+  "keywords": [
+    "worklog",
+    "cli",
+    "mcp",
+    "model-context-protocol",
+    "ai-agents",
+    "developer-tools",
+    "context-memory",
+    "git-hooks",
+    "sqlite",
+    "local-first"
+  ],
   "type": "module",
   "bin": {
-    "worklog": "./dist/bin.js",
-    "wl": "./dist/bin.js"
+    "worklog": "dist/bin.js",
+    "wl": "dist/bin.js"
   },
   "files": [
     "dist",

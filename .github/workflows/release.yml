@@ -1,0 +1,126 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Verify build and run npm publish --dry-run without publishing or creating a GitHub Release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify & publish to npm
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Determine publish mode
+        id: mode
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          DRY_RUN_INPUT: ${{ inputs.dry_run }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$DRY_RUN_INPUT" != "false" ]; then
+            echo "dry_run=true" >> "$GITHUB_OUTPUT"
+          else
+            if [ "$REF_TYPE" != "tag" ] || [[ "$REF_NAME" != v* ]]; then
+              echo "Error: non-dry-run releases must run from a v* tag (got $REF_TYPE '$REF_NAME')."
+              exit 1
+            fi
+            echo "dry_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify tag matches package.json version
+        if: github.ref_type == 'tag'
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+          EXPECTED_TAG="v${PKG_VERSION}"
+          if [ "$TAG_NAME" != "$EXPECTED_TAG" ]; then
+            echo "Error: tag '$TAG_NAME' does not match package.json version '$PKG_VERSION' (expected '$EXPECTED_TAG')."
+            exit 1
+          fi
+
+      # better-sqlite3 bundles prebuilt binaries; skip npm 10+'s implicit node-gyp rebuild.
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm pack
+
+      - name: Verify packed CLI shebang and smoke test
+        env:
+          WORKLOG_DB_PATH: ${{ runner.temp }}/worklog-release-smoke/log.db
+          WORKLOG_NO_TELEMETRY: '1'
+        run: |
+          TARBALL="$(ls -1 worklog-sh-worklog-*.tgz | head -n 1)"
+          tar -xzf "$TARBALL" package/dist/bin.js
+          FIRST_LINE="$(head -n 1 package/dist/bin.js)"
+          if [[ "$FIRST_LINE" == *$'\r'* ]]; then
+            echo "Error: dist/bin.js shebang has CRLF line endings."
+            exit 1
+          fi
+          rm -rf package
+          npm install -g "./$TARBALL"
+          worklog --version
+          wl --help >/dev/null
+          wl "release smoke note" -p smoke
+          worklog add "release smoke done" -p smoke -s completed
+          rm -f "$TARBALL"
+
+      - name: Dry-run npm publish
+        if: steps.mode.outputs.dry_run == 'true'
+        run: npm publish --dry-run --access public
+
+      - name: Publish to npm
+        if: steps.mode.outputs.dry_run == 'false'
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          # Support either an explicit NPM_TOKEN secret or npm Trusted Publishing (OIDC via id-token: write).
+          if [ -n "$NPM_TOKEN" ]; then
+            printf '//registry.npmjs.org/:_authToken=%s\n' '${NODE_AUTH_TOKEN}' >> "$HOME/.npmrc"
+            export NODE_AUTH_TOKEN="$NPM_TOKEN"
+          fi
+          TAG_ARGS=()
+          if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
+            TAG_ARGS=(--tag next)
+          fi
+          npm publish --provenance --access public "${TAG_ARGS[@]}"
+
+      - name: Create GitHub Release
+        if: steps.mode.outputs.dry_run == 'false'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            echo "GitHub Release '$TAG_NAME' already exists; skipping creation."
+            exit 0
+          fi
+          PRERELEASE_ARGS=()
+          if [[ "$TAG_NAME" == *-* ]]; then
+            PRERELEASE_ARGS=(--prerelease)
+          fi
+          gh release create "$TAG_NAME" --title "$TAG_NAME" --generate-notes --verify-tag "${PRERELEASE_ARGS[@]}"
