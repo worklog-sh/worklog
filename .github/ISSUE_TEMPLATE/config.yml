@@ -1,0 +1,9 @@
+# Keep blank issues enabled so `worklog feedback` pre-filled URLs keep working.
+blank_issues_enabled: true
+contact_links:
+  - name: Questions & Ideas (GitHub Discussions)
+    url: https://github.com/worklog-sh/worklog/discussions
+    about: Ask usage questions or discuss workflows and ideas with the community.
+  - name: Report a Security Vulnerability
+    url: https://github.com/worklog-sh/worklog/security/advisories/new
+    about: Privately disclose security or redaction issues instead of opening a public issue.

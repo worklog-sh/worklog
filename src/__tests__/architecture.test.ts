@@ -107,6 +107,10 @@ describe('architecture', () => {
         if (/\b(gh[pousr]_|github_pat_|sk-)[A-Za-z0-9_]{10,}/.test(content)) {
           return true;
         }
+        if (rel === 'package.json') {
+          const urls = content.match(/https?:\/\/[^\s"'`<>]+/g) ?? [];
+          return urls.some((url) => !url.startsWith('https://github.com/worklog-sh/worklog'));
+        }
         return !PUBLIC_URL_FILES.has(rel) && /https?:\/\//.test(content);
       })
       .map((file) => toPosix(path.relative(REPO_ROOT, file)));

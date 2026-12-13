@@ -1,0 +1,31 @@
+name: Feature request
+description: Suggest an improvement to the WorkLog CLI, hooks, MCP server, or agent setup
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Note: Phase 1 WorkLog is strictly local-first and zero-LLM (BYOA). Please describe how this fits a deterministic CLI/MCP workflow.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow friction are you trying to solve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the CLI command, flag, MCP tool, or integration behavior you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false
