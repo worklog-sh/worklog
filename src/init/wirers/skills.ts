@@ -24,9 +24,19 @@ const defaultSkillTemplatePath = (): string => {
 
 /** Loads templates/skills/SKILL.md and strips its YAML frontmatter for embedding. */
 export const loadSkillBody = async (skillTemplatePath?: string): Promise<string> => {
+  return (await loadSkillTemplate(skillTemplatePath)).body;
+};
+
+/** Loads templates/skills/SKILL.md split into its YAML frontmatter and Markdown body. */
+export const loadSkillTemplate = async (
+  skillTemplatePath?: string,
+): Promise<{ readonly frontmatter: string; readonly body: string }> => {
   const resolvedPath = skillTemplatePath ?? defaultSkillTemplatePath();
-  const raw = await fs.readFile(resolvedPath, 'utf8');
-  return normalizeLf(raw).replace(FRONTMATTER_RE, '').trim();
+  const raw = normalizeLf(await fs.readFile(resolvedPath, 'utf8'));
+  return {
+    frontmatter: (FRONTMATTER_RE.exec(raw)?.[0] ?? '').trim(),
+    body: raw.replace(FRONTMATTER_RE, '').trim(),
+  };
 };
 
 type MarkerRange = { readonly start: number; readonly end: number };
@@ -109,9 +119,19 @@ const wireSingleSkillTarget = async (input: {
   readonly filePath: string;
   readonly skillBody: string;
   readonly newFilePrefix?: string;
+  readonly markersRequired?: boolean;
   readonly dryRun: boolean;
 }): Promise<WireStepResult> => {
   const existing = await readOptionalFile(input.filePath);
+  if (input.markersRequired === true && existing !== undefined && !existing.includes(SKILL_START_MARKER)) {
+    return {
+      category: 'skills',
+      target: input.label,
+      path: input.filePath,
+      status: 'warning',
+      detail: 'Existing skill was not created by WorkLog (left untouched); remove it to let init manage this file',
+    };
+  }
   const upserted = upsertSkillBlock(existing, input.skillBody, input.newFilePrefix);
 
   if (!upserted.ok) {
@@ -149,7 +169,7 @@ const wireSingleSkillTarget = async (input: {
   };
 };
 
-/** Idempotently wires SKILL.md instructions into detected Copilot, Gemini, and Cursor targets. */
+/** Idempotently wires SKILL.md instructions into detected Copilot, Copilot CLI, Gemini, and Cursor targets. */
 export const wireSkillFiles = async (
   detected: DetectedEnvironment,
   runtime: Pick<InitRuntime, 'homeDir' | 'skillTemplatePath'>,
@@ -168,12 +188,21 @@ export const wireSkillFiles = async (
     readonly label: string;
     readonly filePath: string;
     readonly newFilePrefix?: string;
+    readonly standaloneSkill?: boolean;
   }> = [];
 
   if (detected.copilot.detected && detected.copilot.instructionsPath !== undefined) {
     targets.push({
       label: 'Copilot instructions (.github/copilot-instructions.md)',
       filePath: detected.copilot.instructionsPath,
+    });
+  }
+
+  if (detected.copilotCli.detected) {
+    targets.push({
+      label: 'Copilot CLI skill (~/.copilot/skills/worklog/SKILL.md)',
+      filePath: detected.copilotCli.skillPath,
+      standaloneSkill: true,
     });
   }
 
@@ -203,15 +232,18 @@ export const wireSkillFiles = async (
     }];
   }
 
-  const skillBody = await loadSkillBody(runtime.skillTemplatePath);
+  const template = await loadSkillTemplate(runtime.skillTemplatePath);
   const dryRun = options.dryRun === true;
   const steps: WireStepResult[] = [];
   for (const target of targets) {
+    // Standalone skill files reuse the template's own `name`/`description` frontmatter.
+    const newFilePrefix = target.standaloneSkill === true ? template.frontmatter : target.newFilePrefix;
     steps.push(await wireSingleSkillTarget({
       label: target.label,
       filePath: target.filePath,
-      skillBody,
-      ...(target.newFilePrefix === undefined ? {} : { newFilePrefix: target.newFilePrefix }),
+      skillBody: template.body,
+      ...(newFilePrefix === undefined ? {} : { newFilePrefix }),
+      markersRequired: target.standaloneSkill === true,
       dryRun,
     }));
   }

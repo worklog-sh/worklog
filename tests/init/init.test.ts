@@ -53,16 +53,17 @@ afterEach(async () => {
 });
 
 describe('worklog init integration', () => {
-  it('sets up fresh Git repo + all 4 tools, is 100% idempotent on 2nd run, and finishes under 2s', async () => {
+  it('sets up fresh Git repo + all 5 tools, is 100% idempotent on 2nd run, and finishes under 2s', async () => {
     const root = await makeTempDir();
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
     await Promise.all([fs.mkdir(homeDir), fs.mkdir(repoDir)]);
     initGitRepo(repoDir);
 
-    // Simulate all 4 tools present.
+    // Simulate all 5 tools present.
     await fs.mkdir(path.join(homeDir, '.cursor'), { recursive: true });
     await fs.mkdir(path.join(homeDir, '.claude'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.copilot'), { recursive: true });
     await fs.mkdir(path.join(repoDir, '.github'), { recursive: true });
     await fs.writeFile(path.join(repoDir, 'GEMINI.md'), '# Existing Gemini Rules\n', 'utf8');
 
@@ -91,6 +92,8 @@ describe('worklog init integration', () => {
     const copilotPath = path.join(repoDir, '.github', 'copilot-instructions.md');
     const geminiPath = path.join(repoDir, 'GEMINI.md');
     const cursorRulePath = path.join(repoDir, '.cursor', 'rules', 'worklog.mdc');
+    const copilotCliMcpPath = path.join(homeDir, '.copilot', 'mcp-config.json');
+    const copilotCliSkillPath = path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md');
 
     const snapshotFiles = [
       rcPath,
@@ -101,6 +104,8 @@ describe('worklog init integration', () => {
       copilotPath,
       geminiPath,
       cursorRulePath,
+      copilotCliMcpPath,
+      copilotCliSkillPath,
     ];
     const beforeContents = await Promise.all(snapshotFiles.map((f) => fs.readFile(f, 'utf8')));
     await expect(fs.access(dbPath)).resolves.toBeUndefined();
@@ -111,6 +116,8 @@ describe('worklog init integration', () => {
     expect(beforeContents[6]).toContain(SKILL_START_MARKER);
     expect(beforeContents[6]).toContain(SKILL_END_MARKER);
     expect(beforeContents[7]).toContain('alwaysApply: true');
+    expect(beforeContents[8]).toContain('"tools": [');
+    expect(beforeContents[9]).toMatch(/^---\nname: worklog\n/);
 
     // Second run must be 100% idempotent with zero byte diff.
     const { ctx: ctx2 } = makeContext(repoDir, homeDir);
@@ -276,7 +283,7 @@ describe('worklog init integration', () => {
     expect(exitCode).toBe(0);
     expect(stderr).toEqual([]);
     const parsedOut = JSON.parse(stdout.join('\n')) as { steps: WireStepResult[] };
-    const geminiStep = parsedOut.steps.find((s) => s.category === 'skills');
+    const geminiStep = parsedOut.steps.find((s) => s.category === 'skills' && s.target.startsWith('Gemini'));
     expect(geminiStep?.target).toBe('Gemini instructions (GEMINI.md)');
     expect(geminiStep?.status).toBe('wired');
   });

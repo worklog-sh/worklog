@@ -47,6 +47,12 @@ export type DetectedCopilot = {
   readonly instructionsPath?: string;
 };
 
+export type DetectedCopilotCli = {
+  readonly detected: boolean;
+  readonly mcpPath: string;
+  readonly skillPath: string;
+};
+
 export type DetectedGemini = {
   readonly detected: boolean;
   readonly instructionsPath: string;
@@ -58,6 +64,7 @@ export type DetectedEnvironment = {
   readonly cursor: DetectedCursor;
   readonly claudeCode: DetectedClaudeCode;
   readonly copilot: DetectedCopilot;
+  readonly copilotCli: DetectedCopilotCli;
   readonly gemini: DetectedGemini;
 };
 

@@ -6,6 +6,7 @@ import { resolveHooksDir as defaultResolveHooksDir } from '../hooks/installer.js
 import type {
   DetectedClaudeCode,
   DetectedCopilot,
+  DetectedCopilotCli,
   DetectedCursor,
   DetectedEnvironment,
   DetectedGemini,
@@ -181,6 +182,23 @@ const detectCopilot = async (
   };
 };
 
+const detectCopilotCli = async (
+  homeDir: string,
+  env: Readonly<Record<string, string | undefined>>,
+  hasBinary: boolean,
+): Promise<DetectedCopilotCli> => {
+  const copilotHome = env.COPILOT_HOME?.trim();
+  const configDir = copilotHome === undefined || copilotHome === ''
+    ? path.join(homeDir, '.copilot')
+    : path.resolve(copilotHome);
+
+  return {
+    detected: hasBinary || await pathExists(configDir),
+    mcpPath: path.join(configDir, 'mcp-config.json'),
+    skillPath: path.join(configDir, 'skills', 'worklog', 'SKILL.md'),
+  };
+};
+
 const detectGemini = async (
   homeDir: string,
   repoRoot: string | undefined,
@@ -206,20 +224,22 @@ const detectGemini = async (
 /** Deterministically detects Git, WorkLog binary, and supported AI coding tools. */
 export const detectEnvironment = async (runtime: InitRuntime): Promise<DetectedEnvironment> => {
   const findBinary = runtime.findBinary ?? defaultFindBinary;
-  const [git, worklogBin, cursorBin, claudeBin, codeBin, geminiBin] = await Promise.all([
+  const [git, worklogBin, cursorBin, claudeBin, codeBin, copilotBin, geminiBin] = await Promise.all([
     detectGit(runtime),
     findBinary('worklog', runtime.env),
     findBinary('cursor', runtime.env),
     findBinary('claude', runtime.env),
     findBinary('code', runtime.env),
+    findBinary('copilot', runtime.env),
     findBinary('gemini', runtime.env),
   ]);
 
   const baseDir = git.root ?? runtime.cwd;
-  const [cursor, claudeCode, copilot, gemini] = await Promise.all([
+  const [cursor, claudeCode, copilot, copilotCli, gemini] = await Promise.all([
     detectCursor(runtime.homeDir, git.root, cursorBin !== null),
     detectClaudeCode(runtime.homeDir, git.root, claudeBin !== null),
     detectCopilot(runtime.homeDir, baseDir, git.inRepo, codeBin !== null),
+    detectCopilotCli(runtime.homeDir, runtime.env, copilotBin !== null),
     detectGemini(runtime.homeDir, git.root, geminiBin !== null),
   ]);
 
@@ -229,6 +249,7 @@ export const detectEnvironment = async (runtime: InitRuntime): Promise<DetectedE
     cursor,
     claudeCode,
     copilot,
+    copilotCli,
     gemini,
   };
 };

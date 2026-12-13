@@ -42,7 +42,38 @@ describe('detectEnvironment', () => {
     expect(detected.cursor.detected).toBe(false);
     expect(detected.claudeCode.detected).toBe(false);
     expect(detected.copilot.detected).toBe(false);
+    expect(detected.copilotCli.detected).toBe(false);
     expect(detected.gemini.detected).toBe(false);
+  });
+
+  it('detects Copilot CLI via ~/.copilot, the copilot binary, or COPILOT_HOME', async () => {
+    const root = await makeTempDir();
+    const homeDir = path.join(root, 'home');
+    const cwd = path.join(root, 'workspace');
+    const customHome = path.join(root, 'custom-copilot');
+    await Promise.all([fs.mkdir(path.join(homeDir, '.copilot'), { recursive: true }), fs.mkdir(cwd), fs.mkdir(customHome)]);
+    const noBinaries = async (): Promise<null> => null;
+
+    const fromDir = await detectEnvironment({ cwd, homeDir, env: { PATH: '' }, findBinary: noBinaries });
+    expect(fromDir.copilotCli).toEqual({
+      detected: true,
+      mcpPath: path.join(homeDir, '.copilot', 'mcp-config.json'),
+      skillPath: path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md'),
+    });
+
+    const fromEnv = await detectEnvironment({ cwd, homeDir, env: { PATH: '', COPILOT_HOME: customHome }, findBinary: noBinaries });
+    expect(fromEnv.copilotCli.detected).toBe(true);
+    expect(fromEnv.copilotCli.mcpPath).toBe(path.join(customHome, 'mcp-config.json'));
+
+    const emptyHome = path.join(root, 'empty-home');
+    await fs.mkdir(emptyHome);
+    const fromBinary = await detectEnvironment({
+      cwd,
+      homeDir: emptyHome,
+      env: { PATH: '' },
+      findBinary: async (name) => (name === 'copilot' ? '/usr/local/bin/copilot' : null),
+    });
+    expect(fromBinary.copilotCli.detected).toBe(true);
   });
 
   it('detects Git repo, tracked .husky hooksPath, and all 4 AI tools', async () => {

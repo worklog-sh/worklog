@@ -9,6 +9,7 @@ import {
   SKILL_START_MARKER,
   upsertSkillBlock,
   wireMcpConfigs,
+  wireSkillFiles,
   type DetectedEnvironment,
 } from '../../src/init/index.js';
 
@@ -30,6 +31,11 @@ const baseDetected = (homeDir: string, overrides: Partial<DetectedEnvironment> =
   cursor: { detected: true, mcpPath: path.join(homeDir, '.cursor', 'mcp.json') },
   claudeCode: { detected: true, mcpPath: path.join(homeDir, '.claude.json') },
   copilot: { detected: false },
+  copilotCli: {
+    detected: false,
+    mcpPath: path.join(homeDir, '.copilot', 'mcp-config.json'),
+    skillPath: path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md'),
+  },
   gemini: { detected: false, instructionsPath: path.join(homeDir, '.gemini', 'GEMINI.md') },
   ...overrides,
 });
@@ -82,6 +88,61 @@ describe('wireMcpConfigs', () => {
     expect(results[0]?.status).toBe('warning');
     expect(results[0]?.detail).toContain('"worklog": {"command":"worklog","args":["mcp"]}');
     expect(await fs.readFile(cursorMcp, 'utf8')).toBe(broken);
+  });
+
+  it('merges a Copilot CLI entry with type and tools, keeping other servers', async () => {
+    const homeDir = await makeTempDir();
+    const detected = baseDetected(homeDir, {
+      cursor: { detected: false, mcpPath: path.join(homeDir, '.cursor', 'mcp.json') },
+      claudeCode: { detected: false, mcpPath: path.join(homeDir, '.claude.json') },
+    });
+    const copilotCli = { ...detected.copilotCli, detected: true };
+    const other = { type: 'http', url: 'https://example.test/mcp', tools: ['*'] };
+    await fs.mkdir(path.dirname(copilotCli.mcpPath), { recursive: true });
+    // A stale entry missing `tools` must be replaced, not reported as configured.
+    await fs.writeFile(
+      copilotCli.mcpPath,
+      JSON.stringify({ mcpServers: { other, worklog: { command: 'worklog', args: ['mcp'] } } }),
+      'utf8',
+    );
+
+    const first = await wireMcpConfigs({ ...detected, copilotCli }, {});
+    expect(first.map((step) => step.status)).toEqual(['wired']);
+    const written = JSON.parse(await fs.readFile(copilotCli.mcpPath, 'utf8')) as { mcpServers: unknown };
+    expect(written.mcpServers).toEqual({
+      other,
+      worklog: { type: 'local', command: 'worklog', args: ['mcp'], tools: ['*'] },
+    });
+
+    const second = await wireMcpConfigs({ ...detected, copilotCli }, {});
+    expect(second.map((step) => step.status)).toEqual(['already_configured']);
+  });
+});
+
+describe('wireSkillFiles (Copilot CLI)', () => {
+  it('creates a standalone skill with frontmatter, is idempotent, and never touches a foreign skill', async () => {
+    const homeDir = await makeTempDir();
+    const base = baseDetected(homeDir, {
+      cursor: { detected: false, mcpPath: path.join(homeDir, '.cursor', 'mcp.json') },
+    });
+    const detected = { ...base, copilotCli: { ...base.copilotCli, detected: true } };
+    const skillPath = detected.copilotCli.skillPath;
+
+    const first = await wireSkillFiles(detected, { homeDir }, {});
+    expect(first.map((step) => step.status)).toEqual(['wired']);
+    const content = await fs.readFile(skillPath, 'utf8');
+    expect(content).toMatch(/^---\nname: worklog\ndescription: .+\n---\n\n<!-- >>> worklog-skill-start -->\n/);
+    expect(content.trimEnd().endsWith(SKILL_END_MARKER)).toBe(true);
+
+    const second = await wireSkillFiles(detected, { homeDir }, {});
+    expect(second.map((step) => step.status)).toEqual(['already_configured']);
+    expect(await fs.readFile(skillPath, 'utf8')).toBe(content);
+
+    const foreign = '---\nname: worklog\ndescription: Someone else\'s skill\n---\n# Custom\n';
+    await fs.writeFile(skillPath, foreign, 'utf8');
+    const third = await wireSkillFiles(detected, { homeDir }, {});
+    expect(third.map((step) => step.status)).toEqual(['warning']);
+    expect(await fs.readFile(skillPath, 'utf8')).toBe(foreign);
   });
 });
 

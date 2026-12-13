@@ -17,25 +17,27 @@ export const buildMcpServerEntry = (worklogOnPath: boolean): McpServerEntry => {
     : { command: 'npx', args: ['-y', '@worklog-sh/worklog', 'mcp'] };
 };
 
-export const formatMcpSnippet = (entry: McpServerEntry): string => {
+export const formatMcpSnippet = (entry: Readonly<Record<string, unknown>>): string => {
   return `"worklog": ${JSON.stringify(entry)}`;
 };
 
-const isSameMcpEntry = (existing: unknown, expected: McpServerEntry): boolean => {
+/** Copilot CLI requires `type` and an explicit `tools` allow-list on every MCP server entry. */
+export const buildCopilotCliMcpEntry = (worklogOnPath: boolean): Readonly<Record<string, unknown>> => {
+  return { type: 'local', ...buildMcpServerEntry(worklogOnPath), tools: ['*'] };
+};
+
+const isSameMcpEntry = (existing: unknown, expected: Readonly<Record<string, unknown>>): boolean => {
   if (!isPlainObject(existing)) {
     return false;
   }
-  if (existing.command !== expected.command || !Array.isArray(existing.args)) {
-    return false;
-  }
-  return existing.args.length === expected.args.length
-    && existing.args.every((arg, index) => arg === expected.args[index]);
+  return Object.entries(expected)
+    .every(([key, value]) => JSON.stringify(existing[key]) === JSON.stringify(value));
 };
 
 const wireSingleMcpTarget = async (input: {
   readonly label: string;
   readonly filePath: string;
-  readonly entry: McpServerEntry;
+  readonly entry: Readonly<Record<string, unknown>>;
   readonly dryRun: boolean;
 }): Promise<WireStepResult> => {
   const { label, filePath, entry, dryRun } = input;
@@ -122,7 +124,7 @@ const wireSingleMcpTarget = async (input: {
   };
 };
 
-/** Idempotently wires the WorkLog MCP server into detected Cursor and Claude Code configs. */
+/** Idempotently wires the WorkLog MCP server into detected Cursor, Claude Code, and Copilot CLI configs. */
 export const wireMcpConfigs = async (
   detected: DetectedEnvironment,
   options: Pick<InitOptions, 'dryRun' | 'skipMcp'>,
@@ -158,12 +160,21 @@ export const wireMcpConfigs = async (
     }));
   }
 
+  if (detected.copilotCli.detected) {
+    steps.push(await wireSingleMcpTarget({
+      label: 'Copilot CLI MCP (~/.copilot/mcp-config.json)',
+      filePath: detected.copilotCli.mcpPath,
+      entry: buildCopilotCliMcpEntry(detected.worklogOnPath),
+      dryRun,
+    }));
+  }
+
   if (steps.length === 0) {
     steps.push({
       category: 'mcp',
       target: 'MCP servers',
       status: 'skipped',
-      detail: 'No Cursor or Claude Code installation detected',
+      detail: 'No Cursor, Claude Code, or Copilot CLI installation detected',
     });
   }
 
