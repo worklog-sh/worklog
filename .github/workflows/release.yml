@@ -76,7 +76,8 @@ jobs:
         run: |
           TARBALL="$(ls -1 worklog-sh-worklog-*.tgz | head -n 1)"
           tar -xzf "$TARBALL" package/dist/bin.js
-          if head -n 1 package/dist/bin.js | grep -q $'\r'; then
+          FIRST_LINE="$(head -n 1 package/dist/bin.js)"
+          if [[ "$FIRST_LINE" == *$'\r'* ]]; then
             echo "Error: dist/bin.js shebang has CRLF line endings."
             exit 1
           fi
@@ -102,11 +103,11 @@ jobs:
             printf '//registry.npmjs.org/:_authToken=%s\n' '${NODE_AUTH_TOKEN}' >> "$HOME/.npmrc"
             export NODE_AUTH_TOKEN="$NPM_TOKEN"
           fi
-          TAG_ARGS=""
+          TAG_ARGS=()
           if [[ "${GITHUB_REF_NAME}" == *-* ]]; then
-            TAG_ARGS="--tag next"
+            TAG_ARGS=(--tag next)
           fi
-          npm publish --provenance --access public $TAG_ARGS
+          npm publish --provenance --access public "${TAG_ARGS[@]}"
 
       - name: Create GitHub Release
         if: steps.mode.outputs.dry_run == 'false'
@@ -118,8 +119,8 @@ jobs:
             echo "GitHub Release '$TAG_NAME' already exists; skipping creation."
             exit 0
           fi
-          PRERELEASE_FLAG=""
+          PRERELEASE_ARGS=()
           if [[ "$TAG_NAME" == *-* ]]; then
-            PRERELEASE_FLAG="--prerelease"
+            PRERELEASE_ARGS=(--prerelease)
           fi
-          gh release create "$TAG_NAME" --title "$TAG_NAME" --generate-notes --verify-tag $PRERELEASE_FLAG
+          gh release create "$TAG_NAME" --title "$TAG_NAME" --generate-notes --verify-tag "${PRERELEASE_ARGS[@]}"

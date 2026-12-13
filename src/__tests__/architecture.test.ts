@@ -108,8 +108,9 @@ describe('architecture', () => {
           return true;
         }
         if (rel === 'package.json') {
+          const allowedUrl = /^https:\/\/github\.com\/worklog-sh\/worklog(?:\.git|[/?#]|$)/;
           const urls = content.match(/https?:\/\/[^\s"'`<>]+/g) ?? [];
-          return urls.some((url) => !url.startsWith('https://github.com/worklog-sh/worklog'));
+          return urls.some((url) => !allowedUrl.test(url));
         }
         return !PUBLIC_URL_FILES.has(rel) && /https?:\/\//.test(content);
       })
