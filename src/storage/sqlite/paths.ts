@@ -51,9 +51,32 @@ export const ensureDatabaseDirectory = (resolvedPath: string): void => {
   }
 };
 
-/** Pre-creates a missing database file with 0o600 to close the open-to-chmod TOCTOU window. */
+const assertRegularOrMissing = (filePath: string): void => {
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (stat.isSymbolicLink() || !stat.isFile()) {
+      throw new ConnectionError('Unable to open the WorkLog database file.');
+    }
+  } catch (error) {
+    if (error instanceof ConnectionError) {
+      throw error;
+    }
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (code !== 'ENOENT') {
+      throw new ConnectionError('Unable to open the WorkLog database file.', { cause: error });
+    }
+  }
+};
+
+/** Rejects symlinked DB/WAL/SHM paths and pre-creates a missing DB file with 0o600. */
 export const ensurePrivateDatabaseFile = (resolvedPath: string): void => {
-  if (process.platform === 'win32' || resolvedPath === MEMORY_DB_PATH) {
+  if (resolvedPath === MEMORY_DB_PATH) {
+    return;
+  }
+  assertRegularOrMissing(resolvedPath);
+  assertRegularOrMissing(`${resolvedPath}-wal`);
+  assertRegularOrMissing(`${resolvedPath}-shm`);
+  if (process.platform === 'win32') {
     return;
   }
   try {

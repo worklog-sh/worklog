@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { StorageAdapter } from './adapter.js';
 import { ConflictError, ConnectionError, StorageError, ValidationError } from './errors.js';
-import { normalizeProjectKey, projectDisplayName } from './project-key.js';
+import { normalizeProjectKey, projectDisplayName, stripUrlCredentials } from './project-key.js';
 import type {
   Checkpoint,
   CheckpointType,
@@ -238,12 +238,18 @@ const legacyProjectKey = (project: string): string => {
   }
 };
 
-const applyLegacyRecord = async (storage: StorageAdapter, record: LegacySpoolRecord): Promise<void> => {
+const applyLegacyRecord = async (
+  storage: StorageAdapter,
+  record: LegacySpoolRecord,
+  sanitizeText?: (text: string) => string,
+): Promise<void> => {
   const { thread, checkpoint } = record;
   if (thread !== undefined) {
     const key = legacyProjectKey(thread.project);
+    const rawDisplay = projectDisplayName(thread.project, key);
+    const displayName = sanitizeText === undefined ? rawDisplay : (sanitizeText(rawDisplay).trim() || key);
     const project = await storage.ensureProject(
-      { key, displayName: projectDisplayName(thread.project, key) },
+      { key, displayName },
       thread.createdAt,
     );
     try {
@@ -269,6 +275,20 @@ const applyLegacyRecord = async (storage: StorageAdapter, record: LegacySpoolRec
     },
     target: { kind: 'thread', threadId },
   });
+};
+
+const GIT_SCP_PREFIX_RE = /^(git@)([^\s:/\\]+:.*)$/i;
+
+const sanitizeSpooledRemoteUrl = (
+  rawUrl: string,
+  sanitizeText: (text: string) => string,
+): string => {
+  const stripped = stripUrlCredentials(rawUrl);
+  const gitScp = GIT_SCP_PREFIX_RE.exec(stripped);
+  if (gitScp?.[1] !== undefined && gitScp[2] !== undefined) {
+    return `${gitScp[1]}${sanitizeText(gitScp[2])}`;
+  }
+  return sanitizeText(stripped);
 };
 
 const sanitizeRecord = (
@@ -313,6 +333,9 @@ const sanitizeRecord = (
             project: {
               ...command.target.project,
               displayName: sanitizeText(command.target.project.displayName),
+              ...(command.target.project.remoteUrl === undefined
+                ? {}
+                : { remoteUrl: sanitizeSpooledRemoteUrl(command.target.project.remoteUrl, sanitizeText) }),
             },
             newThread: {
               ...command.target.newThread,
@@ -331,7 +354,7 @@ const applyRecord = async (
 ): Promise<void> => {
   const safeRecord = sanitizeRecord(record, sanitizeText);
   if (safeRecord.version === 1) {
-    await applyLegacyRecord(storage, safeRecord);
+    await applyLegacyRecord(storage, safeRecord, sanitizeText);
     return;
   }
   await storage.recordCheckpoint(safeRecord.command);

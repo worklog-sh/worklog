@@ -34,6 +34,29 @@ const wireSingleHook = async (
   const target = formatHookTarget(hook, hookPath, repoRoot);
 
   if (dryRun) {
+    try {
+      const dirStat = await fs.lstat(hooksDir);
+      if (dirStat.isSymbolicLink() || !dirStat.isDirectory()) {
+        return {
+          category: 'hooks',
+          target,
+          path: hookPath,
+          status: 'warning',
+          detail: 'Skipped Git hooks: hooks directory is a symbolic link or not a directory.',
+        };
+      }
+    } catch (error) {
+      const code = error instanceof Error && 'code' in error ? error.code : undefined;
+      if (code !== 'ENOENT') {
+        return {
+          category: 'hooks',
+          target,
+          path: hookPath,
+          status: 'warning',
+          detail: 'Skipped Git hooks: hooks directory path is unsafe (left untouched).',
+        };
+      }
+    }
     const safety = await checkSafeTargetPath(hookPath, hooksDir);
     if (!safety.safe) {
       return {

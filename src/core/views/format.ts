@@ -18,7 +18,8 @@ const plural = (count: number, word: string): string => `${count} ${word}${count
 const lines = (parts: readonly string[]): string => `${parts.join('\n')}\n`;
 
 const textOr = (text: string | null, fallback: string, max: number): string => {
-  return text === null || text.trim() === '' ? fallback : clip(text, max);
+  const clipped = text === null ? '' : clip(text, max);
+  return clipped === '' ? fallback : clipped;
 };
 
 const projectLabel = (name: string, id: string): string => {

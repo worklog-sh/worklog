@@ -8,7 +8,7 @@ export type RedactionRule = {
 export const DEFAULT_REDACTION_RULES: readonly RedactionRule[] = [
   {
     id: 'PEM_PRIVATE_KEY',
-    pattern: /-----BEGIN (?:[A-Z0-9 ]{1,32} )?PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END (?:[A-Z0-9 ]{1,32} )?PRIVATE KEY(?: BLOCK)?-----|[^\r\n]*(?:\r?\n(?![ \t]*\r?\n)[^\r\n]*)*)/g,
+    pattern: /-----BEGIN (?:[A-Z0-9 ]{1,32} )?PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]{0,16384}?-----END (?:[A-Z0-9 ]{1,32} )?PRIVATE KEY(?: BLOCK)?-----|[^\r\n]*(?:\r?\n(?![ \t]*\r?\n)[^\r\n]*)*)/g,
     replacement: '[REDACTED:PEM_KEY]',
   },
   {
@@ -18,17 +18,17 @@ export const DEFAULT_REDACTION_RULES: readonly RedactionRule[] = [
   },
   {
     id: 'AUTH_BEARER',
-    pattern: /(\bAuthorization\s*:\s*Bearer\s+|\bBearer\s+)(?!\s*\[REDACTED:[A-Z0-9_]+\])[A-Za-z0-9._~+/-]+=*/gi,
+    pattern: /(\bAuthorization\s*:\s*Bearer\s+|\bBearer\s+)(?=\S)(?!\[REDACTED:[A-Z0-9_]+\])[A-Za-z0-9._~+/-]+=*/gi,
     replacement: '$1[REDACTED:BEARER_TOKEN]',
   },
   {
     id: 'AUTH_BASIC',
-    pattern: /(\bAuthorization\s*:\s*Basic\s+)(?!\s*\[REDACTED:[A-Z0-9_]+\])[A-Za-z0-9+/=]{6,}/gi,
+    pattern: /(\bAuthorization\s*:\s*Basic\s+)(?=\S)(?!\[REDACTED:[A-Z0-9_]+\])[A-Za-z0-9+/=]{6,}/gi,
     replacement: '$1[REDACTED:BASIC_AUTH]',
   },
   {
     id: 'HTTP_COOKIE',
-    pattern: /(\b(?:Set-)?Cookie[ \t]*:[ \t]*)(?!\s*\[REDACTED:[A-Z0-9_]+\])[^\r\n]+/gi,
+    pattern: /(\b(?:Set-)?Cookie[ \t]*:[ \t]*)(?=\S)(?!\[REDACTED:[A-Z0-9_]+\])[^\r\n]+/gi,
     replacement: '$1[REDACTED:COOKIE]',
   },
   {
@@ -98,12 +98,12 @@ export const DEFAULT_REDACTION_RULES: readonly RedactionRule[] = [
   },
   {
     id: 'CLI_CREDENTIAL_FLAG',
-    pattern: /((?:--(?:password|passwd|token|api[-_]?key|secret|auth[-_]?token)|(?:-u|--user)(?=\s+[^\s:]+:\S+))\s+)(?!\s*\[REDACTED:[A-Z0-9_]+\])(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;]+)/gi,
+    pattern: /((?:--(?:password|passwd|token|api[-_]?key|secret|auth[-_]?token)|(?:-u|--user)(?=\s+[^\s:]+:\S+))\s+)(?=\S)(?!\[REDACTED:[A-Z0-9_]+\])(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;]+)/gi,
     replacement: '$1[REDACTED:CLI_SECRET]',
   },
   {
     id: 'GENERIC_SECRET_ASSIGNMENT',
-    pattern: /(?<![\w.-])([\w.-]{0,64}(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|password|passwd|secret|token)(?:[_-][A-Za-z0-9_-]{1,32})?["']?\s*[:=]\s*)(?!\s*\[REDACTED:[A-Z0-9_]+\])(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;]+)/gi,
+    pattern: /(?<![\w.-])([\w.-]{0,64}(?:api[_-]?key|access[_-]?token|auth[_-]?token|client[_-]?secret|private[_-]?key|secret[_-]?key|password|passwd|secret|token)(?:[_-][A-Za-z0-9_-]{1,32})?["']?\s*[:=]\s*)(?=\S)(?!["']?\[REDACTED:[A-Z0-9_]+\])(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\s,;]+)/gi,
     replacement: '$1[REDACTED:SECRET]',
   },
   {

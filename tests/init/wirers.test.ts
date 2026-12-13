@@ -122,18 +122,30 @@ describe('wireSkillFiles symlink protection', () => {
     const copilotPath = path.join(githubDir, 'copilot-instructions.md');
     await fs.symlink(outsideSecret, copilotPath);
 
+    // Parent-directory symlink escape (.cursor -> outsideDir) and dangling symlink parent.
+    const outsideDir = await makeTempDir();
+    await fs.symlink(outsideDir, path.join(repoRoot, '.cursor'));
+    const cursorRulePath = path.join(repoRoot, '.cursor', 'rules', 'worklog.mdc');
+
     const detected = baseDetected(homeDir, {
       git: { inRepo: true, root: repoRoot, isTrackedHooksPath: false },
-      cursor: { detected: false, mcpPath: path.join(homeDir, '.cursor', 'mcp.json') },
+      cursor: { detected: true, mcpPath: path.join(homeDir, '.cursor', 'mcp.json'), rulesPath: cursorRulePath },
       claudeCode: { detected: false, mcpPath: path.join(homeDir, '.claude.json') },
       copilot: { detected: true, instructionsPath: copilotPath },
     });
 
     const steps = await wireSkillFiles(detected, { homeDir }, {});
-    expect(steps).toHaveLength(1);
-    expect(steps[0]?.status).toBe('warning');
+    expect(steps).toHaveLength(2);
+    expect(steps.every((step) => step.status === 'warning')).toBe(true);
     expect((await fs.lstat(copilotPath)).isSymbolicLink()).toBe(true);
     expect(await fs.readFile(outsideSecret, 'utf8')).toBe('PRIVATE_KEY_MATERIAL\n');
+    await expect(fs.access(path.join(outsideDir, 'rules'))).rejects.toThrow();
+
+    // Parent-directory symlink escape in MCP config (~/.cursor -> outsideDir).
+    await fs.symlink(outsideDir, path.join(homeDir, '.cursor'));
+    const mcpSteps = await wireMcpConfigs(detected, {});
+    expect(mcpSteps[0]?.status).toBe('warning');
+    await expect(fs.access(path.join(outsideDir, 'mcp.json'))).rejects.toThrow();
   });
 });
 

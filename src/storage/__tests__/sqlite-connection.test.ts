@@ -176,4 +176,14 @@ describe('SQLite connection', () => {
     }
     await adapter.close();
   });
+
+  it.skipIf(process.platform === 'win32')('refuses to open a symlinked database file or sidecar', async () => {
+    const target = path.join(directory, 'real-target.db');
+    const linkPath = path.join(directory, 'symlink.db');
+    fs.symlinkSync(target, linkPath);
+
+    await expect(new SqliteStorageAdapter({ type: 'sqlite', dbPath: linkPath }).init())
+      .rejects.toBeInstanceOf(ConnectionError);
+    expect(fs.existsSync(target)).toBe(false);
+  });
 });

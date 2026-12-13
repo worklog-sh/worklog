@@ -178,6 +178,29 @@ export const resolveHooksDir = async (repoPath: string): Promise<ResolvedHooksDi
   return { hooksDir, isTrackedHooksPath };
 };
 
+const checkHooksDirSafety = async (
+  hooksDir: string,
+): Promise<{ readonly safe: true } | { readonly safe: false; readonly reason: string }> => {
+  try {
+    const stat = await fs.lstat(hooksDir);
+    if (stat.isSymbolicLink()) {
+      return { safe: false, reason: 'Skipped Git hooks: hooks directory is a symbolic link.' };
+    }
+    if (!stat.isDirectory()) {
+      return { safe: false, reason: 'Skipped Git hooks: hooks path is not a directory.' };
+    }
+  } catch (error) {
+    const code = error instanceof Error && 'code' in error ? error.code : undefined;
+    if (code === 'ENOTDIR' || code === 'ELOOP') {
+      return { safe: false, reason: 'Skipped Git hooks: hooks directory path is invalid or cyclic.' };
+    }
+    if (code !== 'ENOENT') {
+      throw error;
+    }
+  }
+  return { safe: true };
+};
+
 /** Idempotently installs WorkLog Git hooks without clobbering existing or tracked hooks. */
 export const installHooks = async (
   repoPath: string,
@@ -195,6 +218,18 @@ export const installHooks = async (
       action: 'skipped',
       skipReason: 'tracked-hooks-path',
       warning,
+    }));
+    return { hooksDir, results };
+  }
+
+  const dirSafety = await checkHooksDirSafety(hooksDir);
+  if (!dirSafety.safe) {
+    const results: HookResult[] = hooks.map((hook) => ({
+      hook,
+      path: path.join(hooksDir, hook),
+      action: 'skipped',
+      skipReason: 'unsafe-hook-path',
+      warning: dirSafety.reason,
     }));
     return { hooksDir, results };
   }
@@ -244,6 +279,19 @@ export const uninstallHooks = async (
   hooks: readonly HookName[] = DEFAULT_HOOKS,
 ): Promise<UninstallHooksResult> => {
   const { hooksDir } = await resolveHooksDir(repoPath);
+  const dirSafety = await checkHooksDirSafety(hooksDir);
+  if (!dirSafety.safe) {
+    return {
+      hooksDir,
+      results: hooks.map((hook) => ({
+        hook,
+        path: path.join(hooksDir, hook),
+        action: 'skipped',
+        skipReason: 'unsafe-hook-path',
+        warning: dirSafety.reason,
+      })),
+    };
+  }
   const results: HookResult[] = [];
 
   for (const hook of hooks) {

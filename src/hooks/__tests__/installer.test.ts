@@ -239,4 +239,19 @@ describe('hook installer', () => {
     expect(await fs.readFile(secretFile, 'utf8')).toBe('SECRET_DATA\n');
     expect((await fs.stat(secretFile)).mode & 0o777).toBe(0o600);
   });
+
+  it.skipIf(process.platform === 'win32')('skips installation and uninstallation when hooksDir itself is a symlink', async () => {
+    const repo = await initRepo();
+    const externalDir = await makeTempDir('worklog-ext-hooks-dir-');
+    const { hooksDir } = await resolveHooksDir(repo);
+    await fs.rm(hooksDir, { recursive: true, force: true });
+    await fs.symlink(externalDir, hooksDir);
+
+    const installed = await installHooks(repo);
+    expect(installed.results.every((r) => r.action === 'skipped' && r.skipReason === 'unsafe-hook-path')).toBe(true);
+    expect(await fs.readdir(externalDir)).toEqual([]);
+
+    const uninstalled = await uninstallHooks(repo);
+    expect(uninstalled.results.every((r) => r.action === 'skipped' && r.skipReason === 'unsafe-hook-path')).toBe(true);
+  });
 });

@@ -182,6 +182,11 @@ describe('redaction engine', () => {
       expect(report.text).not.toContain(leak);
       expect(redactText(report.text)).toBe(report.text);
     }
+
+    // Quoted AWS secret preserves its specific AWS_SECRET marker rather than being clobbered.
+    const quotedAws = redactWithReport(`aws_secret_access_key="${'wJalrXUtnFEMI/K7MDENG/bPxRfiCY1234567890'}"`);
+    expect(quotedAws.text).toBe('aws_secret_access_key="[REDACTED:AWS_SECRET]"');
+    expect(quotedAws.ruleIds).toEqual(['AWS_SECRET_KEY']);
   });
 
   it('handles pathological ReDoS inputs in linear time (<50ms)', () => {
@@ -189,7 +194,11 @@ describe('redaction engine', () => {
       `https://${'a.'.repeat(5000)}com`,
       `${'a.'.repeat(5000)}com`,
       `${'a'.repeat(15000)}@${'b'.repeat(4000)}!`,
-      `${'-----BEGIN PRIVATE KEY-----'.repeat(200)}${'a'.repeat(5000)}`,
+      `${'-----BEGIN PRIVATE KEY-----\n\n'.repeat(200)}${'a'.repeat(5000)}`,
+      `Bearer${' '.repeat(15000)}[REDACTED:BEARER_TOKEN]`,
+      `Cookie:${' '.repeat(15000)}[REDACTED:COOKIE]`,
+      `token=${' '.repeat(15000)}[REDACTED:SECRET]`,
+      `--password${' '.repeat(15000)}[REDACTED:CLI_SECRET]`,
     ];
     for (const input of payloads) {
       const start = performance.now();

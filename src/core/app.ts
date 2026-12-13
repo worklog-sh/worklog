@@ -3,6 +3,7 @@ import { archiveStaleCompletedThreads } from './archive.js';
 import type { WorkLogConfig } from './config/index.js';
 import { redactText } from './redaction/index.js';
 import { createThreadService, type ThreadService } from './thread-service.js';
+import { stripUnsafeChars } from './views/budget.js';
 
 export type AppContext = {
   readonly config: WorkLogConfig;
@@ -25,7 +26,7 @@ export const openApp = async (
   const { openStorage } = await import('../storage/open.js');
   const { storage } = await openStorage(
     { type: 'sqlite', dbPath: config.dbPath },
-    { sanitizeText: redactText },
+    { sanitizeText: (text) => redactText(stripUnsafeChars(text)) },
   );
   try {
     await archiveStaleCompletedThreads(storage, now(), config.archiveAfterDays);

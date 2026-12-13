@@ -68,31 +68,29 @@ export const wireBootstrap = async (
 ): Promise<readonly WireStepResult[]> => {
   const dryRun = options.dryRun === true;
   const { rcPath, display: rcDisplay, isCustom } = resolveRcPath(runtime);
-  const rcExisted = await pathExists(rcPath);
+  const rcSafety = await checkSafeTargetPath(rcPath);
+  const rcExisted = rcSafety.safe && await pathExists(rcPath);
   const steps: WireStepResult[] = [];
 
-  if (!rcExisted) {
-    const rcSafety = await checkSafeTargetPath(rcPath);
-    if (!rcSafety.safe) {
-      steps.push({
-        category: 'config',
-        target: `Config (${rcDisplay})`,
-        path: rcPath,
-        status: 'warning',
-        detail: rcSafety.reason,
-      });
-    } else {
-      if (!dryRun) {
-        await writeFileAtomic(rcPath, DEFAULT_RC_CONTENT, { maxMode: PRIVATE_RC_MODE });
-      }
-      steps.push({
-        category: 'config',
-        target: `Config (${rcDisplay})`,
-        path: rcPath,
-        status: 'wired',
-        detail: dryRun ? 'Would create default config file' : 'Created default config file',
-      });
+  if (!rcSafety.safe) {
+    steps.push({
+      category: 'config',
+      target: `Config (${rcDisplay})`,
+      path: rcPath,
+      status: 'warning',
+      detail: rcSafety.reason,
+    });
+  } else if (!rcExisted) {
+    if (!dryRun) {
+      await writeFileAtomic(rcPath, DEFAULT_RC_CONTENT, { maxMode: PRIVATE_RC_MODE });
     }
+    steps.push({
+      category: 'config',
+      target: `Config (${rcDisplay})`,
+      path: rcPath,
+      status: 'wired',
+      detail: dryRun ? 'Would create default config file' : 'Created default config file',
+    });
   } else {
     steps.push({
       category: 'config',
@@ -107,8 +105,8 @@ export const wireBootstrap = async (
   const loadConfig = runtime.loadConfig
     ?? ((ov) => defaultLoadConfig({ env: runtime.env, homeDir: runtime.homeDir, cwd: runtime.cwd, overrides: ov }));
 
-  // When WORKLOG_CONFIG points to a not-yet-created file under --dry-run, load defaults without it.
-  const config = dryRun && isCustom && !rcExisted
+  // Skip loading a missing --dry-run WORKLOG_CONFIG or an unsafe symlink config file.
+  const config = (!rcSafety.safe || (dryRun && isCustom && !rcExisted))
     ? defaultLoadConfig({
       env: { ...runtime.env, [ENV.config]: undefined },
       homeDir: runtime.homeDir,

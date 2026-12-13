@@ -35,7 +35,7 @@ const isInsideOrEqual = (root: string, candidate: string): boolean => {
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 };
 
-/** Rejects symlinks at the target file and parent symlinks that escape `allowedRoot`. */
+/** Rejects symlinks at the target file and any symlink/non-directory ancestor escaping `allowedRoot`. */
 export const checkSafeTargetPath = async (
   targetPath: string,
   allowedRoot?: string,
@@ -50,15 +50,48 @@ export const checkSafeTargetPath = async (
       return { safe: false, reason: 'Target is not a regular file (left untouched for safety)' };
     }
   } catch (error) {
-    if (errorCode(error) !== 'ENOENT') {
+    const code = errorCode(error);
+    if (code === 'ENOTDIR' || code === 'ELOOP') {
+      return { safe: false, reason: 'Target path traverses an invalid or cyclic link (left untouched for safety)' };
+    }
+    if (code !== 'ENOENT') {
       throw error;
     }
   }
 
   if (allowedRoot !== undefined) {
+    const resolvedRoot = path.resolve(allowedRoot);
+    const parentDir = path.dirname(resolved);
+    if (!isInsideOrEqual(resolvedRoot, parentDir)) {
+      return { safe: false, reason: 'Target parent resolves outside expected root (left untouched for safety)' };
+    }
+
+    const relParent = path.relative(resolvedRoot, parentDir);
+    if (relParent !== '') {
+      let current = resolvedRoot;
+      for (const segment of relParent.split(path.sep)) {
+        current = path.join(current, segment);
+        try {
+          const stat = await fs.lstat(current);
+          if (stat.isSymbolicLink() || !stat.isDirectory()) {
+            return { safe: false, reason: 'Target parent traverses a symlink or non-directory (left untouched for safety)' };
+          }
+        } catch (error) {
+          const code = errorCode(error);
+          if (code === 'ENOENT') {
+            break;
+          }
+          if (code === 'ENOTDIR' || code === 'ELOOP') {
+            return { safe: false, reason: 'Target parent traverses an invalid or cyclic link (left untouched for safety)' };
+          }
+          throw error;
+        }
+      }
+    }
+
     const [realRoot, realParent] = await Promise.all([
-      realpathOrNearest(allowedRoot),
-      realpathOrNearest(path.dirname(resolved)),
+      realpathOrNearest(resolvedRoot),
+      realpathOrNearest(parentDir),
     ]);
     if (!isInsideOrEqual(realRoot, realParent)) {
       return { safe: false, reason: 'Target parent resolves outside expected root (left untouched for safety)' };

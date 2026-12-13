@@ -142,6 +142,9 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
       'http://127.0.0.1:4321/collect',
     );
     expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'http://169.254.169.254/latest/meta-data' })).toBeNull();
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'https://[::ffff:169.254.169.254]/latest/meta-data' })).toBeNull();
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'https://100.100.100.200/latest' })).toBeNull();
+    expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'https://metadata.google.internal/computeMetadata/v1/' })).toBeNull();
     expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'http://10.0.0.1/events' })).toBeNull();
     expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'http://remote.example.test/events' })).toBeNull();
     expect(resolveTelemetryEndpoint({ WORKLOG_TELEMETRY_ENDPOINT: 'https://user:pass@telemetry.example.test/v1' })).toBeNull();

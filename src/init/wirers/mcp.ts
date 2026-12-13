@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { DetectedEnvironment, InitOptions, WireStepResult } from '../types.js';
 import { checkSafeTargetPath, readOptionalFile, writeFileAtomic } from './fs-utils.js';
 
@@ -37,12 +38,13 @@ const isSameMcpEntry = (existing: unknown, expected: McpServerEntry): boolean =>
 const wireSingleMcpTarget = async (input: {
   readonly label: string;
   readonly filePath: string;
+  readonly allowedRoot: string;
   readonly entry: McpServerEntry;
   readonly dryRun: boolean;
 }): Promise<WireStepResult> => {
-  const { label, filePath, entry, dryRun } = input;
+  const { label, filePath, allowedRoot, entry, dryRun } = input;
   const snippet = formatMcpSnippet(entry);
-  const safety = await checkSafeTargetPath(filePath);
+  const safety = await checkSafeTargetPath(filePath, allowedRoot);
   if (!safety.safe) {
     return {
       category: 'mcp',
@@ -156,6 +158,7 @@ export const wireMcpConfigs = async (
     steps.push(await wireSingleMcpTarget({
       label: 'Cursor MCP (~/.cursor/mcp.json)',
       filePath: detected.cursor.mcpPath,
+      allowedRoot: path.dirname(path.dirname(detected.cursor.mcpPath)),
       entry,
       dryRun,
     }));
@@ -165,6 +168,7 @@ export const wireMcpConfigs = async (
     steps.push(await wireSingleMcpTarget({
       label: 'Claude Code MCP (~/.claude.json)',
       filePath: detected.claudeCode.mcpPath,
+      allowedRoot: path.dirname(detected.claudeCode.mcpPath),
       entry,
       dryRun,
     }));
