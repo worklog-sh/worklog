@@ -11,9 +11,13 @@ export { buildAgentSetupPrompt } from './prompt.js';
 export {
   buildCopilotCliMcpEntry,
   buildMcpServerEntry,
+  buildVsCodeMcpEntry,
   formatMcpSnippet,
   wireMcpConfigs,
+  type CopilotCliMcpServerEntry,
   type McpServerEntry,
+  type McpServersKey,
+  type VsCodeMcpServerEntry,
 } from './wirers/mcp.js';
 export {
   loadSkillBody,
@@ -33,6 +37,7 @@ export type {
   DetectedEnvironment,
   DetectedGemini,
   DetectedGit,
+  DetectedVsCodeMcpTarget,
   GitCommandResult,
   InitOptions,
   InitResult,

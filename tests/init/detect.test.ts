@@ -67,6 +67,18 @@ describe('detectEnvironment', () => {
     expect(fromEnv.copilotCli.displayDir).toBe(path.resolve(customHome));
     expect(fromEnv.copilotCli.mcpPath).toBe(path.join(customHome, 'mcp-config.json'));
 
+    const tildeCopilot = path.join(homeDir, 'my-copilot');
+    await fs.mkdir(tildeCopilot, { recursive: true });
+    const fromTilde = await detectEnvironment({ cwd, homeDir, env: { PATH: '', COPILOT_HOME: '~/my-copilot' }, findBinary: noBinaries });
+    expect(fromTilde.copilotCli.detected).toBe(true);
+    expect(fromTilde.copilotCli.mcpPath).toBe(path.join(tildeCopilot, 'mcp-config.json'));
+
+    const relCopilot = path.join(cwd, 'local-copilot');
+    await fs.mkdir(relCopilot, { recursive: true });
+    const fromRelative = await detectEnvironment({ cwd, homeDir, env: { PATH: '', COPILOT_HOME: 'local-copilot' }, findBinary: noBinaries });
+    expect(fromRelative.copilotCli.detected).toBe(true);
+    expect(fromRelative.copilotCli.mcpPath).toBe(path.join(relCopilot, 'mcp-config.json'));
+
     const emptyHome = path.join(root, 'empty-home');
     await fs.mkdir(emptyHome);
     const fromBinary = await detectEnvironment({
@@ -76,6 +88,25 @@ describe('detectEnvironment', () => {
       findBinary: async (name) => (name === 'copilot' ? '/usr/local/bin/copilot' : null),
     });
     expect(fromBinary.copilotCli.detected).toBe(true);
+  });
+
+  it('does not falsely detect Copilot from a bare .github/workflows directory', async () => {
+    const root = await makeTempDir();
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+    await Promise.all([fs.mkdir(homeDir), fs.mkdir(path.join(repoDir, '.github', 'workflows'), { recursive: true })]);
+    initGitRepo(repoDir);
+    await fs.writeFile(path.join(repoDir, '.github', 'workflows', 'ci.yml'), 'name: CI\n', 'utf8');
+
+    const detected = await detectEnvironment({
+      cwd: repoDir,
+      homeDir,
+      env: { PATH: '' },
+      findBinary: async () => null,
+    });
+
+    expect(detected.copilot.detected).toBe(false);
+    expect(detected.copilot.mcpTargets).toEqual([]);
   });
 
   it('detects Git repo, tracked .husky hooksPath, and all 4 AI tools', async () => {
@@ -96,6 +127,7 @@ describe('detectEnvironment', () => {
     await fs.mkdir(path.join(homeDir, '.cursor'), { recursive: true });
     await fs.writeFile(path.join(homeDir, '.claude.json'), '{}\n', 'utf8');
     await fs.mkdir(path.join(repoDir, '.github'), { recursive: true });
+    await fs.writeFile(path.join(repoDir, '.github', 'copilot-instructions.md'), '# Team\n', 'utf8');
     await fs.writeFile(path.join(repoDir, 'GEMINI.md'), '# Gemini\n', 'utf8');
 
     const detected = await detectEnvironment({
@@ -114,6 +146,7 @@ describe('detectEnvironment', () => {
     expect(detected.claudeCode.detected).toBe(true);
     expect(detected.claudeCode.mcpPath).toBe(path.join(homeDir, '.claude.json'));
     expect(detected.copilot.detected).toBe(true);
+    expect(detected.copilot.mcpTargets).toEqual([]);
     expect(detected.copilot.instructionsPath).toBe(
       path.join(await fs.realpath(repoDir), '.github', 'copilot-instructions.md'),
     );
@@ -121,7 +154,7 @@ describe('detectEnvironment', () => {
     expect(detected.gemini.instructionsPath).toBe(path.join(await fs.realpath(repoDir), 'GEMINI.md'));
   });
 
-  it('detects Gemini global fallback and VS Code Copilot extension', async () => {
+  it('detects VS Code Stable & Insiders Copilot extensions without `code` on PATH across platforms', async () => {
     const root = await makeTempDir();
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
@@ -130,17 +163,88 @@ describe('detectEnvironment', () => {
 
     await fs.mkdir(path.join(homeDir, '.gemini'), { recursive: true });
     await fs.mkdir(path.join(homeDir, '.vscode', 'extensions', 'github.copilot-1.0.0'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.vscode-insiders', 'extensions', 'github.copilot-chat-0.25.0'), { recursive: true });
+    const noBinaries = async (): Promise<null> => null;
 
-    const detected = await detectEnvironment({
+    const darwin = await detectEnvironment({
       cwd: repoDir,
       homeDir,
-      env: { PATH: process.env.PATH },
-      findBinary: async (name) => (name === 'code' ? '/usr/bin/code' : null),
+      env: { PATH: '' },
+      platform: 'darwin',
+      findBinary: noBinaries,
+    });
+    expect(darwin.copilot.detected).toBe(true);
+    expect(darwin.copilot.mcpTargets).toEqual([
+      {
+        label: 'VS Code Copilot MCP (~/Library/Application Support/Code/User/mcp.json)',
+        path: path.join(homeDir, 'Library', 'Application Support', 'Code', 'User', 'mcp.json'),
+      },
+      {
+        label: 'VS Code Insiders Copilot MCP (~/Library/Application Support/Code - Insiders/User/mcp.json)',
+        path: path.join(homeDir, 'Library', 'Application Support', 'Code - Insiders', 'User', 'mcp.json'),
+      },
+    ]);
+    expect(darwin.gemini.detected).toBe(true);
+    expect(darwin.gemini.instructionsPath).toBe(path.join(homeDir, '.gemini', 'GEMINI.md'));
+
+    const xdgDir = path.join(root, 'xdg-config');
+    const linux = await detectEnvironment({
+      cwd: repoDir,
+      homeDir,
+      env: { PATH: '', XDG_CONFIG_HOME: xdgDir },
+      platform: 'linux',
+      findBinary: noBinaries,
+    });
+    expect(linux.copilot.mcpTargets[0]?.path).toBe(path.join(xdgDir, 'Code', 'User', 'mcp.json'));
+    expect(linux.copilot.mcpTargets[1]?.path).toBe(path.join(xdgDir, 'Code - Insiders', 'User', 'mcp.json'));
+
+    const linuxTilde = await detectEnvironment({
+      cwd: repoDir,
+      homeDir,
+      env: { PATH: '', XDG_CONFIG_HOME: '~/.custom-config' },
+      platform: 'linux',
+      findBinary: noBinaries,
+    });
+    expect(linuxTilde.copilot.mcpTargets[0]?.path).toBe(path.join(homeDir, '.custom-config', 'Code', 'User', 'mcp.json'));
+
+    const appDataDir = path.join(root, 'roaming');
+    const win32 = await detectEnvironment({
+      cwd: repoDir,
+      homeDir,
+      env: { PATH: '', APPDATA: appDataDir },
+      platform: 'win32',
+      findBinary: noBinaries,
+    });
+    expect(win32.copilot.mcpTargets[0]).toEqual({
+      label: 'VS Code Copilot MCP (%APPDATA%\\Code\\User\\mcp.json)',
+      path: path.join(appDataDir, 'Code', 'User', 'mcp.json'),
     });
 
-    expect(detected.copilot.detected).toBe(true);
-    expect(detected.gemini.detected).toBe(true);
-    expect(detected.gemini.instructionsPath).toBe(path.join(homeDir, '.gemini', 'GEMINI.md'));
+    const win32Fallback = await detectEnvironment({
+      cwd: repoDir,
+      homeDir,
+      env: { PATH: '' },
+      platform: 'win32',
+      findBinary: noBinaries,
+    });
+    expect(win32Fallback.copilot.mcpTargets[0]).toEqual({
+      label: 'VS Code Copilot MCP (~/AppData/Roaming/Code/User/mcp.json)',
+      path: path.join(homeDir, 'AppData', 'Roaming', 'Code', 'User', 'mcp.json'),
+    });
+
+    // Outside a Git repo, VS Code Copilot wires user MCP without inventing a repo instructionsPath.
+    const nonRepo = path.join(root, 'scratch');
+    await fs.mkdir(nonRepo);
+    const outsideRepo = await detectEnvironment({
+      cwd: nonRepo,
+      homeDir,
+      env: { PATH: '' },
+      platform: 'linux',
+      findBinary: noBinaries,
+    });
+    expect(outsideRepo.copilot.detected).toBe(true);
+    expect(outsideRepo.copilot.instructionsPath).toBeUndefined();
+    expect(outsideRepo.copilot.mcpTargets).toHaveLength(2);
   });
 
   it('finds an executable on PATH via defaultFindBinary', async () => {

@@ -6,6 +6,17 @@ export type McpServerEntry = {
   readonly args: readonly string[];
 };
 
+export type CopilotCliMcpServerEntry = McpServerEntry & {
+  readonly type: 'local';
+  readonly tools: readonly string[];
+};
+
+export type VsCodeMcpServerEntry = McpServerEntry & {
+  readonly type: 'stdio';
+};
+
+export type McpServersKey = 'mcpServers' | 'servers';
+
 const isPlainObject = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 };
@@ -22,8 +33,13 @@ export const formatMcpSnippet = (entry: Readonly<Record<string, unknown>>): stri
 };
 
 /** Copilot CLI requires `type` and an explicit `tools` allow-list on every MCP server entry. */
-export const buildCopilotCliMcpEntry = (worklogOnPath: boolean): Readonly<Record<string, unknown>> => {
+export const buildCopilotCliMcpEntry = (worklogOnPath: boolean): CopilotCliMcpServerEntry => {
   return { type: 'local', ...buildMcpServerEntry(worklogOnPath), tools: ['*'] };
+};
+
+/** VS Code Copilot MCP config requires `type: "stdio"` under the top-level `"servers"` key. */
+export const buildVsCodeMcpEntry = (worklogOnPath: boolean): VsCodeMcpServerEntry => {
+  return { type: 'stdio', ...buildMcpServerEntry(worklogOnPath) };
 };
 
 const isSameMcpEntry = (existing: unknown, expected: Readonly<Record<string, unknown>>): boolean => {
@@ -38,14 +54,16 @@ const wireSingleMcpTarget = async (input: {
   readonly label: string;
   readonly filePath: string;
   readonly entry: Readonly<Record<string, unknown>>;
+  readonly serversKey?: McpServersKey;
   readonly dryRun: boolean;
 }): Promise<WireStepResult> => {
   const { label, filePath, entry, dryRun } = input;
+  const serversKey: McpServersKey = input.serversKey ?? 'mcpServers';
   const snippet = formatMcpSnippet(entry);
   const existingText = await readOptionalFile(filePath);
 
   if (existingText === undefined) {
-    const nextContent = `${JSON.stringify({ mcpServers: { worklog: entry } }, null, 2)}\n`;
+    const nextContent = `${JSON.stringify({ [serversKey]: { worklog: entry } }, null, 2)}\n`;
     if (!dryRun) {
       await writeFileAtomic(filePath, nextContent);
     }
@@ -67,7 +85,7 @@ const wireSingleMcpTarget = async (input: {
       target: label,
       path: filePath,
       status: 'warning',
-      detail: `Invalid JSON (left untouched); add manually under "mcpServers": ${snippet}`,
+      detail: `Invalid JSON (left untouched); add manually under "${serversKey}": ${snippet}`,
     };
   }
 
@@ -77,18 +95,18 @@ const wireSingleMcpTarget = async (input: {
       target: label,
       path: filePath,
       status: 'warning',
-      detail: `Root JSON must be an object (left untouched); add manually under "mcpServers": ${snippet}`,
+      detail: `Root JSON must be an object (left untouched); add manually under "${serversKey}": ${snippet}`,
     };
   }
 
-  const rawServers = parsed.mcpServers;
+  const rawServers = parsed[serversKey];
   if (rawServers !== undefined && !isPlainObject(rawServers)) {
     return {
       category: 'mcp',
       target: label,
       path: filePath,
       status: 'warning',
-      detail: `"mcpServers" is not an object (left untouched); add manually: ${snippet}`,
+      detail: `"${serversKey}" is not an object (left untouched); add manually: ${snippet}`,
     };
   }
 
@@ -105,7 +123,7 @@ const wireSingleMcpTarget = async (input: {
 
   const merged: Record<string, unknown> = {
     ...parsed,
-    mcpServers: {
+    [serversKey]: {
       ...servers,
       worklog: entry,
     },
@@ -124,7 +142,7 @@ const wireSingleMcpTarget = async (input: {
   };
 };
 
-/** Idempotently wires the WorkLog MCP server into detected Cursor, Claude Code, and Copilot CLI configs. */
+/** Idempotently wires the WorkLog MCP server into detected Cursor, Claude Code, VS Code Copilot, and Copilot CLI configs. */
 export const wireMcpConfigs = async (
   detected: DetectedEnvironment,
   options: Pick<InitOptions, 'dryRun' | 'skipMcp'>,
@@ -160,6 +178,19 @@ export const wireMcpConfigs = async (
     }));
   }
 
+  if (detected.copilot.detected) {
+    const vsCodeEntry = buildVsCodeMcpEntry(detected.worklogOnPath);
+    for (const target of detected.copilot.mcpTargets) {
+      steps.push(await wireSingleMcpTarget({
+        label: target.label,
+        filePath: target.path,
+        entry: vsCodeEntry,
+        serversKey: 'servers',
+        dryRun,
+      }));
+    }
+  }
+
   if (detected.copilotCli.detected) {
     steps.push(await wireSingleMcpTarget({
       label: `Copilot CLI MCP (${detected.copilotCli.displayDir}/mcp-config.json)`,
@@ -174,7 +205,7 @@ export const wireMcpConfigs = async (
       category: 'mcp',
       target: 'MCP servers',
       status: 'skipped',
-      detail: 'No Cursor, Claude Code, or Copilot CLI installation detected',
+      detail: 'No Cursor, Claude Code, VS Code Copilot, or Copilot CLI installation detected',
     });
   }
 

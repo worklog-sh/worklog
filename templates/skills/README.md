@@ -1,15 +1,16 @@
 # Skill Templates
 
-Canonical `SKILL.md` template (`WL-13`) for non-MCP coding agents, installed by `worklog init` (`WL-09`).
+Canonical `SKILL.md` agent playbook (`WL-13`), installed idempotently by `worklog init` (`WL-09`). Guides agents to prefer WorkLog's MCP tools (`get_handoff`, `read_logs`, `start_thread`, `switch_thread`, `log_checkpoint`) when configured and fall back to the `worklog` / `wl` CLI otherwise.
 
 ## Constraints
 
 - `SKILL.md` must stay strictly under 150 lines to prevent agent context bloat.
 - Never hardcode secrets, tokens, URLs, or absolute local paths.
-- Keep `SKILL.md` as the single source of truth; adapt lightweight editor pointers to reference it rather than duplicating the playbook.
+- Keep `SKILL.md` as the single source of truth; `src/init/wirers/skills.ts` embeds it inside `<!-- >>> worklog-skill-start -->` / `<!-- <<< worklog-skill-end -->` markers.
 
-## Lightweight Tool Pointers
+## Auto-Wired Targets
 
-- **Cursor (`.cursor/rules/worklog.mdc`):** Reference `SKILL.md` with `alwaysApply: false` and trigger on session start, task transitions, blockers, and handoffs.
-- **GitHub Copilot (`.github/copilot-instructions.md`):** Add a short section pointing to `SKILL.md` for `worklog handoff`, `wl start`/`wl use`/`wl done`, and `worklog add`.
-- **Gemini CLI (`GEMINI.md`):** Include a pointer to `SKILL.md` so non-MCP sessions load `worklog read --active --jsonl` at startup and log only semantic checkpoints.
+- **Cursor (`.cursor/rules/worklog.mdc`):** Installed with `alwaysApply: true` frontmatter.
+- **GitHub Copilot CLI (`~/.copilot/skills/worklog/SKILL.md`):** Installed as a standalone skill with YAML frontmatter (respects `COPILOT_HOME`; never overwrites a foreign skill).
+- **VS Code GitHub Copilot (`.github/copilot-instructions.md`):** Upserted inside HTML comment markers alongside any existing repo instructions.
+- **Gemini CLI (`GEMINI.md` or `~/.gemini/GEMINI.md`):** Upserted inside HTML comment markers.

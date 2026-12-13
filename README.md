@@ -123,6 +123,7 @@ WorkLog init
   [wired]              Git hook post-merge (.git/hooks/post-merge)
   [wired]              Cursor MCP (~/.cursor/mcp.json)
   [wired]              Claude Code MCP (~/.claude.json)
+  [wired]              VS Code Copilot MCP (~/Library/Application Support/Code/User/mcp.json)
   [wired]              Copilot CLI MCP (~/.copilot/mcp-config.json)
   [wired]              Copilot CLI skill (~/.copilot/skills/worklog/SKILL.md)
   [wired]              Copilot instructions (.github/copilot-instructions.md)
@@ -142,8 +143,8 @@ Next steps:
 | **Git Hooks** | `.git/hooks/post-commit`, `.git/hooks/post-merge` | Appends delimited marker blocks (preserves existing hooks; `post-checkout` is intentionally not installed) |
 | **Cursor** | `~/.cursor/mcp.json` & `.cursor/rules/worklog.mdc` | Merges the `"worklog"` MCP entry and adds the WorkLog rule with `alwaysApply: true` |
 | **Claude Code** | `~/.claude.json` | Merges the `"worklog"` MCP server entry without touching existing servers |
-| **GitHub Copilot CLI** | `~/.copilot/mcp-config.json` & `~/.copilot/skills/worklog/SKILL.md` (honours `COPILOT_HOME`) | Merges the `"worklog"` MCP entry and creates a standalone WorkLog skill; an existing skill without WorkLog markers is left untouched with a warning |
-| **GitHub Copilot** | `.github/copilot-instructions.md` | Upserts the `<150`-line [SKILL.md](templates/skills/SKILL.md) playbook inside HTML comment markers |
+| **GitHub Copilot CLI** | `~/.copilot/mcp-config.json` & `~/.copilot/skills/worklog/SKILL.md` (honours `COPILOT_HOME`) | Merges the `"worklog"` MCP entry (`type: "local"`, `tools: ["*"]`) and creates a standalone WorkLog skill; an existing skill without WorkLog markers is left untouched with a warning |
+| **GitHub Copilot (VS Code)** | User `mcp.json` (`Code` / `Code - Insiders`) & `.github/copilot-instructions.md` | Detects installed Copilot extensions (Stable & Insiders), merges `"worklog"` under `"servers"` (`type: "stdio"`), and upserts the `<150`-line [SKILL.md](templates/skills/SKILL.md) playbook inside HTML comment markers |
 | **Gemini CLI** | `GEMINI.md` or `~/.gemini/GEMINI.md` | Upserts the [SKILL.md](templates/skills/SKILL.md) playbook inside HTML comment markers |
 
 Run `worklog init` again in each additional repo where you want passive Git hooks and repo-level agent instructions—global config, DB, and user-level MCP files are reported as `[already configured]` and left untouched.
@@ -170,6 +171,35 @@ Merge `"worklog"` into your MCP client's `mcpServers` object:
 ```
 
 If you did not install globally, use `"command": "npx"` with `"args": ["-y", "@worklog-sh/worklog", "mcp"]`.
+
+For **VS Code Copilot** (`User/mcp.json` or workspace `.vscode/mcp.json`), use `"servers"` with `"type": "stdio"`:
+
+```json
+{
+  "servers": {
+    "worklog": {
+      "type": "stdio",
+      "command": "worklog",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+For **GitHub Copilot CLI** (`~/.copilot/mcp-config.json`), include `"type": "local"` and `"tools": ["*"]`:
+
+```json
+{
+  "mcpServers": {
+    "worklog": {
+      "type": "local",
+      "command": "worklog",
+      "args": ["mcp"],
+      "tools": ["*"]
+    }
+  }
+}
+```
 
 #### Repos Using Husky or a Tracked `core.hooksPath`
 

@@ -10,6 +10,7 @@ export type InitRuntime = {
   readonly cwd: string;
   readonly homeDir: string;
   readonly env: Readonly<Record<string, string | undefined>>;
+  readonly platform?: NodeJS.Platform;
   readonly isTty?: boolean;
   readonly promptConfirm?: (question: string, plannedSteps: readonly WireStepResult[]) => Promise<boolean>;
   readonly findBinary?: (
@@ -42,9 +43,15 @@ export type DetectedClaudeCode = {
   readonly mcpPath: string;
 };
 
+export type DetectedVsCodeMcpTarget = {
+  readonly label: string;
+  readonly path: string;
+};
+
 export type DetectedCopilot = {
   readonly detected: boolean;
   readonly instructionsPath?: string;
+  readonly mcpTargets: readonly DetectedVsCodeMcpTarget[];
 };
 
 export type DetectedCopilotCli = {

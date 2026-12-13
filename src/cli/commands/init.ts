@@ -21,7 +21,7 @@ export const INIT_HELP = [
   '      --dry-run       Show planned actions without writing any files or initializing the DB',
   '      --prompt        Print a copy-paste setup prompt for unsupported/custom agents (read-only)',
   '      --skip-hooks    Skip installing passive Git hooks (post-commit, post-merge)',
-  '      --skip-mcp      Skip wiring MCP server configs (Cursor, Claude Code, Copilot CLI)',
+  '      --skip-mcp      Skip wiring MCP server configs (Cursor, Claude Code, VS Code Copilot, Copilot CLI)',
   '      --skip-skills   Skip wiring SKILL.md agent instructions (Copilot, Copilot CLI, Gemini, Cursor rules)',
   '      --json          Output machine-readable JSON',
   '      --db <path>     Database path for this run',
