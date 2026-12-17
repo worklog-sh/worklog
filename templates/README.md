@@ -2,8 +2,7 @@
 
 Static templates shipped with the `@worklog-sh/worklog` package and installed by `worklog init`:
 
-- `hooks/` — POSIX Git hook templates (`post-commit`, `post-merge`).
-- `skills/` — Canonical `SKILL.md` template for non-MCP coding agents.
+- `skills/` — Canonical `SKILL.md` agent playbook template.
 
 ## Rules
 

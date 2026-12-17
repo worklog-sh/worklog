@@ -5,14 +5,14 @@ One file per CLI command, registered lazily in `index.ts`.
 - `add.ts`: `worklog add "<note>"` / `wl "<note>"` (`-p`, `-s`, `-n`, `-t`, `-b`, `--source`, `--db`)
 - `start.ts`: `worklog start "<title>"` / `wl start "<title>"` (`-p`, `-n`, `--next`, `-b`, `--db`)
 - `use.ts`: `worklog use [<query>]` / `wl use [<query>]` (`-p`, `--db`)
-- `done.ts`: `worklog done ["<note>"]` / `wl done ["<note>"]` (`-p`, `-b`, `--db`)
+- `done.ts`: `worklog done ["<note>"]` / `wl done ["<note>"]` (`-t`, `-p`, `-b`, `--db`)
 - `read.ts`: `worklog read [--active | --status <s>] [--project <name>] [--limit <n>] [--json | --jsonl] [--include-archived]`
 - `daily.ts`: `worklog daily [--project <name>] [--json]`
 - `handoff.ts`: `worklog handoff [--thread <id> | --project <name>] [--limit <n>] [--json]`
 - `recap.ts`: `worklog recap [--week | --days <n>] [--project <name>] [--json | --jsonl]`
 - `telemetry.ts`: `worklog telemetry <on|off|status>`
 - `feedback.ts`: `worklog feedback [--title <text>] [--bug | --feature] [--no-open]`
-- `init.ts`: `worklog init [-y|--yes] [--dry-run] [--prompt] [--skip-hooks] [--skip-mcp] [--skip-skills] [--json] [--db <path>]`
+- `init.ts`: `worklog init [-y|--yes] [--dry-run] [--prompt] [--skip-mcp] [--skip-skills] [--json] [--db <path>]`
 - `mcp.ts`: `worklog mcp [--db <path>]` (MCP stdio server)
 - `cloud.ts`: `worklog cloud [--open] [--json]` (Phase 2 Cloud & Team waitlist)
 - `io.ts`: shared option helpers, storage lifecycle runner, and direct test I/O

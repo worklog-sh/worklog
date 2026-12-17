@@ -27,7 +27,11 @@ const projectLabel = (name: string, id: string): string => {
   return safeName === id ? safeName : `${safeName} (\`${id}\`)`;
 };
 
-export const renderReadMarkdown = (view: ReadView): string => {
+export type RenderReadMarkdownOptions = {
+  readonly fullIds?: boolean;
+};
+
+export const renderReadMarkdown = (view: ReadView, options: RenderReadMarkdownOptions = {}): string => {
   const scope = [
     `status: ${view.statuses.join(',')}`,
     ...(view.projectId === null ? [] : [`project: ${view.projectId}`]),
@@ -45,8 +49,9 @@ export const renderReadMarkdown = (view: ReadView): string => {
     const nextStep = thread.nextStep?.trim();
     const active = thread.active ? '* ' : '';
     const branch = thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`;
+    const displayId = options.fullIds === true ? thread.id : shortId(thread.id);
     return [
-      `- ${active}${flags} ${singleLine(thread.projectName)} · ${clip(thread.title, 80)}${branch} · ${formatTimestamp(thread.updatedAt)} · ${shortId(thread.id)}`,
+      `- ${active}${flags} ${singleLine(thread.projectName)} · ${clip(thread.title, 80)}${branch} · ${formatTimestamp(thread.updatedAt)} · ${displayId}`,
       `  summary: ${textOr(thread.summary, NO_SUMMARY, READ_TEXT_MAX)}`,
       ...(nextStep === undefined || nextStep === '' ? [] : [`  next: ${clip(nextStep, READ_TEXT_MAX)}`]),
     ];

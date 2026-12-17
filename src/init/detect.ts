@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { constants as fsConstants } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { resolveHooksDir as defaultResolveHooksDir } from '../hooks/installer.js';
+import { resolveHooksDir as defaultResolveHooksDir } from '../hooks/index.js';
 import type {
   DetectedClaudeCode,
   DetectedCopilot,

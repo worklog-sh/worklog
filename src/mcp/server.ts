@@ -68,7 +68,7 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     'log_checkpoint',
     {
       description:
-        'Record a WorkLog checkpoint for meaningful milestones only (decisions, blockers, handoffs, completions, or major progress). Do not call on every edit or routine tool call.',
+        'Record a WorkLog checkpoint for meaningful milestones only (decisions, blockers, handoffs, completions, or major progress). threadId is required—never assume an implicit active thread when multiple sessions share a repo. When a task or branch merge finishes, call log_checkpoint with status: "completed" on that exact threadId. Do not call on every edit or routine tool call.',
       inputSchema: LOG_CHECKPOINT_INPUT_SHAPE,
     },
     async (input) => {
@@ -84,7 +84,7 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     'start_thread',
     {
       description:
-        'Start a new in-progress WorkLog thread for a distinct task or user story and set it as the project active thread.',
+        'Start a new in-progress WorkLog thread for a distinct task or user story. Store the returned threadId and pass it explicitly to every log_checkpoint call for the rest of the session. Sets the project active thread by default (pass setActive: false in concurrent sessions to leave the shared active pointer unchanged).',
       inputSchema: START_THREAD_INPUT_SHAPE,
     },
     async (input) => {

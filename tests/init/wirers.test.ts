@@ -362,8 +362,8 @@ describe('buildAgentSetupPrompt', () => {
     expect(prompt).toContain('"type": "stdio"');
     expect(prompt).toContain('"type": "local"');
     expect(prompt).toContain('"tools"');
-    expect(prompt).toContain('.husky/');
-    expect(prompt).toContain(' -- "Committed:');
+    expect(prompt).not.toContain('post-commit');
+    expect(prompt).not.toContain('.husky/');
     expect(prompt).toContain('# WorkLog Agent Playbook');
     expect(prompt).toContain('worklog feedback');
     expect(prompt).not.toContain(secretHome);

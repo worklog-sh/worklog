@@ -2,22 +2,19 @@ import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { removeMarkerBlock, upsertMarkerBlock } from './markers.js';
+import { removeMarkerBlock } from './markers.js';
 import {
-  DEFAULT_HOOKS,
-  type HookName,
+  LEGACY_HOOKS,
   type HookResult,
   HookInstallerError,
-  type InstallHooksOptions,
-  type InstallHooksResult,
   type ResolvedHooksDir,
+  type UninstallHooksOptions,
   type UninstallHooksResult,
 } from './types.js';
 
 const GIT_TIMEOUT_MS = 5000;
-const NEW_HOOK_MODE = 0o755;
-const OWNER_EXEC_BIT = 0o100;
+const TRACKED_HOOKS_WARNING =
+  'Skipped legacy Git hook cleanup: core.hooksPath points to a Git-tracked directory; remove any WorkLog marker block manually if present.';
 
 type GitExecResult = {
   readonly ok: boolean;
@@ -62,23 +59,6 @@ const isPathInside = (parentDir: string, childPath: string): boolean => {
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 };
 
-const defaultTemplatesDir = (): string => {
-  return path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'templates', 'hooks');
-};
-
-const readTemplate = async (templatesDir: string, hook: HookName): Promise<string> => {
-  const templatePath = path.join(templatesDir, hook);
-  try {
-    return await fs.readFile(templatePath, 'utf8');
-  } catch (error) {
-    throw new HookInstallerError(
-      'TEMPLATE_NOT_FOUND',
-      `Hook template not found for "${hook}".`,
-      { cause: error },
-    );
-  }
-};
-
 type ExistingHookFile =
   | { readonly kind: 'missing' }
   | { readonly kind: 'unsafe'; readonly reason: string }
@@ -95,10 +75,10 @@ const readExistingFile = async (filePath: string): Promise<ExistingHookFile> => 
     throw error;
   }
   if (stats.isSymbolicLink()) {
-    return { kind: 'unsafe', reason: 'Skipped Git hook: target hook file is a symbolic link.' };
+    return { kind: 'unsafe', reason: 'Skipped Git hook cleanup: target hook file is a symbolic link.' };
   }
   if (!stats.isFile()) {
-    return { kind: 'unsafe', reason: 'Skipped Git hook: target hook path is not a regular file.' };
+    return { kind: 'unsafe', reason: 'Skipped Git hook cleanup: target hook path is not a regular file.' };
   }
   const content = await fs.readFile(filePath, 'utf8');
   return { kind: 'file', content, mode: stats.mode & 0o777 };
@@ -184,15 +164,15 @@ const checkHooksDirSafety = async (
   try {
     const stat = await fs.lstat(hooksDir);
     if (stat.isSymbolicLink()) {
-      return { safe: false, reason: 'Skipped Git hooks: hooks directory is a symbolic link.' };
+      return { safe: false, reason: 'Skipped Git hook cleanup: hooks directory is a symbolic link.' };
     }
     if (!stat.isDirectory()) {
-      return { safe: false, reason: 'Skipped Git hooks: hooks path is not a directory.' };
+      return { safe: false, reason: 'Skipped Git hook cleanup: hooks path is not a directory.' };
     }
   } catch (error) {
     const code = error instanceof Error && 'code' in error ? error.code : undefined;
     if (code === 'ENOTDIR' || code === 'ELOOP') {
-      return { safe: false, reason: 'Skipped Git hooks: hooks directory path is invalid or cyclic.' };
+      return { safe: false, reason: 'Skipped Git hook cleanup: hooks directory path is invalid or cyclic.' };
     }
     if (code !== 'ENOENT') {
       throw error;
@@ -201,84 +181,28 @@ const checkHooksDirSafety = async (
   return { safe: true };
 };
 
-/** Idempotently installs WorkLog Git hooks without clobbering existing or tracked hooks. */
-export const installHooks = async (
-  repoPath: string,
-  options: InstallHooksOptions = {},
-): Promise<InstallHooksResult> => {
-  const hooks = options.hooks ?? DEFAULT_HOOKS;
-  const templatesDir = options.templatesDir ?? defaultTemplatesDir();
-  const { hooksDir, isTrackedHooksPath } = await resolveHooksDir(repoPath);
-
-  if (isTrackedHooksPath) {
-    const warning = 'Skipped Git hook installation: core.hooksPath points to a Git-tracked directory; configure the hook manually to avoid dirtying git status.';
-    const results: HookResult[] = hooks.map((hook) => ({
-      hook,
-      path: path.join(hooksDir, hook),
-      action: 'skipped',
-      skipReason: 'tracked-hooks-path',
-      warning,
-    }));
-    return { hooksDir, results };
-  }
-
-  const dirSafety = await checkHooksDirSafety(hooksDir);
-  if (!dirSafety.safe) {
-    const results: HookResult[] = hooks.map((hook) => ({
-      hook,
-      path: path.join(hooksDir, hook),
-      action: 'skipped',
-      skipReason: 'unsafe-hook-path',
-      warning: dirSafety.reason,
-    }));
-    return { hooksDir, results };
-  }
-
-  await fs.mkdir(hooksDir, { recursive: true });
-  const results: HookResult[] = [];
-
-  for (const hook of hooks) {
-    const snippet = await readTemplate(templatesDir, hook);
-    const hookPath = path.join(hooksDir, hook);
-    const existing = await readExistingFile(hookPath);
-    if (existing.kind === 'unsafe') {
-      results.push({
-        hook,
-        path: hookPath,
-        action: 'skipped',
-        skipReason: 'unsafe-hook-path',
-        warning: existing.reason,
-      });
-      continue;
-    }
-
-    const upserted = upsertMarkerBlock(
-      existing.kind === 'file' ? existing.content : undefined,
-      snippet,
-      hook,
-    );
-    const targetMode = existing.kind === 'missing'
-      ? NEW_HOOK_MODE
-      : (existing.mode | OWNER_EXEC_BIT);
-
-    if (upserted.action !== 'unchanged') {
-      await writeHookAtomic(hookPath, upserted.content, targetMode);
-    } else if (existing.kind === 'file' && (existing.mode & OWNER_EXEC_BIT) === 0 && process.platform !== 'win32') {
-      await fs.chmod(hookPath, targetMode);
-    }
-
-    results.push({ hook, path: hookPath, action: upserted.action });
-  }
-
-  return { hooksDir, results };
-};
-
-/** Removes only WorkLog's marker block, deleting the hook file if nothing else remains. */
+/** Removes only legacy WorkLog marker blocks, deleting hook files if nothing else remains. */
 export const uninstallHooks = async (
   repoPath: string,
-  hooks: readonly HookName[] = DEFAULT_HOOKS,
+  options: UninstallHooksOptions = {},
 ): Promise<UninstallHooksResult> => {
-  const { hooksDir } = await resolveHooksDir(repoPath);
+  const hooks = options.hooks ?? LEGACY_HOOKS;
+  const dryRun = options.dryRun === true;
+  const { hooksDir, isTrackedHooksPath } = options.resolved ?? await resolveHooksDir(repoPath);
+
+  if (isTrackedHooksPath) {
+    return {
+      hooksDir,
+      results: hooks.map((hook) => ({
+        hook,
+        path: path.join(hooksDir, hook),
+        action: 'skipped',
+        skipReason: 'tracked-hooks-path',
+        warning: TRACKED_HOOKS_WARNING,
+      })),
+    };
+  }
+
   const dirSafety = await checkHooksDirSafety(hooksDir);
   if (!dirSafety.safe) {
     return {
@@ -292,6 +216,7 @@ export const uninstallHooks = async (
       })),
     };
   }
+
   const results: HookResult[] = [];
 
   for (const hook of hooks) {
@@ -312,11 +237,29 @@ export const uninstallHooks = async (
       continue;
     }
 
-    const removed = removeMarkerBlock(existing.content, hook);
-    if (removed.action === 'deleted') {
-      await fs.unlink(hookPath);
-    } else if (removed.action === 'removed' && removed.content !== undefined) {
-      await writeHookAtomic(hookPath, removed.content, existing.mode);
+    let removed;
+    try {
+      removed = removeMarkerBlock(existing.content, hook);
+    } catch (error) {
+      if (error instanceof HookInstallerError && error.code === 'MALFORMED_MARKERS') {
+        results.push({
+          hook,
+          path: hookPath,
+          action: 'skipped',
+          skipReason: 'malformed-markers',
+          warning: error.message,
+        });
+        continue;
+      }
+      throw error;
+    }
+
+    if (!dryRun) {
+      if (removed.action === 'deleted') {
+        await fs.unlink(hookPath);
+      } else if (removed.action === 'removed' && removed.content !== undefined) {
+        await writeHookAtomic(hookPath, removed.content, existing.mode);
+      }
     }
 
     results.push({ hook, path: hookPath, action: removed.action });
