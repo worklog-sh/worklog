@@ -13,7 +13,10 @@ const BASE_CONFIG: WorkLogConfig = {
   redact: true,
 };
 
-const makeContext = (config: WorkLogConfig = BASE_CONFIG) => {
+const makeContext = (
+  config: WorkLogConfig = BASE_CONFIG,
+  env: Record<string, string | undefined> = { WORKLOG_DEBUG: '0' },
+) => {
   const storage = new InMemoryStorageAdapter();
   const threads = createThreadService({ storage });
   const close = vi.fn(async () => {});
@@ -32,7 +35,7 @@ const makeContext = (config: WorkLogConfig = BASE_CONFIG) => {
   const ctx: CommandContext = {
     argv: ['mcp'],
     cwd: '/tmp/worklog-mcp-test',
-    env: { WORKLOG_DEBUG: '0' },
+    env,
     homeDir: '/tmp/worklog-home',
     io: {
       stdout: (line) => stdout.push(line),
@@ -77,5 +80,60 @@ describe('worklog mcp command', () => {
     expect(close).toHaveBeenCalledTimes(1);
 
     await expect(runMcpCommand(ctx, { values: { db: '   ' }, positionals: [] }, vi.fn())).rejects.toBeInstanceOf(UsageError);
+  });
+
+  it('emits one silent mcp startup telemetry event before startServer when enabled', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const events: string[] = [];
+      const { ctx, stdout, stderr } = makeContext(
+        { ...BASE_CONFIG, telemetryEnabled: true },
+        { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' },
+      );
+      const startServer = vi.fn(async () => {
+        events.push(`start:${fetchSpy.mock.calls.length}`);
+      });
+
+      await runMcpCommand(ctx, { values: {}, positionals: [] }, startServer);
+
+      expect(events).toEqual(['start:1']);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+      expect(body.command).toBe('mcp');
+      expect(stdout).toEqual([]);
+      expect(stderr).toEqual([]);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('emits zero mcp telemetry when opted out and never breaks startup if recorder throws', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const optedOutCases: Array<[WorkLogConfig, Record<string, string | undefined>]> = [
+        [{ ...BASE_CONFIG, telemetryEnabled: false }, { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
+        [{ ...BASE_CONFIG, telemetryEnabled: true }, { DO_NOT_TRACK: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
+        [{ ...BASE_CONFIG, telemetryEnabled: true }, { WORKLOG_NO_TELEMETRY: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
+        [{ ...BASE_CONFIG, telemetryEnabled: true }, { CI: 'true', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
+      ];
+
+      for (const [config, env] of optedOutCases) {
+        const { ctx, stdout, stderr } = makeContext(config, env);
+        await runMcpCommand(ctx, { values: {}, positionals: [] }, vi.fn(async () => {}));
+        expect(stdout).toEqual([]);
+        expect(stderr).toEqual([]);
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+
+      const { ctx } = makeContext({ ...BASE_CONFIG, telemetryEnabled: true });
+      const startServer = vi.fn(async () => {});
+      const throwingRecorder = vi.fn(() => {
+        throw new Error('telemetry failure');
+      });
+      await runMcpCommand(ctx, { values: {}, positionals: [] }, startServer, throwingRecorder);
+      expect(startServer).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

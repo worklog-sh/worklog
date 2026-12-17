@@ -64,16 +64,12 @@ export type TelemetryDeps = {
   readonly timeoutMs?: number;
 };
 
-/** Records one anonymous CLI command event if enabled; fire-and-forget and never throws. */
+/** Records one anonymous CLI/MCP command event if enabled; fire-and-forget and never throws. */
 export const recordCliTelemetry = (
   commandName: string,
   config: Pick<WorkLogConfig, 'telemetryEnabled'>,
   deps: TelemetryDeps = {},
 ): void => {
-  if (commandName === 'mcp') {
-    return;
-  }
-
   const env = deps.env ?? process.env;
   const homeDir = deps.homeDir ?? os.homedir();
   const cwd = deps.cwd ?? process.cwd();

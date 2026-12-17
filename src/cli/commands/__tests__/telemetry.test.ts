@@ -71,6 +71,16 @@ describe('worklog telemetry command', () => {
     expect(out.at(-1)).toContain('WORKLOG_TELEMETRY');
   });
 
+  it('reports CI auto-opt-out in status and on output', () => {
+    const { ctx, out } = makeContext({ CI: 'true' });
+
+    runTelemetryCommand(ctx, []);
+    expect(out.at(-1)).toContain('disabled in CI');
+
+    runTelemetryCommand(ctx, ['on']);
+    expect(out.at(-1)).toContain('disabled in CI');
+  });
+
   it('rejects unknown actions with UsageError', () => {
     const { ctx } = makeContext();
     expect(() => runTelemetryCommand(ctx, ['invalid'])).toThrow(UsageError);

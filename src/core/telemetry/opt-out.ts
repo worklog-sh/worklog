@@ -9,7 +9,8 @@ export type TelemetryStatusReason =
   | 'config_disabled'
   | 'env_do_not_track'
   | 'env_no_telemetry'
-  | 'env_telemetry_false';
+  | 'env_telemetry_false'
+  | 'env_ci';
 
 export type TelemetryStatus = {
   readonly enabled: boolean;
@@ -20,6 +21,7 @@ export type TelemetryStatus = {
 
 const TRUE_VALUES = new Set(['1', 'true']);
 const FALSE_VALUES = new Set(['0', 'false']);
+const CI_ENV_VARS = ['CI', 'GITHUB_ACTIONS'] as const;
 
 const trimmedEnv = (env: EnvRecord, name: string): string | undefined => {
   const value = env[name]?.trim();
@@ -100,6 +102,9 @@ export const evaluateTelemetryStatus = (
   }
   if (isFalsyEnv(env, ENV.telemetry)) {
     return { enabled: false, reason: 'env_telemetry_false', rcPath, endpointConfigured };
+  }
+  if (CI_ENV_VARS.some((name) => isTruthyEnv(env, name))) {
+    return { enabled: false, reason: 'env_ci', rcPath, endpointConfigured };
   }
   if (!config.telemetryEnabled) {
     return { enabled: false, reason: 'config_disabled', rcPath, endpointConfigured };

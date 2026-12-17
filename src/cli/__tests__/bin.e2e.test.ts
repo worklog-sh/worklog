@@ -34,6 +34,8 @@ const cleanCliEnv = (homeDir: string, overrides: Record<string, string | undefin
   delete env.DO_NOT_TRACK;
   delete env.WORKLOG_TELEMETRY;
   delete env.WORKLOG_TELEMETRY_ENDPOINT;
+  delete env.CI;
+  delete env.GITHUB_ACTIONS;
   for (const [key, value] of Object.entries(overrides)) {
     if (value === undefined) {
       delete env[key];
@@ -341,7 +343,7 @@ describe('dist/bin.js', () => {
     expect(missingIdFrame?.result?.isError).toBe(true);
   });
 
-  it('emits 1-shot stderr telemetry notice and allowlisted payloads, and suppresses on opt-out or mcp', async () => {
+  it('emits 1-shot stderr telemetry notice, silent mcp startup ping, and suppresses on opt-out or CI', async () => {
     const server = await startMockTelemetryServer();
     const telemetryEnv = { WORKLOG_NO_TELEMETRY: undefined, WORKLOG_TELEMETRY_ENDPOINT: server.url };
     try {
@@ -401,31 +403,39 @@ describe('dist/bin.js', () => {
       expect(afterOff).toMatchObject({ code: 0, stderr: '' });
       expect(fs.existsSync(noticeMarkerPath(rcOffHome))).toBe(false);
 
-      // 4. `worklog mcp` in a fresh HOME: zero notice, zero marker file, zero HTTP requests.
+      const ciHome = makeTempHome();
+      const ciRun = await runBinAsync(ciHome, ['daily'], { ...telemetryEnv, CI: 'true' });
+      expect(ciRun).toMatchObject({ code: 0, stderr: '' });
+      expect(fs.existsSync(noticeMarkerPath(ciHome))).toBe(false);
+
+      // 4. `worklog mcp` in a fresh HOME: zero notice, zero marker file, emits one silent startup ping.
       const mcpHome = makeTempHome();
-      const mcpSession = await runMcpSession(
-        mcpHome,
-        [
-          {
-            jsonrpc: '2.0',
-            id: 1,
-            method: 'initialize',
-            params: {
-              protocolVersion: '2025-03-26',
-              capabilities: {},
-              clientInfo: { name: 'mcp-telemetry-check', version: '1.0.0' },
-            },
-          },
-        ],
-        1,
-        telemetryEnv,
-      );
+      const mcpInitFrame = {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-03-26',
+          capabilities: {},
+          clientInfo: { name: 'mcp-telemetry-check', version: '1.0.0' },
+        },
+      };
+      const mcpSession = await runMcpSession(mcpHome, [mcpInitFrame], 1, telemetryEnv);
       expect(mcpSession.code).toBe(0);
       expect(mcpSession.stderr).toBe('');
       expect(fs.existsSync(noticeMarkerPath(mcpHome))).toBe(false);
 
-      // Still only the first 3 requests (daily + add + cloud).
-      expect(server.received).toHaveLength(3);
+      // `worklog mcp` under CI=true emits zero HTTP requests and zero stderr.
+      const mcpCiHome = makeTempHome();
+      const mcpCiSession = await runMcpSession(mcpCiHome, [mcpInitFrame], 1, { ...telemetryEnv, CI: 'true' });
+      expect(mcpCiSession.code).toBe(0);
+      expect(mcpCiSession.stderr).toBe('');
+
+      // Exactly 4 requests total: daily + add + cloud + mcp.
+      expect(server.received).toHaveLength(4);
+      const mcpPayload = server.received[3];
+      expect(Object.keys(mcpPayload ?? {}).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+      expect(mcpPayload).toMatchObject({ event: 'cli_command', command: 'mcp' });
     } finally {
       await server.close();
     }
