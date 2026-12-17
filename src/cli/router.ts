@@ -37,6 +37,7 @@ const isParseArgsError = (error: unknown): error is Error & { code: string } => 
 };
 
 const emitCliTelemetry = (commandName: string, ctx: CommandContext): void => {
+  // MCP emits startup telemetry in runMcpCommand instead of waiting for server exit.
   if (commandName === 'mcp') {
     return;
   }

@@ -24,6 +24,7 @@ export const TELEMETRY_HELP = [
   '  DO_NOT_TRACK=1          Disable telemetry for this shell',
   '  WORKLOG_NO_TELEMETRY=1  Disable telemetry for this shell',
   '  WORKLOG_TELEMETRY=0|1   Override ~/.worklogrc for this shell',
+  '  CI=true                 Automatically disable telemetry in CI (or GITHUB_ACTIONS=true)',
   '',
   'Options:',
   '  -h, --help  Show this help',
@@ -41,6 +42,7 @@ const REASON_LABELS: Record<TelemetryStatus['reason'], string> = {
   env_do_not_track: 'disabled via DO_NOT_TRACK',
   env_no_telemetry: 'disabled via WORKLOG_NO_TELEMETRY',
   env_telemetry_false: 'disabled via WORKLOG_TELEMETRY',
+  env_ci: 'disabled in CI (CI / GITHUB_ACTIONS)',
 };
 
 export const parseTelemetryAction = (positionals: readonly string[]): TelemetryAction => {

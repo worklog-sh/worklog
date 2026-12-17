@@ -1,5 +1,7 @@
+import { recordCliTelemetry, type WorkLogConfig } from '../../core/index.js';
 import { startMcpServer, type StartMcpServerOptions } from '../../mcp/index.js';
 import type { CommandContext, CommandHandler, ParsedArgs } from '../types.js';
+import { cliVersion } from '../version.js';
 import { optionalDbPath } from './io.js';
 
 export const MCP_HELP = [
@@ -14,17 +16,38 @@ export const MCP_HELP = [
 ].join('\n');
 
 export type McpServerStarter = (options: StartMcpServerOptions) => Promise<void>;
+export type McpTelemetryRecorder = typeof recordCliTelemetry;
+
+const emitMcpStartupTelemetry = (
+  ctx: CommandContext,
+  config: WorkLogConfig,
+  recordTelemetry: McpTelemetryRecorder,
+): void => {
+  try {
+    recordTelemetry('mcp', config, {
+      env: ctx.env,
+      homeDir: ctx.homeDir,
+      cwd: ctx.cwd,
+      cliVersion: cliVersion(),
+      writeStderr: () => {},
+    });
+  } catch {
+    // Telemetry is best-effort and must never fail or delay MCP server startup.
+  }
+};
 
 /** Runs the WorkLog MCP stdio server using resolved CLI config and storage. */
 export const runMcpCommand = async (
   ctx: CommandContext,
   args: ParsedArgs,
   startServer: McpServerStarter = startMcpServer,
+  recordTelemetry: McpTelemetryRecorder = recordCliTelemetry,
 ): Promise<void> => {
   const dbPath = optionalDbPath(args.values);
   const config = ctx.loadConfig(dbPath === undefined ? {} : { dbPath });
   const app = await ctx.openApp(config);
   try {
+    emitMcpStartupTelemetry(ctx, config, recordTelemetry);
     await startServer({
       config,
       storage: app.storage,

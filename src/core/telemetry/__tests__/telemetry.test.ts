@@ -127,6 +127,9 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { DO_NOT_TRACK: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { WORKLOG_NO_TELEMETRY: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { WORKLOG_TELEMETRY: '0', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { CI: 'true', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { CI: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { GITHUB_ACTIONS: 'true', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
 
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -179,6 +182,9 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { DO_NOT_TRACK: '1' }, home, home).reason).toBe('env_do_not_track');
     expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { WORKLOG_NO_TELEMETRY: 'true' }, home, home).reason).toBe('env_no_telemetry');
     expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { WORKLOG_TELEMETRY: 'false' }, home, home).reason).toBe('env_telemetry_false');
+    expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { CI: 'true' }, home, home)).toMatchObject({ enabled: false, reason: 'env_ci' });
+    expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { CI: '1' }, home, home)).toMatchObject({ enabled: false, reason: 'env_ci' });
+    expect(evaluateTelemetryStatus({ telemetryEnabled: true }, { GITHUB_ACTIONS: 'true' }, home, home)).toMatchObject({ enabled: false, reason: 'env_ci' });
     expect(evaluateTelemetryStatus({ telemetryEnabled: false }, {}, home, home).reason).toBe('config_disabled');
     expect(evaluateTelemetryStatus({ telemetryEnabled: true }, {}, home, home).reason).toBe('enabled');
   });
@@ -212,7 +218,7 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     expect(body.cliVersion).not.toBe('0.0.0');
   });
 
-  it('suppresses both stderr notice and network ping for mcp', () => {
+  it('emits an anonymous mcp ping with zero stderr notice or marker file', () => {
     const homeDir = makeTempDir();
     const fetchImpl = vi.fn().mockResolvedValue(new Response(null, { status: 204 }));
     const stderrLines: string[] = [];
@@ -224,14 +230,21 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
         env: { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/v1' },
         homeDir,
         cwd: homeDir,
+        platform: 'darwin',
+        arch: 'arm64',
+        nodeVersion: 'v22.15.0',
         writeStderr: (line) => stderrLines.push(line),
         fetchImpl: fetchImpl as unknown as typeof fetch,
       },
     );
 
     expect(stderrLines).toEqual([]);
-    expect(fetchImpl).not.toHaveBeenCalled();
     expect(fs.existsSync(noticeMarkerPath(homeDir))).toBe(false);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    const [, init] = fetchImpl.mock.calls[0]!;
+    const body = JSON.parse(String(init.body));
+    expect(Object.keys(body).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+    expect(body.command).toBe('mcp');
   });
 });
 

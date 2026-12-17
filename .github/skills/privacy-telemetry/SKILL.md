@@ -17,5 +17,5 @@ description: Use when working on WorkLog redaction, telemetry, logging output, e
 - Fire-and-forget with a short timeout (`<500ms`). It never blocks and never throws.
 - **Allowed fields only:** `event`, `command`, `cliVersion`, `os`, `arch`, `nodeVersion`.
 - **Forbidden:** repo names, project names, file paths, summaries, Git metadata, flag values, and IP addresses.
-- Respect `DO_NOT_TRACK=1`, `WORKLOG_NO_TELEMETRY=1`, and `worklog telemetry off`.
+- Respect `DO_NOT_TRACK=1`, `WORKLOG_NO_TELEMETRY=1`, `CI` / `GITHUB_ACTIONS`, and `worklog telemetry off`.
 - Show a one-line disclosure on first run to `stderr` (never `stdout` or `mcp`).
