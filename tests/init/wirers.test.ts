@@ -38,6 +38,11 @@ const baseDetected = (homeDir: string, overrides: Partial<DetectedEnvironment> =
     skillPath: path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md'),
   },
   gemini: { detected: false, instructionsPath: path.join(homeDir, '.gemini', 'GEMINI.md') },
+  antigravity: {
+    detected: false,
+    mcpTargets: [],
+    skillPath: path.join(homeDir, '.gemini', 'config', 'skills', 'worklog', 'SKILL.md'),
+  },
   ...overrides,
 });
 
@@ -208,6 +213,43 @@ describe('wireMcpConfigs', () => {
     expect(results[0]?.status).toBe('skipped');
     expect(await fs.readdir(homeDir)).toEqual([]);
   });
+
+  it('merges Antigravity global and T3 Code MCP configs while preserving existing servers', async () => {
+    const homeDir = await makeTempDir();
+    const globalMcpPath = path.join(homeDir, '.gemini', 'config', 'mcp_config.json');
+    const t3McpPath = path.join(homeDir, '.t3', 'userdata', 'providers', 'antigravity', 'inst1', 'config', 'mcp_config.json');
+    await Promise.all([
+      fs.mkdir(path.dirname(globalMcpPath), { recursive: true }),
+      fs.mkdir(path.dirname(t3McpPath), { recursive: true }),
+    ]);
+    const existing = { mcpServers: { other: { url: 'https://example.test/mcp' } } };
+    await fs.writeFile(globalMcpPath, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
+    await fs.writeFile(t3McpPath, `${JSON.stringify(existing, null, 2)}\n`, 'utf8');
+
+    const detected = baseDetected(homeDir, {
+      cursor: { detected: false, mcpPath: path.join(homeDir, '.cursor', 'mcp.json') },
+      claudeCode: { detected: false, mcpPath: path.join(homeDir, '.claude.json') },
+      antigravity: {
+        detected: true,
+        mcpTargets: [
+          { label: 'Antigravity MCP (~/.gemini/config/mcp_config.json)', path: globalMcpPath, allowedRoot: homeDir },
+          { label: 'Antigravity MCP (T3 Code)', path: t3McpPath, allowedRoot: homeDir },
+        ],
+        skillPath: path.join(homeDir, '.gemini', 'config', 'skills', 'worklog', 'SKILL.md'),
+      },
+    });
+
+    const first = await wireMcpConfigs(detected, {});
+    expect(first.map((step) => step.status)).toEqual(['wired', 'wired']);
+    for (const filePath of [globalMcpPath, t3McpPath]) {
+      const written = JSON.parse(await fs.readFile(filePath, 'utf8')) as { mcpServers: Record<string, unknown> };
+      expect(written.mcpServers.other).toEqual({ url: 'https://example.test/mcp' });
+      expect(written.mcpServers.worklog).toEqual({ command: 'worklog', args: ['mcp'] });
+    }
+
+    const second = await wireMcpConfigs(detected, {});
+    expect(second.map((step) => step.status)).toEqual(['already_configured', 'already_configured']);
+  });
 });
 
 describe('wireSkillFiles symlink protection', () => {
@@ -308,6 +350,64 @@ describe('wireSkillFiles (Copilot CLI)', () => {
     expect(await fs.readFile(custom.copilotCli.skillPath, 'utf8')).toMatch(/^---\nname: worklog\ndescription: .+\n---\n\n/);
     const [customMcp] = await wireMcpConfigs({ ...custom, cursor: { ...custom.cursor, detected: false }, claudeCode: { ...custom.claudeCode, detected: false } }, { dryRun: true });
     expect(customMcp?.target).toBe(`Copilot CLI MCP (${customDir}/mcp-config.json)`);
+  });
+});
+
+describe('wireSkillFiles (Antigravity)', () => {
+  it('creates a standalone Antigravity skill with frontmatter, is idempotent, and leaves foreign skills untouched', async () => {
+    const homeDir = await makeTempDir();
+    const detected = baseDetected(homeDir, {
+      cursor: { detected: false, mcpPath: path.join(homeDir, '.cursor', 'mcp.json') },
+      antigravity: {
+        detected: true,
+        mcpTargets: [],
+        skillPath: path.join(homeDir, '.gemini', 'config', 'skills', 'worklog', 'SKILL.md'),
+      },
+    });
+    const skillPath = detected.antigravity.skillPath;
+
+    const first = await wireSkillFiles(detected, { homeDir }, {});
+    expect(first.map((step) => step.status)).toEqual(['wired']);
+    expect(first[0]?.target).toBe('Antigravity skill (~/.gemini/config/skills/worklog/SKILL.md)');
+    const content = await fs.readFile(skillPath, 'utf8');
+    expect(content).toMatch(/^---\nname: worklog\ndescription: .+\n---\n\n<!-- >>> worklog-skill-start -->\n/);
+    expect(content.trimEnd().endsWith(SKILL_END_MARKER)).toBe(true);
+
+    const second = await wireSkillFiles(detected, { homeDir }, {});
+    expect(second.map((step) => step.status)).toEqual(['already_configured']);
+    expect(await fs.readFile(skillPath, 'utf8')).toBe(content);
+
+    // A foreign skill without WorkLog markers is preserved with a warning.
+    const foreign = '---\nname: worklog\ndescription: Custom\n---\n# Hand-written\n';
+    await fs.writeFile(skillPath, foreign, 'utf8');
+    const third = await wireSkillFiles(detected, { homeDir }, {});
+    expect(third.map((step) => step.status)).toEqual(['warning']);
+    expect(await fs.readFile(skillPath, 'utf8')).toBe(foreign);
+  });
+
+  it.skipIf(process.platform === 'win32')('refuses symlink escapes for Antigravity MCP and skill targets', async () => {
+    const homeDir = await makeTempDir();
+    const outsideDir = await makeTempDir();
+    await fs.mkdir(path.join(homeDir, '.gemini'), { recursive: true });
+    await fs.symlink(outsideDir, path.join(homeDir, '.gemini', 'config'));
+
+    const globalMcpPath = path.join(homeDir, '.gemini', 'config', 'mcp_config.json');
+    const skillPath = path.join(homeDir, '.gemini', 'config', 'skills', 'worklog', 'SKILL.md');
+    const detected = baseDetected(homeDir, {
+      cursor: { detected: false, mcpPath: path.join(homeDir, '.cursor', 'mcp.json') },
+      claudeCode: { detected: false, mcpPath: path.join(homeDir, '.claude.json') },
+      antigravity: {
+        detected: true,
+        mcpTargets: [{ label: 'Antigravity MCP (~/.gemini/config/mcp_config.json)', path: globalMcpPath, allowedRoot: homeDir }],
+        skillPath,
+      },
+    });
+
+    const mcpSteps = await wireMcpConfigs(detected, {});
+    expect(mcpSteps.map((s) => s.status)).toEqual(['warning']);
+    const skillSteps = await wireSkillFiles(detected, { homeDir }, {});
+    expect(skillSteps.map((s) => s.status)).toEqual(['warning']);
+    expect(await fs.readdir(outsideDir)).toEqual([]);
   });
 });
 

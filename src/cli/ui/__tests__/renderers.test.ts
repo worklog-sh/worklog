@@ -198,6 +198,7 @@ describe('styled TTY renderers', () => {
         copilot: { detected: false, mcpTargets: [] },
         copilotCli: { detected: false, displayDir: '~/.copilot', mcpPath: '', skillPath: '' },
         gemini: { detected: false, instructionsPath: '' },
+        antigravity: { detected: false, mcpTargets: [], skillPath: '' },
       },
       steps: [
         { category: 'config', target: 'Config (~/.worklogrc)', status: 'wired', detail: 'created' },

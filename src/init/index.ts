@@ -30,6 +30,7 @@ export {
 export { wireBootstrap } from './wirers/bootstrap.js';
 export { cleanupLegacyGitHooks } from './wirers/hooks.js';
 export type {
+  DetectedAntigravity,
   DetectedClaudeCode,
   DetectedCopilot,
   DetectedCopilotCli,
@@ -37,6 +38,7 @@ export type {
   DetectedEnvironment,
   DetectedGemini,
   DetectedGit,
+  DetectedMcpTarget,
   DetectedVsCodeMcpTarget,
   GitCommandResult,
   InitOptions,

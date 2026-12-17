@@ -14,7 +14,7 @@ const CURSOR_RULE_FRONTMATTER = [
   '---',
 ].join('\n');
 
-const COPILOT_CLI_SKILL_FRONTMATTER = [
+const STANDALONE_SKILL_FRONTMATTER = [
   '---',
   'name: worklog',
   'description: Use WorkLog CLI/MCP to load prior task context and log high-signal decisions, blockers, and handoffs.',
@@ -196,7 +196,7 @@ const wireSingleSkillTarget = async (
   };
 };
 
-/** Idempotently wires SKILL.md instructions into detected Copilot, Copilot CLI, Gemini, and Cursor targets. */
+/** Idempotently wires SKILL.md instructions into detected Copilot, Copilot CLI, Gemini, Antigravity, and Cursor targets. */
 export const wireSkillFiles = async (
   detected: DetectedEnvironment,
   runtime: Pick<InitRuntime, 'homeDir' | 'skillTemplatePath'>,
@@ -226,7 +226,7 @@ export const wireSkillFiles = async (
       label: `Copilot CLI skill (${detected.copilotCli.displayDir}/skills/worklog/SKILL.md)`,
       filePath: detected.copilotCli.skillPath,
       allowedRoot: path.dirname(path.dirname(path.dirname(detected.copilotCli.skillPath))),
-      newFilePrefix: COPILOT_CLI_SKILL_FRONTMATTER,
+      newFilePrefix: STANDALONE_SKILL_FRONTMATTER,
       useTemplateFrontmatter: true,
       requireOwnership: true,
     });
@@ -239,6 +239,17 @@ export const wireSkillFiles = async (
       label: isHomeFile ? 'Gemini instructions (~/.gemini/GEMINI.md)' : 'Gemini instructions (GEMINI.md)',
       filePath: detected.gemini.instructionsPath,
       allowedRoot: isHomeFile ? runtime.homeDir : detected.git.root,
+    });
+  }
+
+  if (detected.antigravity.detected) {
+    targets.push({
+      label: 'Antigravity skill (~/.gemini/config/skills/worklog/SKILL.md)',
+      filePath: detected.antigravity.skillPath,
+      allowedRoot: runtime.homeDir,
+      newFilePrefix: STANDALONE_SKILL_FRONTMATTER,
+      useTemplateFrontmatter: true,
+      requireOwnership: true,
     });
   }
 

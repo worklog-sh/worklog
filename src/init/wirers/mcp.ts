@@ -156,7 +156,7 @@ const wireSingleMcpTarget = async (input: {
   };
 };
 
-/** Idempotently wires the WorkLog MCP server into detected Cursor, Claude Code, VS Code Copilot, and Copilot CLI configs. */
+/** Idempotently wires the WorkLog MCP server into detected Cursor, Claude Code, VS Code Copilot, Copilot CLI, and Antigravity configs. */
 export const wireMcpConfigs = async (
   detected: DetectedEnvironment,
   options: Pick<InitOptions, 'dryRun' | 'skipMcp'>,
@@ -218,12 +218,24 @@ export const wireMcpConfigs = async (
     }));
   }
 
+  if (detected.antigravity.detected) {
+    for (const target of detected.antigravity.mcpTargets) {
+      steps.push(await wireSingleMcpTarget({
+        label: target.label,
+        filePath: target.path,
+        allowedRoot: target.allowedRoot ?? path.dirname(path.dirname(target.path)),
+        entry,
+        dryRun,
+      }));
+    }
+  }
+
   if (steps.length === 0) {
     steps.push({
       category: 'mcp',
       target: 'MCP servers',
       status: 'skipped',
-      detail: 'No Cursor, Claude Code, VS Code Copilot, or Copilot CLI installation detected',
+      detail: 'No Cursor, Claude Code, VS Code Copilot, Copilot CLI, or Antigravity installation detected',
     });
   }
 

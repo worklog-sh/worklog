@@ -42,10 +42,13 @@ export type DetectedClaudeCode = {
   readonly mcpPath: string;
 };
 
-export type DetectedVsCodeMcpTarget = {
+export type DetectedMcpTarget = {
   readonly label: string;
   readonly path: string;
+  readonly allowedRoot?: string;
 };
+
+export type DetectedVsCodeMcpTarget = DetectedMcpTarget;
 
 export type DetectedCopilot = {
   readonly detected: boolean;
@@ -66,6 +69,12 @@ export type DetectedGemini = {
   readonly instructionsPath: string;
 };
 
+export type DetectedAntigravity = {
+  readonly detected: boolean;
+  readonly mcpTargets: readonly DetectedMcpTarget[];
+  readonly skillPath: string;
+};
+
 export type DetectedEnvironment = {
   readonly git: DetectedGit;
   readonly worklogOnPath: boolean;
@@ -74,6 +83,7 @@ export type DetectedEnvironment = {
   readonly copilot: DetectedCopilot;
   readonly copilotCli: DetectedCopilotCli;
   readonly gemini: DetectedGemini;
+  readonly antigravity: DetectedAntigravity;
 };
 
 export type InitOptions = {
