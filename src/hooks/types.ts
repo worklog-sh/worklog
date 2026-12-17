@@ -1,24 +1,17 @@
-export type HookName = 'post-commit' | 'post-merge';
+export type HookName = 'post-commit' | 'post-merge' | 'post-checkout';
 
-export const DEFAULT_HOOKS: readonly HookName[] = ['post-commit', 'post-merge'];
+export const LEGACY_HOOKS: readonly HookName[] = ['post-commit', 'post-merge', 'post-checkout'];
 
 export const HOOK_START_MARKER = '# >>> worklog-hook-start';
 export const HOOK_END_MARKER = '# <<< worklog-hook-end';
 
-export type HookAction =
-  | 'created'
-  | 'appended'
-  | 'updated'
-  | 'unchanged'
-  | 'removed'
-  | 'deleted'
-  | 'skipped';
+export type HookAction = 'removed' | 'deleted' | 'skipped';
 
-export type HookSkipReason = 'tracked-hooks-path' | 'unsafe-hook-path';
+export type HookSkipReason = 'tracked-hooks-path' | 'unsafe-hook-path' | 'malformed-markers';
 
-export type InstallHooksOptions = {
+export type UninstallHooksOptions = {
   readonly hooks?: readonly HookName[];
-  readonly templatesDir?: string;
+  readonly dryRun?: boolean;
 };
 
 export type HookResult = {
@@ -34,11 +27,6 @@ export type ResolvedHooksDir = {
   readonly isTrackedHooksPath: boolean;
 };
 
-export type InstallHooksResult = {
-  readonly hooksDir: string;
-  readonly results: readonly HookResult[];
-};
-
 export type UninstallHooksResult = {
   readonly hooksDir: string;
   readonly results: readonly HookResult[];
@@ -47,7 +35,6 @@ export type UninstallHooksResult = {
 export type HookInstallerErrorCode =
   | 'NOT_A_GIT_REPO'
   | 'MALFORMED_MARKERS'
-  | 'TEMPLATE_NOT_FOUND'
   | 'GIT_ERROR';
 
 export class HookInstallerError extends Error {

@@ -22,7 +22,6 @@ export type InitRuntime = {
   readonly loadConfig?: (overrides?: ConfigOverrides) => WorkLogConfig;
   readonly openApp?: (config: WorkLogConfig) => Promise<AppContext>;
   readonly skillTemplatePath?: string;
-  readonly hooksTemplatesDir?: string;
 };
 
 export type DetectedGit = {
@@ -81,13 +80,12 @@ export type InitOptions = {
   readonly yes?: boolean;
   readonly dryRun?: boolean;
   readonly prompt?: boolean;
-  readonly skipHooks?: boolean;
   readonly skipMcp?: boolean;
   readonly skipSkills?: boolean;
   readonly dbPath?: string;
 };
 
-export type StepStatus = 'wired' | 'already_configured' | 'skipped' | 'warning';
+export type StepStatus = 'wired' | 'already_configured' | 'removed' | 'skipped' | 'warning';
 
 export type StepCategory = 'config' | 'db' | 'hooks' | 'mcp' | 'skills';
 

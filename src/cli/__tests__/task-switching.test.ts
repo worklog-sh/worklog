@@ -101,4 +101,22 @@ describe('task-switching CLI commands (WL-33)', () => {
     const otherCheckpoints = await storage.listCheckpoints({ projectId: 'other-proj' });
     expect(otherCheckpoints[0]?.branch).toBeUndefined();
   });
+
+  it('supports wl done --thread <id> without disturbing another active thread and rejects --thread + --project', async () => {
+    const { run, storage } = createHarness();
+    await run(['start', 'Task A', '-p', 'alpha']);
+    await run(['start', 'Task B', '-p', 'alpha']);
+
+    const conflict = await run(['done', '--thread', 'id-1', '-p', 'alpha']);
+    expect(conflict.code).toBe(2);
+
+    const missing = await run(['done', '--thread', 'does-not-exist']);
+    expect(missing.code).toBe(1);
+
+    const doneA = await run(['done', 'Merged Task A', '--thread', 'id-1', '--branch', 'main']);
+    expect(doneA.code).toBe(0);
+    expect(doneA.stdout).toBe('[alpha] Completed thread id-1: Task A');
+    expect((await storage.getThreadById('id-1'))?.status).toBe('completed');
+    expect((await storage.getActiveThread('alpha'))?.id).toBe('id-2');
+  });
 });

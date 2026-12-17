@@ -77,16 +77,37 @@ describe('MCP server stdio E2E', () => {
         'get_handoff',
       ]);
 
+      const started = await client.callTool({
+        name: 'start_thread',
+        arguments: {
+          title: 'Stdio MCP transport verification',
+          project: 'worklog',
+        },
+      });
+      expect(started.isError).toBeFalsy();
+      const { threadId } = JSON.parse(textOf(started)) as { threadId: string };
+
+      const missingId = await client.callTool({
+        name: 'log_checkpoint',
+        arguments: {
+          summary: 'Missing threadId must fail',
+          project: 'worklog',
+        },
+      });
+      expect(missingId.isError).toBe(true);
+      expect(textOf(missingId)).toContain('threadId is required for log_checkpoint');
+
       const logged = await client.callTool({
         name: 'log_checkpoint',
         arguments: {
+          threadId,
           summary: 'Verified stdio MCP transport',
           project: 'worklog',
           nextStep: 'Wire worklog mcp into CLI router',
         },
       });
       expect(logged.isError).toBeFalsy();
-      const { threadId } = JSON.parse(textOf(logged)) as { threadId: string };
+      expect((JSON.parse(textOf(logged)) as { threadId: string }).threadId).toBe(threadId);
 
       const read = await client.callTool({
         name: 'read_logs',
@@ -94,6 +115,7 @@ describe('MCP server stdio E2E', () => {
       });
       expect(read.isError).toBeFalsy();
       expect(textOf(read)).toContain('Verified stdio MCP transport');
+      expect(textOf(read)).toContain(threadId);
 
       const handoff = await client.callTool({
         name: 'get_handoff',

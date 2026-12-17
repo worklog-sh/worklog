@@ -11,6 +11,8 @@ export {
   handleGetHandoff,
   handleLogCheckpoint,
   handleReadLogs,
+  handleStartThread,
+  handleSwitchThread,
   type McpHandlerDeps,
 } from './handlers.js';
 export {
@@ -22,12 +24,21 @@ export {
   MCP_HANDOFF_MAX_LIMIT,
   MCP_READ_DEFAULT_LIMIT,
   MCP_READ_MAX_LIMIT,
+  MISSING_THREAD_ID_MESSAGE,
   READ_LOGS_INPUT_SHAPE,
   readLogsInputSchema,
+  START_THREAD_INPUT_SHAPE,
+  startThreadInputSchema,
+  SWITCH_THREAD_INPUT_SHAPE,
+  switchThreadInputSchema,
   type GetHandoffInput,
   type LogCheckpointInput,
   type LogCheckpointOutput,
   type ReadLogsInput,
+  type StartThreadInput,
+  type StartThreadOutput,
+  type SwitchThreadInput,
+  type SwitchThreadOutput,
 } from './schemas.js';
 export {
   createMcpServer,

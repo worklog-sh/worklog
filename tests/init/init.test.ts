@@ -7,6 +7,7 @@ import { runInitCommand } from '../../src/cli/commands/init.js';
 import { runCli } from '../../src/cli/router.js';
 import type { CommandContext, ParsedArgs } from '../../src/cli/types.js';
 import { loadConfig, openApp } from '../../src/core/index.js';
+import { HOOK_END_MARKER, HOOK_START_MARKER } from '../../src/hooks/index.js';
 import { SKILL_END_MARKER, SKILL_START_MARKER, type WireStepResult } from '../../src/init/index.js';
 
 const tempDirs: string[] = [];
@@ -23,6 +24,9 @@ const initGitRepo = (repoDir: string): void => {
   execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: repoDir, stdio: 'ignore' });
   execFileSync('git', ['commit', '--allow-empty', '-m', 'initial commit'], { cwd: repoDir, stdio: 'ignore' });
 };
+
+const legacyWorklogBlock = `${HOOK_START_MARKER}\nworklog add --source git -- "Committed"\n${HOOK_END_MARKER}`;
+const legacyWorklogOnlyHook = `#!/bin/sh\n\n${legacyWorklogBlock}\n`;
 
 const makeContext = (
   cwd: string,
@@ -53,7 +57,7 @@ afterEach(async () => {
 });
 
 describe('worklog init integration', () => {
-  it('sets up fresh Git repo + all 5 tools, is 100% idempotent on 2nd run, and finishes under 2s', async () => {
+  it('sets up fresh Git repo + all 5 tools without installing Git hooks, is 100% idempotent, and finishes under 2s', async () => {
     const root = await makeTempDir();
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
@@ -78,16 +82,15 @@ describe('worklog init integration', () => {
 
     expect(elapsedMs).toBeLessThan(2000);
     expect(first.cancelled).toBe(false);
+    expect(first.steps.some((step) => step.category === 'hooks')).toBe(false);
     expect(first.steps.every((step) => step.status === 'wired')).toBe(true);
     expect(stdout.join('\n')).toContain('Next steps:');
     expect(stdout.join('\n')).toContain('wl init --prompt');
+    expect(stdout.join('\n')).not.toContain('Removed legacy WorkLog hook');
 
-    // Verify all expected files created and post-checkout never created.
+    // Verify expected files created and NO Git hooks installed.
     const rcPath = path.join(homeDir, '.worklogrc');
     const dbPath = path.join(homeDir, '.worklog', 'log.db');
-    const postCommitPath = path.join(repoDir, '.git', 'hooks', 'post-commit');
-    const postMergePath = path.join(repoDir, '.git', 'hooks', 'post-merge');
-    const postCheckoutPath = path.join(repoDir, '.git', 'hooks', 'post-checkout');
     const cursorMcpPath = path.join(homeDir, '.cursor', 'mcp.json');
     const claudeMcpPath = path.join(homeDir, '.claude.json');
     const vsCodeMcpPath = path.join(homeDir, '.config', 'Code', 'User', 'mcp.json');
@@ -99,8 +102,6 @@ describe('worklog init integration', () => {
 
     const snapshotFiles = [
       rcPath,
-      postCommitPath,
-      postMergePath,
       cursorMcpPath,
       claudeMcpPath,
       vsCodeMcpPath,
@@ -112,29 +113,124 @@ describe('worklog init integration', () => {
     ];
     const beforeContents = await Promise.all(snapshotFiles.map((f) => fs.readFile(f, 'utf8')));
     await expect(fs.access(dbPath)).resolves.toBeUndefined();
-    await expect(fs.access(postCheckoutPath)).rejects.toThrow();
+    await expect(fs.access(path.join(repoDir, '.git', 'hooks', 'post-commit'))).rejects.toThrow();
+    await expect(fs.access(path.join(repoDir, '.git', 'hooks', 'post-merge'))).rejects.toThrow();
+    await expect(fs.access(path.join(repoDir, '.git', 'hooks', 'post-checkout'))).rejects.toThrow();
 
     // Existing Gemini rules preserved alongside WorkLog marker block; VS Code MCP uses "servers".
-    expect(beforeContents[5]).toContain('"servers"');
-    expect(beforeContents[5]).toContain('"type": "stdio"');
-    expect(beforeContents[7]).toContain('# Existing Gemini Rules');
-    expect(beforeContents[7]).toContain(SKILL_START_MARKER);
-    expect(beforeContents[7]).toContain(SKILL_END_MARKER);
-    expect(beforeContents[8]).toContain('alwaysApply: true');
-    expect(beforeContents[9]).toContain('"tools": [');
-    expect(beforeContents[10]).toMatch(/^---\nname: worklog\n/);
+    expect(beforeContents[3]).toContain('"servers"');
+    expect(beforeContents[3]).toContain('"type": "stdio"');
+    expect(beforeContents[5]).toContain('# Existing Gemini Rules');
+    expect(beforeContents[5]).toContain(SKILL_START_MARKER);
+    expect(beforeContents[5]).toContain(SKILL_END_MARKER);
+    expect(beforeContents[6]).toContain('alwaysApply: true');
+    expect(beforeContents[7]).toContain('"tools": [');
+    expect(beforeContents[8]).toMatch(/^---\nname: worklog\n/);
 
     // Second run must be 100% idempotent with zero byte diff.
-    const { ctx: ctx2 } = makeContext(repoDir, homeDir);
+    const { ctx: ctx2, stdout: stdout2 } = makeContext(repoDir, homeDir);
     const second = await runInitCommand(ctx2, parsed({ yes: true }), {
       isTty: false,
       platform: 'linux',
       findBinary: async (name) => (name === 'worklog' ? '/usr/local/bin/worklog' : null),
     });
 
+    expect(second.steps.some((step) => step.category === 'hooks')).toBe(false);
     expect(second.steps.every((step) => step.status === 'already_configured')).toBe(true);
+    expect(stdout2.join('\n')).not.toContain('Removed legacy WorkLog hook');
     const afterContents = await Promise.all(snapshotFiles.map((f) => fs.readFile(f, 'utf8')));
     expect(afterContents).toEqual(beforeContents);
+  });
+
+  it('auto-removes legacy WorkLog-only post-commit and post-merge hooks and is idempotent on re-run', async () => {
+    const root = await makeTempDir();
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+    await Promise.all([fs.mkdir(homeDir), fs.mkdir(repoDir)]);
+    initGitRepo(repoDir);
+
+    const hooksDir = path.join(repoDir, '.git', 'hooks');
+    await fs.mkdir(hooksDir, { recursive: true });
+    const postCommitPath = path.join(hooksDir, 'post-commit');
+    const postMergePath = path.join(hooksDir, 'post-merge');
+    await fs.writeFile(postCommitPath, legacyWorklogOnlyHook, { mode: 0o755 });
+    await fs.writeFile(postMergePath, legacyWorklogOnlyHook, { mode: 0o755 });
+
+    const { ctx, stdout } = makeContext(repoDir, homeDir);
+    const first = await runInitCommand(ctx, parsed({ yes: true, 'skip-mcp': true, 'skip-skills': true }), {
+      isTty: false,
+      findBinary: async () => null,
+    });
+
+    const hookSteps = first.steps.filter((s) => s.category === 'hooks');
+    expect(hookSteps).toHaveLength(2);
+    expect(hookSteps.every((s) => s.status === 'removed')).toBe(true);
+    expect(stdout.join('\n')).toContain('Removed legacy WorkLog hook block from .git/hooks/post-commit');
+    expect(stdout.join('\n')).toContain('Removed legacy WorkLog hook block from .git/hooks/post-merge');
+    await expect(fs.access(postCommitPath)).rejects.toThrow();
+    await expect(fs.access(postMergePath)).rejects.toThrow();
+
+    // Re-running init is a clean idempotent no-op with no removal line printed.
+    const { ctx: ctx2, stdout: stdout2 } = makeContext(repoDir, homeDir);
+    const second = await runInitCommand(ctx2, parsed({ yes: true, 'skip-mcp': true, 'skip-skills': true }), {
+      isTty: false,
+      findBinary: async () => null,
+    });
+
+    expect(second.steps.filter((s) => s.category === 'hooks')).toEqual([]);
+    expect(stdout2.join('\n')).not.toContain('Removed legacy WorkLog hook');
+  });
+
+  it('strips only the WorkLog block from mixed hooks while preserving user lines and permissions verbatim', async () => {
+    const root = await makeTempDir();
+    const homeDir = path.join(root, 'home');
+    const repoDir = path.join(root, 'repo');
+    await Promise.all([fs.mkdir(homeDir), fs.mkdir(repoDir)]);
+    initGitRepo(repoDir);
+
+    const hooksDir = path.join(repoDir, '.git', 'hooks');
+    await fs.mkdir(hooksDir, { recursive: true });
+    const postCommitPath = path.join(hooksDir, 'post-commit');
+    const mixedContent = [
+      '#!/bin/sh',
+      'echo "user-before"',
+      '',
+      legacyWorklogBlock,
+      '',
+      'echo "user-after"',
+      '',
+    ].join('\n');
+    await fs.writeFile(postCommitPath, mixedContent, { mode: 0o750 });
+    if (process.platform !== 'win32') {
+      await fs.chmod(postCommitPath, 0o750);
+    }
+
+    const { ctx, stdout } = makeContext(repoDir, homeDir);
+    const result = await runInitCommand(ctx, parsed({ yes: true, 'skip-mcp': true, 'skip-skills': true }), {
+      isTty: false,
+      findBinary: async () => null,
+    });
+
+    const hookSteps = result.steps.filter((s) => s.category === 'hooks');
+    expect(hookSteps).toHaveLength(1);
+    expect(hookSteps[0]?.status).toBe('removed');
+    expect(stdout.join('\n')).toContain('Removed legacy WorkLog hook block from .git/hooks/post-commit');
+
+    const cleaned = await fs.readFile(postCommitPath, 'utf8');
+    expect(cleaned).toBe('#!/bin/sh\necho "user-before"\n\necho "user-after"\n');
+    if (process.platform !== 'win32') {
+      expect((await fs.stat(postCommitPath)).mode & 0o777).toBe(0o750);
+    }
+
+    // Re-running init leaves cleaned user hook untouched and prints no removal line.
+    const { ctx: ctx2, stdout: stdout2 } = makeContext(repoDir, homeDir);
+    const second = await runInitCommand(ctx2, parsed({ yes: true, 'skip-mcp': true, 'skip-skills': true }), {
+      isTty: false,
+      findBinary: async () => null,
+    });
+    expect(second.steps.filter((s) => s.category === 'hooks')).toEqual([]);
+    expect(stdout2.join('\n')).not.toContain('Removed legacy WorkLog hook');
+    expect(await fs.readFile(postCommitPath, 'utf8')).toBe(cleaned);
   });
 
   it('preserves existing ~/.worklogrc, MCP servers, and custom instructions', async () => {
@@ -177,7 +273,7 @@ describe('worklog init integration', () => {
     expect(copilot).toContain(SKILL_START_MARKER);
   });
 
-  it('skips tracked .husky hooksPath with warning and leaves git status clean', async () => {
+  it('warns and leaves tracked .husky hooksPath unmodified with clean git status', async () => {
     const root = await makeTempDir();
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
@@ -185,13 +281,13 @@ describe('worklog init integration', () => {
     initGitRepo(repoDir);
 
     await fs.mkdir(path.join(repoDir, '.husky'), { recursive: true });
-    const originalHook = '#!/bin/sh\necho husky\n';
+    const originalHook = `#!/bin/sh\necho husky\n\n${legacyWorklogBlock}\n`;
     await fs.writeFile(path.join(repoDir, '.husky', 'post-commit'), originalHook, 'utf8');
     execFileSync('git', ['add', '.husky/post-commit'], { cwd: repoDir, stdio: 'ignore' });
     execFileSync('git', ['commit', '-m', 'add husky'], { cwd: repoDir, stdio: 'ignore' });
     execFileSync('git', ['config', 'core.hooksPath', '.husky'], { cwd: repoDir, stdio: 'ignore' });
 
-    const { ctx } = makeContext(repoDir, homeDir);
+    const { ctx, stdout } = makeContext(repoDir, homeDir);
     const result = await runInitCommand(ctx, parsed({ yes: true, 'skip-mcp': true, 'skip-skills': true }), {
       isTty: false,
       findBinary: async () => null,
@@ -199,11 +295,36 @@ describe('worklog init integration', () => {
 
     const hookStep = result.steps.find((s) => s.category === 'hooks');
     expect(hookStep?.status).toBe('warning');
+    expect(stdout.join('\n')).toContain('[warning]');
+    expect(stdout.join('\n')).toContain('manually');
     expect(await fs.readFile(path.join(repoDir, '.husky', 'post-commit'), 'utf8')).toBe(originalHook);
     expect(execFileSync('git', ['status', '--porcelain'], { cwd: repoDir, encoding: 'utf8' })).toBe('');
   });
 
-  it('writes nothing on --dry-run, --prompt, or declined TTY confirmation, and supports --json', async () => {
+  it('succeeds cleanly outside a Git repo and still wires MCP and skills where applicable', async () => {
+    const root = await makeTempDir();
+    const homeDir = path.join(root, 'home');
+    const plainDir = path.join(root, 'scratch');
+    await Promise.all([fs.mkdir(homeDir), fs.mkdir(plainDir)]);
+    await fs.mkdir(path.join(homeDir, '.claude'), { recursive: true });
+    await fs.mkdir(path.join(homeDir, '.gemini'), { recursive: true });
+
+    const { ctx, stderr } = makeContext(plainDir, homeDir);
+    const result = await runInitCommand(ctx, parsed({ yes: true }), {
+      isTty: false,
+      findBinary: async () => null,
+    });
+
+    expect(stderr).toEqual([]);
+    expect(result.detected.git.inRepo).toBe(false);
+    expect(result.steps.filter((s) => s.category === 'hooks')).toEqual([]);
+    expect(result.steps.find((s) => s.category === 'mcp')?.status).toBe('wired');
+    expect(result.steps.find((s) => s.category === 'skills')?.status).toBe('wired');
+    await expect(fs.access(path.join(homeDir, '.claude.json'))).resolves.toBeUndefined();
+    await expect(fs.access(path.join(homeDir, '.gemini', 'GEMINI.md'))).resolves.toBeUndefined();
+  });
+
+  it('writes nothing on --dry-run (including legacy hook cleanup), --prompt, or declined TTY confirmation, and supports --json', async () => {
     const root = await makeTempDir();
     const homeDir = path.join(root, 'home');
     const repoDir = path.join(root, 'repo');
@@ -213,7 +334,11 @@ describe('worklog init integration', () => {
     await fs.mkdir(path.join(homeDir, '.copilot'), { recursive: true });
     await fs.mkdir(path.join(homeDir, '.vscode', 'extensions', 'github.copilot-1.0.0'), { recursive: true });
 
-    // --dry-run writes nothing
+    const legacyHookPath = path.join(repoDir, '.git', 'hooks', 'post-commit');
+    await fs.mkdir(path.dirname(legacyHookPath), { recursive: true });
+    await fs.writeFile(legacyHookPath, legacyWorklogOnlyHook, { mode: 0o755 });
+
+    // --dry-run writes nothing and does not delete legacy hook
     const dryRunCtx = makeContext(repoDir, homeDir);
     const dryRes = await runInitCommand(dryRunCtx.ctx, parsed({ 'dry-run': true }), {
       isTty: false,
@@ -221,6 +346,8 @@ describe('worklog init integration', () => {
       findBinary: async () => null,
     });
     expect(dryRes.dryRun).toBe(true);
+    expect(dryRes.steps.find((s) => s.category === 'hooks')?.status).toBe('removed');
+    expect(await fs.readFile(legacyHookPath, 'utf8')).toBe(legacyWorklogOnlyHook);
     await expect(fs.access(path.join(homeDir, '.worklogrc'))).rejects.toThrow();
     await expect(fs.access(path.join(homeDir, '.worklog', 'log.db'))).rejects.toThrow();
     await expect(fs.access(path.join(homeDir, '.cursor', 'mcp.json'))).rejects.toThrow();
@@ -228,7 +355,6 @@ describe('worklog init integration', () => {
     await expect(fs.access(path.join(homeDir, '.copilot', 'mcp-config.json'))).rejects.toThrow();
     await expect(fs.access(path.join(homeDir, '.copilot', 'skills', 'worklog', 'SKILL.md'))).rejects.toThrow();
     await expect(fs.access(path.join(repoDir, '.github', 'copilot-instructions.md'))).rejects.toThrow();
-    await expect(fs.access(path.join(repoDir, '.git', 'hooks', 'post-commit'))).rejects.toThrow();
 
     // --prompt --json writes nothing and emits prompt
     const promptCtx = makeContext(repoDir, homeDir);
@@ -255,11 +381,12 @@ describe('worklog init integration', () => {
     expect(cancelledRes.cancelled).toBe(true);
     expect(receivedPlan.length).toBeGreaterThan(0);
     await expect(fs.access(path.join(homeDir, '.worklogrc'))).rejects.toThrow();
+    expect(await fs.readFile(legacyHookPath, 'utf8')).toBe(legacyWorklogOnlyHook);
 
     // --json suppresses TTY confirmation even when isTty is true
     let promptCalled = false;
     const jsonTtyCtx = makeContext(repoDir, homeDir);
-    await runInitCommand(jsonTtyCtx.ctx, parsed({ json: true, 'dry-run': false, 'skip-hooks': true }), {
+    await runInitCommand(jsonTtyCtx.ctx, parsed({ json: true, 'dry-run': false }), {
       isTty: true,
       promptConfirm: async () => {
         promptCalled = true;
@@ -269,8 +396,8 @@ describe('worklog init integration', () => {
     });
     expect(promptCalled).toBe(false);
     const jsonResult = JSON.parse(jsonTtyCtx.stdout.join('\n')) as { steps: WireStepResult[] };
-    expect(jsonResult.steps.find((s) => s.category === 'hooks')?.status).toBe('skipped');
-    await expect(fs.access(path.join(repoDir, '.git', 'hooks', 'post-commit'))).rejects.toThrow();
+    expect(jsonResult.steps.find((s) => s.category === 'hooks')?.status).toBe('removed');
+    await expect(fs.access(legacyHookPath)).rejects.toThrow();
   });
 
   it('labels repo GEMINI.md correctly when repo is inside homeDir and routes via runCli', async () => {
@@ -283,7 +410,7 @@ describe('worklog init integration', () => {
     const stdout: string[] = [];
     const stderr: string[] = [];
     const exitCode = await runCli({
-      argv: ['init', '--yes', '--skip-mcp', '--skip-hooks', '--json'],
+      argv: ['init', '--yes', '--skip-mcp', '--json'],
       cwd: repoDir,
       homeDir,
       env: { PATH: process.env.PATH, DO_NOT_TRACK: '1' },

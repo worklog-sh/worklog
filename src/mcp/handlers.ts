@@ -18,18 +18,19 @@ import type {
   ViewStorage,
   WorkLogConfig,
 } from '../core/index.js';
-import { ValidationError } from '../storage/contracts.js';
+import { NotFoundError, ValidationError, normalizeProjectKey } from '../storage/contracts.js';
 import type { Thread } from '../storage/contracts.js';
-import type {
-  GetHandoffInput,
-  LogCheckpointInput,
-  LogCheckpointOutput,
-  OpenThreadSummary,
-  ReadLogsInput,
-  StartThreadInput,
-  StartThreadOutput,
-  SwitchThreadInput,
-  SwitchThreadOutput,
+import {
+  MISSING_THREAD_ID_MESSAGE,
+  type GetHandoffInput,
+  type LogCheckpointInput,
+  type LogCheckpointOutput,
+  type OpenThreadSummary,
+  type ReadLogsInput,
+  type StartThreadInput,
+  type StartThreadOutput,
+  type SwitchThreadInput,
+  type SwitchThreadOutput,
 } from './schemas.js';
 
 export type McpHandlerDeps = {
@@ -49,11 +50,35 @@ const inferProject = (deps: McpHandlerDeps): string | undefined => {
   return inferProjectFromCwd(deps.cwd, deps.readFile) ?? deps.config.defaultProject;
 };
 
+const resolveProjectId = async (storage: ViewStorage, rawProject: string): Promise<string> => {
+  const key = normalizeProjectKey(rawProject);
+  const existing = await storage.findProject(key);
+  return existing?.id ?? key;
+};
+
 const inferBranch = (deps: McpHandlerDeps, explicit: string | undefined, inferredFromCwd: boolean): string | undefined => {
   if (explicit !== undefined) {
     return explicit;
   }
   return inferredFromCwd ? (readGitBranch(deps.cwd, deps.readFile) ?? undefined) : undefined;
+};
+
+const inferBranchForThread = async (
+  deps: McpHandlerDeps,
+  explicit: string | undefined,
+  threadProjectId: string,
+): Promise<string | undefined> => {
+  if (explicit !== undefined) {
+    return explicit;
+  }
+  const cwdProject = inferProjectFromCwd(deps.cwd, deps.readFile);
+  if (cwdProject === undefined || cwdProject === null) {
+    return undefined;
+  }
+  const resolvedCwdProject = await resolveProjectId(deps.storage, cwdProject);
+  return resolvedCwdProject === threadProjectId
+    ? (readGitBranch(deps.cwd, deps.readFile) ?? undefined)
+    : undefined;
 };
 
 const toOpenSummary = (thread: Thread, activeId: string | null): OpenThreadSummary => ({
@@ -73,21 +98,35 @@ export const handleLogCheckpoint = async (
   deps: McpHandlerDeps,
   input: LogCheckpointInput,
 ): Promise<CallToolResult> => {
-  const inferredFromCwd = input.threadId === undefined && input.project === undefined;
-  const project = input.threadId === undefined ? (input.project ?? inferProject(deps)) : undefined;
-  if (input.threadId === undefined && project === undefined) {
-    throw new ValidationError('Provide a project or threadId, or run inside a project directory.');
+  const threadId = typeof input.threadId === 'string' ? input.threadId.trim() : '';
+  if (threadId === '') {
+    throw new ValidationError(MISSING_THREAD_ID_MESSAGE);
   }
-  const branch = inferBranch(deps, input.branch, inferredFromCwd);
+
+  const existing = await deps.storage.getThreadById(threadId);
+  if (existing === null) {
+    throw new NotFoundError(
+      `Thread "${threadId}" was not found. Call start_thread (for a new task) or read_logs (to find an existing open thread) first.`,
+    );
+  }
+
+  if (input.project !== undefined) {
+    const requestedProjectId = await resolveProjectId(deps.storage, input.project);
+    if (requestedProjectId !== existing.projectId) {
+      throw new ValidationError(
+        `Project mismatch: thread "${threadId}" belongs to project "${existing.projectId}", not "${requestedProjectId}".`,
+      );
+    }
+  }
+
+  const branch = await inferBranchForThread(deps, input.branch, existing.projectId);
 
   const result = await deps.threads.record({
     source: 'agent',
+    threadId: existing.id,
     summary: input.summary,
     status: input.status ?? 'in_progress',
     ...(input.nextStep === undefined ? {} : { nextStep: input.nextStep }),
-    ...(input.threadId === undefined ? {} : { threadId: input.threadId }),
-    ...(project === undefined ? {} : { project }),
-    ...(input.title === undefined ? {} : { title: input.title }),
     ...(input.type === undefined ? {} : { type: input.type }),
     ...(branch === undefined ? {} : { branch }),
   });
@@ -124,6 +163,7 @@ export const handleStartThread = async (
     ...(input.note === undefined ? {} : { note: input.note }),
     ...(input.nextStep === undefined ? {} : { nextStep: input.nextStep }),
     ...(branch === undefined ? {} : { branch }),
+    ...(input.setActive === undefined ? {} : { setActive: input.setActive }),
   });
 
   const payload: StartThreadOutput = {
@@ -131,6 +171,7 @@ export const handleStartThread = async (
     projectId: result.thread.projectId,
     title: result.thread.title,
     status: result.thread.status,
+    active: result.project.activeThreadId === result.thread.id,
     checkpointId: result.checkpoint?.id ?? null,
     branch: result.checkpoint?.branch ?? result.thread.latestBranch ?? null,
   };
@@ -205,7 +246,7 @@ export const handleReadLogs = async (
     deps.now(),
   );
 
-  return textResult(input.format === 'json' ? renderJson(view) : renderReadMarkdown(view));
+  return textResult(input.format === 'json' ? renderJson(view) : renderReadMarkdown(view, { fullIds: true }));
 };
 
 export const handleGetHandoff = async (

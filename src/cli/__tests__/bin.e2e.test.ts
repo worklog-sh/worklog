@@ -285,24 +285,40 @@ describe('dist/bin.js', () => {
           id: 3,
           method: 'tools/call',
           params: {
-            name: 'log_checkpoint',
+            name: 'start_thread',
             arguments: {
               project: 'mcp-e2e',
-              summary: 'Logged through dist/bin.js mcp',
+              title: 'MCP E2E smoke thread',
+              note: 'Logged through dist/bin.js mcp',
               nextStep: 'Verify stdout purity',
             },
           },
         },
+        {
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: {
+            name: 'log_checkpoint',
+            arguments: {
+              project: 'mcp-e2e',
+              summary: 'Missing threadId must return isError',
+            },
+          },
+        },
       ],
-      3,
+      4,
     );
 
     expect(session.code).toBe(0);
     expect(session.stderr).toBe('');
     expect(session.stdout.endsWith('\n')).toBe(true);
-    expect(session.frames).toHaveLength(3);
+    expect(session.frames).toHaveLength(4);
 
-    const [initFrame, listFrame, callFrame] = session.frames;
+    const initFrame = session.frames.find((frame) => frame.id === 1);
+    const listFrame = session.frames.find((frame) => frame.id === 2);
+    const startFrame = session.frames.find((frame) => frame.id === 3);
+    const missingIdFrame = session.frames.find((frame) => frame.id === 4);
     expect(initFrame?.jsonrpc).toBe('2.0');
     expect(initFrame?.id).toBe(1);
     expect((initFrame?.result?.serverInfo as { name?: string } | undefined)?.name).toBe('worklog');
@@ -316,10 +332,12 @@ describe('dist/bin.js', () => {
       'get_handoff',
     ]);
 
-    const content = (callFrame?.result?.content as Array<{ text?: string }> | undefined) ?? [];
-    const logged = JSON.parse(content[0]?.text ?? '{}') as { projectId?: string; status?: string };
-    expect(logged.projectId).toBe('mcp-e2e');
-    expect(logged.status).toBe('in_progress');
+    const content = (startFrame?.result?.content as Array<{ text?: string }> | undefined) ?? [];
+    const started = JSON.parse(content[0]?.text ?? '{}') as { threadId?: string; projectId?: string; status?: string };
+    expect(started.threadId).toBeTruthy();
+    expect(started.projectId).toBe('mcp-e2e');
+    expect(started.status).toBe('in_progress');
+    expect(missingIdFrame?.result?.isError).toBe(true);
   });
 
   it('emits 1-shot stderr telemetry notice and allowlisted payloads, and suppresses on opt-out or mcp', async () => {

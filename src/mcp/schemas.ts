@@ -17,19 +17,27 @@ export const MCP_READ_MAX_LIMIT = 100;
 export const MCP_HANDOFF_DEFAULT_LIMIT = 5;
 export const MCP_HANDOFF_MAX_LIMIT = 20;
 
+export const MISSING_THREAD_ID_MESSAGE =
+  'threadId is required for log_checkpoint. Call start_thread (for a new task) or read_logs (to find an existing open thread) first, then pass that exact threadId.';
+
 const MAX_ID_LENGTH = 128;
 
 const nonEmptyString = (maxLength: number) => z.string().trim().min(1).max(maxLength);
 
+const requiredThreadId = z
+  .string({ error: MISSING_THREAD_ID_MESSAGE })
+  .trim()
+  .min(1, { error: MISSING_THREAD_ID_MESSAGE })
+  .max(MAX_ID_LENGTH);
+
 export const LOG_CHECKPOINT_INPUT_SHAPE = {
+  threadId: requiredThreadId.describe('Required existing thread ID returned by start_thread, read_logs, or get_handoff.'),
   summary: nonEmptyString(MAX_SUMMARY_LENGTH).describe('Concise summary of what happened.'),
-  project: nonEmptyString(MAX_REMOTE_URL_LENGTH).optional().describe('Project name, path, or git remote; inferred from cwd/config if omitted.'),
-  status: z.enum(THREAD_STATUS_VALUES).optional().describe('Target thread status (default: in_progress).'),
+  project: nonEmptyString(MAX_REMOTE_URL_LENGTH).optional().describe('Optional project name, path, or git remote verified against the thread project.'),
+  status: z.enum(THREAD_STATUS_VALUES).optional().describe('Target thread status (default: in_progress). Pass "completed" when a task or branch merge finishes.'),
   nextStep: nonEmptyString(MAX_NEXT_STEP_LENGTH).optional().describe('Explicit next action for handoff.'),
-  threadId: nonEmptyString(MAX_ID_LENGTH).optional().describe('Existing thread UUID to append to; otherwise appends to the project active thread.'),
-  title: nonEmptyString(MAX_TITLE_LENGTH).optional().describe('Title used only if no active thread exists and a new one is auto-created.'),
   type: z.enum(CHECKPOINT_TYPE_VALUES).optional().describe('Checkpoint kind: start, progress, blocked, decision, handoff, or completed.'),
-  branch: nonEmptyString(MAX_BRANCH_LENGTH).optional().describe('Optional Git branch metadata (auto-detected from .git/HEAD if omitted).'),
+  branch: nonEmptyString(MAX_BRANCH_LENGTH).optional().describe('Optional Git branch metadata (auto-detected from .git/HEAD when cwd matches the thread project).'),
 };
 
 export const START_THREAD_INPUT_SHAPE = {
@@ -38,6 +46,7 @@ export const START_THREAD_INPUT_SHAPE = {
   note: nonEmptyString(MAX_SUMMARY_LENGTH).optional().describe('Optional initial checkpoint summary.'),
   nextStep: nonEmptyString(MAX_NEXT_STEP_LENGTH).optional().describe('Optional initial next step for handoff.'),
   branch: nonEmptyString(MAX_BRANCH_LENGTH).optional().describe('Optional Git branch metadata (auto-detected from .git/HEAD if omitted).'),
+  setActive: z.boolean().optional().describe('Set the new thread as the project active thread (default: true). Pass false in concurrent sessions to avoid shifting the active pointer; always pass the returned threadId to log_checkpoint.'),
 };
 
 export const SWITCH_THREAD_INPUT_SHAPE = {
@@ -90,6 +99,7 @@ export type StartThreadOutput = {
   readonly projectId: string;
   readonly title: string;
   readonly status: ThreadStatus;
+  readonly active: boolean;
   readonly checkpointId: string | null;
   readonly branch: string | null;
 };

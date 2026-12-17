@@ -62,6 +62,7 @@ export type StartThreadInput = ProjectTargetInput & {
   note?: string;
   nextStep?: string;
   branch?: string;
+  setActive?: boolean;
   createdAt?: string;
 };
 
@@ -299,13 +300,14 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
       }
       const initialNextStep = input.nextStep === undefined ? undefined : redact(input.nextStep);
 
+      const activate = input.setActive ?? true;
       const project = await options.storage.ensureProject(projectRef, createdAt);
       let thread = await options.storage.createThread({
         id: newId(),
         projectId: project.id,
         title,
         ...(branch === undefined ? {} : { latestBranch: branch }),
-        activate: true,
+        activate,
         createdAt,
       });
 
@@ -329,7 +331,7 @@ export const createThreadService = (options: ThreadServiceOptions): ThreadServic
       }
 
       return {
-        project: { ...project, activeThreadId: thread.id },
+        project: activate ? { ...project, activeThreadId: thread.id } : project,
         thread,
         checkpoint,
       };

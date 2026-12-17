@@ -4,7 +4,6 @@ import {
   HookInstallerError,
 } from './types.js';
 
-const POSIX_SHEBANG = '#!/bin/sh';
 const SHEBANG_ONLY_RE = /^#!\s*\/(?:usr\/bin\/env\s+)?(?:bin\/)?sh\s*$/;
 
 const normalizeLf = (text: string): string => text.replace(/\r\n/g, '\n');
@@ -43,62 +42,6 @@ const findMarkerRange = (
     );
   }
   return { start, end };
-};
-
-/** Removes a leading `#!` shebang line and surrounding blank lines from a hook template. */
-export const stripShebang = (script: string): string => {
-  const lines = normalizeLf(script).split('\n');
-  if ((lines[0] ?? '').startsWith('#!')) {
-    lines.shift();
-  }
-  return lines.join('\n').trim();
-};
-
-/** Wraps a hook snippet in WorkLog's explicit start/end markers. */
-export const formatMarkerBlock = (snippet: string): string => {
-  const body = stripShebang(snippet);
-  return `${HOOK_START_MARKER}\n${body}\n${HOOK_END_MARKER}`;
-};
-
-export type UpsertMarkerResult = {
-  readonly content: string;
-  readonly action: 'created' | 'appended' | 'updated' | 'unchanged';
-};
-
-/** Inserts or updates WorkLog's delimited block without clobbering surrounding hook code. */
-export const upsertMarkerBlock = (
-  existing: string | undefined,
-  snippet: string,
-  hookLabel: string,
-): UpsertMarkerResult => {
-  const block = formatMarkerBlock(snippet);
-
-  if (existing === undefined) {
-    return { content: `${POSIX_SHEBANG}\n\n${block}\n`, action: 'created' };
-  }
-
-  const normalized = normalizeLf(existing);
-  const lines = normalized.split('\n');
-  const range = findMarkerRange(lines, hookLabel);
-
-  if (range === undefined) {
-    const trimmed = normalized.trimEnd();
-    const content = trimmed === ''
-      ? `${POSIX_SHEBANG}\n\n${block}\n`
-      : `${trimmed}\n\n${block}\n`;
-    return { content, action: 'appended' };
-  }
-
-  const updatedLines = [
-    ...lines.slice(0, range.start),
-    ...block.split('\n'),
-    ...lines.slice(range.end + 1),
-  ];
-  const content = `${updatedLines.join('\n').trimEnd()}\n`;
-  if (content === `${normalized.trimEnd()}\n` && normalized.endsWith('\n')) {
-    return { content: normalized, action: 'unchanged' };
-  }
-  return { content, action: 'updated' };
 };
 
 export type RemoveMarkerResult = {
