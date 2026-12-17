@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolveHooksDir as defaultResolveHooksDir } from '../hooks/index.js';
 import type {
+  DetectedAntigravity,
   DetectedClaudeCode,
   DetectedCopilot,
   DetectedCopilotCli,
@@ -11,6 +12,7 @@ import type {
   DetectedEnvironment,
   DetectedGemini,
   DetectedGit,
+  DetectedMcpTarget,
   DetectedVsCodeMcpTarget,
   GitCommandResult,
   InitRuntime,
@@ -291,26 +293,128 @@ const detectGemini = async (
   };
 };
 
+const realpathIfRegularFile = async (targetPath: string): Promise<string | undefined> => {
+  try {
+    const stat = await fs.lstat(targetPath);
+    if (!stat.isFile()) {
+      return undefined;
+    }
+    return await fs.realpath(targetPath);
+  } catch {
+    return undefined;
+  }
+};
+
+const realpathIfExists = async (targetPath: string): Promise<string | undefined> => {
+  try {
+    return await fs.realpath(targetPath);
+  } catch {
+    return undefined;
+  }
+};
+
+const detectT3AntigravityMcpTargets = async (
+  homeDir: string,
+  globalMcpRealPath: string | undefined,
+): Promise<readonly DetectedMcpTarget[]> => {
+  const providersDir = path.join(homeDir, '.t3', 'userdata', 'providers', 'antigravity');
+  let entries: string[];
+  try {
+    entries = (await fs.readdir(providersDir)).sort();
+  } catch {
+    return [];
+  }
+
+  const candidatePaths: Array<{ readonly id: string; readonly mcpPath: string }> = [];
+  for (const entry of entries) {
+    const configDir = path.join(providersDir, entry, 'config');
+    try {
+      const stat = await fs.lstat(configDir);
+      if (!stat.isDirectory()) {
+        continue;
+      }
+    } catch {
+      continue;
+    }
+    const mcpPath = path.join(configDir, 'mcp_config.json');
+    if (globalMcpRealPath !== undefined) {
+      const candidateRealPath = await realpathIfExists(mcpPath);
+      if (candidateRealPath === globalMcpRealPath) {
+        continue;
+      }
+    }
+    candidatePaths.push({ id: entry, mcpPath });
+  }
+
+  return candidatePaths.map(({ id, mcpPath }) => ({
+    label: candidatePaths.length === 1
+      ? 'Antigravity MCP (T3 Code)'
+      : `Antigravity MCP (T3 Code ${id.slice(0, 8)})`,
+    path: mcpPath,
+    allowedRoot: homeDir,
+  }));
+};
+
+const detectAntigravity = async (
+  homeDir: string,
+  hasBinary: boolean,
+): Promise<DetectedAntigravity> => {
+  const homeGeminiConfigDir = path.join(homeDir, '.gemini', 'config');
+  const homeAntigravityDir = path.join(homeDir, '.gemini', 'antigravity');
+  const globalMcpPath = path.join(homeGeminiConfigDir, 'mcp_config.json');
+  const globalSkillsDir = path.join(homeGeminiConfigDir, 'skills');
+  const skillPath = path.join(globalSkillsDir, 'worklog', 'SKILL.md');
+
+  const [hasAntigravityDir, hasGlobalMcp, hasGlobalSkills, globalMcpRealPath] = await Promise.all([
+    pathExists(homeAntigravityDir),
+    pathExists(globalMcpPath),
+    pathExists(globalSkillsDir),
+    realpathIfRegularFile(globalMcpPath),
+  ]);
+
+  const t3Targets = await detectT3AntigravityMcpTargets(homeDir, globalMcpRealPath);
+  const detected = hasBinary || hasAntigravityDir || hasGlobalMcp || hasGlobalSkills || t3Targets.length > 0;
+  const mcpTargets: readonly DetectedMcpTarget[] = detected
+    ? [
+        {
+          label: 'Antigravity MCP (~/.gemini/config/mcp_config.json)',
+          path: globalMcpPath,
+          allowedRoot: homeDir,
+        },
+        ...t3Targets,
+      ]
+    : [];
+
+  return {
+    detected,
+    mcpTargets,
+    skillPath,
+  };
+};
+
 /** Deterministically detects Git, WorkLog binary, and supported AI coding tools. */
 export const detectEnvironment = async (runtime: InitRuntime): Promise<DetectedEnvironment> => {
   const findBinary = runtime.findBinary ?? defaultFindBinary;
   const platform = runtime.platform ?? process.platform;
-  const [git, worklogBin, cursorBin, claudeBin, copilotBin, geminiBin] = await Promise.all([
+  const [git, worklogBin, cursorBin, claudeBin, copilotBin, geminiBin, agyBin, antigravityBin] = await Promise.all([
     detectGit(runtime),
     findBinary('worklog', runtime.env),
     findBinary('cursor', runtime.env),
     findBinary('claude', runtime.env),
     findBinary('copilot', runtime.env),
     findBinary('gemini', runtime.env),
+    findBinary('agy', runtime.env),
+    findBinary('antigravity', runtime.env),
   ]);
 
   const baseDir = git.root ?? runtime.cwd;
-  const [cursor, claudeCode, copilot, copilotCli, gemini] = await Promise.all([
+  const [cursor, claudeCode, copilot, copilotCli, gemini, antigravity] = await Promise.all([
     detectCursor(runtime.homeDir, git.root, cursorBin !== null),
     detectClaudeCode(runtime.homeDir, git.root, claudeBin !== null),
     detectCopilot(runtime.homeDir, runtime.cwd, baseDir, git.inRepo, runtime.env, platform),
     detectCopilotCli(runtime.homeDir, runtime.cwd, runtime.env, copilotBin !== null),
     detectGemini(runtime.homeDir, git.root, geminiBin !== null),
+    detectAntigravity(runtime.homeDir, agyBin !== null || antigravityBin !== null),
   ]);
 
   return {
@@ -321,5 +425,6 @@ export const detectEnvironment = async (runtime: InitRuntime): Promise<DetectedE
     copilot,
     copilotCli,
     gemini,
+    antigravity,
   };
 };

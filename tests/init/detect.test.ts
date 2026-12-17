@@ -44,6 +44,100 @@ describe('detectEnvironment', () => {
     expect(detected.copilot.detected).toBe(false);
     expect(detected.copilotCli.detected).toBe(false);
     expect(detected.gemini.detected).toBe(false);
+    expect(detected.antigravity.detected).toBe(false);
+    expect(detected.antigravity.mcpTargets).toEqual([]);
+  });
+
+  it('detects Antigravity via ~/.gemini/antigravity, config files, agy binary, and T3 Code providers without false-positiving bare ~/.gemini', async () => {
+    const root = await makeTempDir();
+    const homeDir = path.join(root, 'home');
+    const cwd = path.join(root, 'workspace');
+    await Promise.all([fs.mkdir(path.join(homeDir, '.gemini'), { recursive: true }), fs.mkdir(cwd)]);
+    const noBinaries = async (): Promise<null> => null;
+
+    // Bare ~/.gemini belongs to Gemini CLI and must not falsely detect Antigravity.
+    const bareGemini = await detectEnvironment({ cwd, homeDir, env: { PATH: '' }, findBinary: noBinaries });
+    expect(bareGemini.gemini.detected).toBe(true);
+    expect(bareGemini.antigravity.detected).toBe(false);
+    expect(bareGemini.antigravity.mcpTargets).toEqual([]);
+
+    // ~/.gemini/antigravity detects Antigravity with the global MCP + skill targets.
+    await fs.mkdir(path.join(homeDir, '.gemini', 'antigravity'), { recursive: true });
+    const fromDir = await detectEnvironment({ cwd, homeDir, env: { PATH: '' }, findBinary: noBinaries });
+    expect(fromDir.antigravity).toEqual({
+      detected: true,
+      mcpTargets: [
+        {
+          label: 'Antigravity MCP (~/.gemini/config/mcp_config.json)',
+          path: path.join(homeDir, '.gemini', 'config', 'mcp_config.json'),
+          allowedRoot: homeDir,
+        },
+      ],
+      skillPath: path.join(homeDir, '.gemini', 'config', 'skills', 'worklog', 'SKILL.md'),
+    });
+
+    // T3 Code Antigravity provider configs are discovered alongside the global target.
+    const t3ConfigA = path.join(homeDir, '.t3', 'userdata', 'providers', 'antigravity', 'aaaa1111bbbb2222', 'config');
+    await fs.mkdir(t3ConfigA, { recursive: true });
+    const withOneT3 = await detectEnvironment({ cwd, homeDir, env: { PATH: '' }, findBinary: noBinaries });
+    expect(withOneT3.antigravity.mcpTargets).toHaveLength(2);
+    expect(withOneT3.antigravity.mcpTargets[1]).toEqual({
+      label: 'Antigravity MCP (T3 Code)',
+      path: path.join(t3ConfigA, 'mcp_config.json'),
+      allowedRoot: homeDir,
+    });
+
+    // Multiple T3 Code instances receive short-ID labels.
+    const t3ConfigB = path.join(homeDir, '.t3', 'userdata', 'providers', 'antigravity', 'cccc3333dddd4444', 'config');
+    await fs.mkdir(t3ConfigB, { recursive: true });
+    const withTwoT3 = await detectEnvironment({ cwd, homeDir, env: { PATH: '' }, findBinary: noBinaries });
+    expect(withTwoT3.antigravity.mcpTargets.map((t) => t.label)).toEqual([
+      'Antigravity MCP (~/.gemini/config/mcp_config.json)',
+      'Antigravity MCP (T3 Code aaaa1111)',
+      'Antigravity MCP (T3 Code cccc3333)',
+    ]);
+
+    // Binary detection via `agy` or `antigravity`, config files alone, and T3-only homes.
+    const emptyHome = path.join(root, 'empty-home');
+    await fs.mkdir(emptyHome);
+    for (const bin of ['agy', 'antigravity'] as const) {
+      const fromBinary = await detectEnvironment({
+        cwd,
+        homeDir: emptyHome,
+        env: { PATH: '' },
+        findBinary: async (name) => (name === bin ? `/usr/local/bin/${bin}` : null),
+      });
+      expect(fromBinary.antigravity.detected).toBe(true);
+      expect(fromBinary.antigravity.mcpTargets).toHaveLength(1);
+    }
+
+    const mcpOnlyHome = path.join(root, 'mcp-only-home');
+    await fs.mkdir(path.join(mcpOnlyHome, '.gemini', 'config'), { recursive: true });
+    await fs.writeFile(path.join(mcpOnlyHome, '.gemini', 'config', 'mcp_config.json'), '{}\n', 'utf8');
+    expect((await detectEnvironment({ cwd, homeDir: mcpOnlyHome, env: { PATH: '' }, findBinary: noBinaries })).antigravity.detected).toBe(true);
+
+    const skillsOnlyHome = path.join(root, 'skills-only-home');
+    await fs.mkdir(path.join(skillsOnlyHome, '.gemini', 'config', 'skills'), { recursive: true });
+    expect((await detectEnvironment({ cwd, homeDir: skillsOnlyHome, env: { PATH: '' }, findBinary: noBinaries })).antigravity.detected).toBe(true);
+
+    const t3OnlyHome = path.join(root, 't3-only-home');
+    await fs.mkdir(path.join(t3OnlyHome, '.t3', 'userdata', 'providers', 'antigravity', 'solo', 'config'), { recursive: true });
+    const t3Only = await detectEnvironment({ cwd, homeDir: t3OnlyHome, env: { PATH: '' }, findBinary: noBinaries });
+    expect(t3Only.antigravity.detected).toBe(true);
+    expect(t3Only.antigravity.mcpTargets).toHaveLength(2);
+
+    // Deduplicate T3 Code mcp_config.json if it symlinks to global ~/.gemini/config/mcp_config.json.
+    if (process.platform !== 'win32') {
+      const globalMcpPath = path.join(homeDir, '.gemini', 'config', 'mcp_config.json');
+      await fs.mkdir(path.dirname(globalMcpPath), { recursive: true });
+      await fs.writeFile(globalMcpPath, '{}\n', 'utf8');
+      await fs.symlink(globalMcpPath, path.join(t3ConfigB, 'mcp_config.json'));
+      const deduped = await detectEnvironment({ cwd, homeDir, env: { PATH: '' }, findBinary: noBinaries });
+      expect(deduped.antigravity.mcpTargets.map((t) => t.label)).toEqual([
+        'Antigravity MCP (~/.gemini/config/mcp_config.json)',
+        'Antigravity MCP (T3 Code)',
+      ]);
+    }
   });
 
   it('detects Copilot CLI via ~/.copilot, the copilot binary, or COPILOT_HOME', async () => {

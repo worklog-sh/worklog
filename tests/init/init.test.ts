@@ -463,4 +463,65 @@ describe('worklog init integration', () => {
     expect(degraded.steps.find((s) => s.category === 'hooks')?.status).toBe('warning');
     expect(degraded.steps.find((s) => s.category === 'mcp')?.status).toBe('already_configured');
   });
+
+  it('auto-wires Antigravity global MCP, T3 Code MCP, and SKILL.md idempotently and respects --dry-run', async () => {
+    const root = await makeTempDir();
+    const homeDir = path.join(root, 'home');
+    const workspaceDir = path.join(root, 'workspace');
+    const t3ConfigDir = path.join(homeDir, '.t3', 'userdata', 'providers', 'antigravity', 'inst1', 'config');
+    await Promise.all([
+      fs.mkdir(path.join(homeDir, '.gemini', 'antigravity'), { recursive: true }),
+      fs.mkdir(t3ConfigDir, { recursive: true }),
+      fs.mkdir(workspaceDir, { recursive: true }),
+    ]);
+
+    const globalMcpPath = path.join(homeDir, '.gemini', 'config', 'mcp_config.json');
+    const t3McpPath = path.join(t3ConfigDir, 'mcp_config.json');
+    const skillPath = path.join(homeDir, '.gemini', 'config', 'skills', 'worklog', 'SKILL.md');
+
+    // --dry-run plans Antigravity targets without writing any files.
+    const dryCtx = makeContext(workspaceDir, homeDir);
+    const dryRes = await runInitCommand(dryCtx.ctx, parsed({ 'dry-run': true }), {
+      isTty: false,
+      findBinary: async (name) => (name === 'worklog' ? '/usr/local/bin/worklog' : null),
+    });
+    expect(dryRes.detected.antigravity.detected).toBe(true);
+    expect(dryRes.steps.some((s) => s.path === globalMcpPath && s.status === 'wired')).toBe(true);
+    expect(dryRes.steps.some((s) => s.path === t3McpPath && s.status === 'wired')).toBe(true);
+    expect(dryRes.steps.some((s) => s.path === skillPath && s.status === 'wired')).toBe(true);
+    await expect(fs.access(globalMcpPath)).rejects.toThrow();
+    await expect(fs.access(t3McpPath)).rejects.toThrow();
+    await expect(fs.access(skillPath)).rejects.toThrow();
+
+    // First real run wires both MCP configs and the Antigravity skill.
+    const firstCtx = makeContext(workspaceDir, homeDir);
+    const first = await runInitCommand(firstCtx.ctx, parsed({ yes: true }), {
+      isTty: false,
+      findBinary: async (name) => (name === 'worklog' ? '/usr/local/bin/worklog' : null),
+    });
+    expect(first.steps.every((s) => s.status === 'wired')).toBe(true);
+    const beforeFiles = await Promise.all([
+      fs.readFile(globalMcpPath, 'utf8'),
+      fs.readFile(t3McpPath, 'utf8'),
+      fs.readFile(skillPath, 'utf8'),
+    ]);
+    expect(JSON.parse(beforeFiles[0])).toEqual({ mcpServers: { worklog: { command: 'worklog', args: ['mcp'] } } });
+    expect(JSON.parse(beforeFiles[1])).toEqual({ mcpServers: { worklog: { command: 'worklog', args: ['mcp'] } } });
+    expect(beforeFiles[2]).toMatch(/^---\nname: worklog\n/);
+    expect(beforeFiles[2]).toContain(SKILL_START_MARKER);
+
+    // Second run is 100% idempotent with zero byte diff.
+    const secondCtx = makeContext(workspaceDir, homeDir);
+    const second = await runInitCommand(secondCtx.ctx, parsed({ yes: true }), {
+      isTty: false,
+      findBinary: async (name) => (name === 'worklog' ? '/usr/local/bin/worklog' : null),
+    });
+    expect(second.steps.every((s) => s.status === 'already_configured')).toBe(true);
+    const afterFiles = await Promise.all([
+      fs.readFile(globalMcpPath, 'utf8'),
+      fs.readFile(t3McpPath, 'utf8'),
+      fs.readFile(skillPath, 'utf8'),
+    ]);
+    expect(afterFiles).toEqual(beforeFiles);
+  });
 });

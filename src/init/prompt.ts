@@ -38,7 +38,7 @@ export const buildAgentSetupPrompt = (
     '',
     '## 2. Add the WorkLog Agent Playbook to Your Rules File',
     '',
-    'Place the following instructions into your agent\'s rules/instructions file (for example: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `~/.copilot/skills/worklog/SKILL.md`, `.windsurfrules`, `.clinerules`, or your editor\'s custom instructions):',
+    'Place the following instructions into your agent\'s rules/instructions file (for example: `AGENTS.md`, `CLAUDE.md`, `.github/copilot-instructions.md`, `~/.copilot/skills/worklog/SKILL.md`, `~/.gemini/config/skills/worklog/SKILL.md`, `.windsurfrules`, `.clinerules`, or your editor\'s custom instructions):',
     '',
     '```markdown',
     skillBody.trim(),
