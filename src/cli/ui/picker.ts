@@ -1,6 +1,6 @@
-import { displayTitle, shortId } from '../../core/index.js';
+import { clip, displayTitle, shortId, singleLine } from '../../core/index.js';
 import type { Thread } from '../../storage/contracts.js';
-import { padEndVisible, type Theme } from './theme.js';
+import { padEndVisible, visibleLength, type Theme } from './theme.js';
 
 export type PickerInputStream = {
   readonly isTTY?: boolean;
@@ -25,6 +25,8 @@ const HIDE_CURSOR = '\x1b[?25l';
 const SHOW_CURSOR = '\x1b[?25h';
 const CLEAR_BELOW = '\x1b[J';
 const STATUS_COL_WIDTH = 13;
+const MIN_TITLE_BUDGET = 16;
+const MAX_BRANCH_CHARS = 28;
 
 const formatStatusCell = (thread: Thread, theme: Theme): string => {
   const dot = theme.glyphs.dot;
@@ -34,6 +36,11 @@ const formatStatusCell = (thread: Thread, theme: Theme): string => {
       ? theme.completed(`${dot} COMPLETED`)
       : theme.inProgress(`${dot} IN PROGRESS`);
   return padEndVisible(label, STATUS_COL_WIDTH);
+};
+
+const visualRowCount = (lines: readonly string[], columns: number): number => {
+  const width = Math.max(1, columns);
+  return lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(visibleLength(line) / width)), 0);
 };
 
 const renderPickerLines = (
@@ -49,16 +56,20 @@ const renderPickerLines = (
   const rows = threads.map((thread, index) => {
     const isFocused = index === selectedIndex;
     const isActive = thread.id === activeThreadId;
-    const pointer = isFocused ? theme.accentBold(g.pointer) : isActive ? theme.dim(g.pointer) : ' ';
+    const pointer = isFocused ? theme.accentBold(g.pointer) : ' ';
     const status = formatStatusCell(thread, theme);
-    const title = theme.highlightRedacted(displayTitle(thread));
-    const styledTitle = isFocused ? theme.accentBold(title) : title;
     const metaParts = [
       shortId(thread.id),
-      ...(thread.latestBranch ? [thread.latestBranch] : []),
+      ...(thread.latestBranch ? [clip(singleLine(thread.latestBranch), MAX_BRANCH_CHARS)] : []),
       ...(isActive ? ['active'] : []),
     ];
-    const meta = theme.dim(metaParts.join(sep));
+    const metaPlain = metaParts.join(sep);
+    // Reserve space for pointer, status column, separators, and metadata so rows fit on one line.
+    const fixedWidth = 2 + STATUS_COL_WIDTH + 1 + 2 + visibleLength(metaPlain);
+    const titleBudget = Math.max(MIN_TITLE_BUDGET, theme.columns - fixedWidth);
+    const title = theme.highlightRedacted(clip(displayTitle(thread), titleBudget));
+    const styledTitle = isFocused ? theme.accentBold(title) : title;
+    const meta = theme.dim(metaPlain);
     return `${pointer} ${status} ${styledTitle}  ${meta}`;
   });
   return [header, ...rows];
@@ -102,7 +113,7 @@ export const pickThread = async (
       stdout.write(`\x1b[${renderedLineCount}A\r${CLEAR_BELOW}`);
     }
     const lines = renderPickerLines(threads, selectedIndex, activeThreadId, theme);
-    renderedLineCount = lines.length;
+    renderedLineCount = visualRowCount(lines, theme.columns);
     stdout.write(`${lines.join('\n')}\n`);
   };
 

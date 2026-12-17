@@ -8,5 +8,5 @@ Fail-closed terminal styling, ANSI-safe layout helpers, interactive pickers, and
 
 **Rules**
 - Never emit ANSI codes or interactive prompts when `mcp`, `--json`, `--jsonl`, `WORKLOG_SOURCE=git-hook`, `CI`, `NO_COLOR`, `TERM=dumb`, `--no-color`, `--plain`, or non-TTY streams apply.
-- Never import from `src/storage/` or add heavy TUI runtime dependencies.
+- Never import SQLite or storage implementations (`src/storage/sqlite`, `src/storage/open`); type-only imports from `src/storage/contracts.js` are allowed. Never add heavy TUI runtime dependencies.
 - Keep `src/core/views/` completely ANSI-free; all terminal styling lives here.

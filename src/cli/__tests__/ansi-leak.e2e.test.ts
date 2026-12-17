@@ -218,7 +218,7 @@ describe('ANSI-leak & non-interactive E2E regression suite', () => {
 
   it('suppresses ANSI and decorative glyphs for NO_COLOR=1, CI=true, TERM=dumb, --no-color, --plain, and WORKLOG_SOURCE=git-hook', () => {
     const envCases: Array<{ readonly label: string; readonly args: readonly string[]; readonly env: Record<string, string | undefined> }> = [
-      { label: 'NO_COLOR=1', args: ['daily'], env: { NO_COLOR: '1' } },
+      { label: 'NO_COLOR=1 (beating FORCE_COLOR=1)', args: ['daily'], env: { NO_COLOR: '1', FORCE_COLOR: '1' } },
       { label: 'CI=true', args: ['daily'], env: { CI: 'true' } },
       { label: 'TERM=dumb', args: ['daily'], env: { TERM: 'dumb' } },
       { label: '--no-color with FORCE_COLOR=1', args: ['daily', '--no-color'], env: { FORCE_COLOR: '1' } },

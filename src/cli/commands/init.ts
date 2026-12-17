@@ -120,20 +120,31 @@ export const runInitCommand = async (
   );
   const isTty = asJson || ctx.uiFlags?.plain === true ? false : interactive;
 
+  const basePromptConfirm = runtimeOverrides.promptConfirm ?? defaultPromptConfirm;
+  let promptWaitMs = 0;
+  const timedPromptConfirm: NonNullable<InitRuntime['promptConfirm']> = async (question, plannedSteps) => {
+    const promptStarted = performance.now();
+    try {
+      return await basePromptConfirm(question, plannedSteps);
+    } finally {
+      promptWaitMs += performance.now() - promptStarted;
+    }
+  };
+
   const runtime: InitRuntime = {
     cwd: ctx.cwd,
     homeDir: ctx.homeDir,
     env: ctx.env,
     loadConfig: ctx.loadConfig,
     openApp: ctx.openApp,
-    promptConfirm: defaultPromptConfirm,
     ...runtimeOverrides,
+    promptConfirm: timedPromptConfirm,
     isTty,
   };
 
   const startedAt = performance.now();
   const result = await runInit(runtime, options);
-  const durationMs = performance.now() - startedAt;
+  const durationMs = Math.max(0, performance.now() - startedAt - promptWaitMs);
 
   if (asJson) {
     const payload = result.prompt !== undefined
