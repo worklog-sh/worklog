@@ -3,6 +3,8 @@ import { InvalidTransitionError, NotFoundError, normalizeProjectKey } from '../.
 import { CliError, UsageError } from '../errors.js';
 import { optionalText, resolveCliBranch, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';
+import { renderDoneConfirmation } from '../ui/index.js';
+import { themeForCommand } from './io.js';
 
 export const DONE_HELP = [
   'Usage: worklog done ["<note>"] [options]',
@@ -83,6 +85,11 @@ export const handler: CommandHandler = {
       }
       return completed;
     });
-    ctx.io.stdout(`[${result.thread.projectId}] Completed thread ${shortId(result.thread.id)}: ${displayTitle(result.thread)}`);
+    const theme = themeForCommand(ctx, 'done');
+    ctx.io.stdout(
+      theme.color
+        ? renderDoneConfirmation(result, theme)
+        : `[${result.thread.projectId}] Completed thread ${shortId(result.thread.id)}: ${displayTitle(result.thread)}`,
+    );
   },
 };

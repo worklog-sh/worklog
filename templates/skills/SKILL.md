@@ -8,6 +8,8 @@ description: Use WorkLog MCP tools or CLI to load prior context at session start
 WorkLog is a local, deterministic context memory layer for developers and coding agents. Each thread represents a single logical task or user story, decoupled from Git branches. Always track your task's exact `threadId` so concurrent sessions in the same repo never contaminate each other's thread.
 
 > **MCP first, CLI fallback:** When the `worklog` MCP server tools (`get_handoff`, `read_logs`, `start_thread`, `switch_thread`, `log_checkpoint`) are available, prefer them over shell commands to avoid unnecessary terminal prompts. Otherwise, run the equivalent `worklog` / `wl` CLI commands below.
+>
+> **Shell-agent output safety (non-MCP):** Pass `--json` or `--jsonl` whenever parsing CLI output programmatically, and set `NO_COLOR=1` if your tool runner allocates a pseudo-terminal (PTY).
 
 ## 1. Session Start (Load Context & Capture `threadId`)
 

@@ -1,5 +1,6 @@
 import type { ParseArgsConfig } from 'node:util';
 import type { AppContext, ConfigOverrides, WorkLogConfig } from '../core/index.js';
+import type { CliUiFlags, ThreadPickerIO } from './ui/index.js';
 
 export type CliIO = {
   stdout(line: string): void;
@@ -12,7 +13,12 @@ export type CliEnv = {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly homeDir: string;
   readonly io: CliIO;
+  readonly isStdoutTTY?: boolean;
   readonly isStderrTTY?: boolean;
+  readonly isStdinTTY?: boolean;
+  readonly columns?: number;
+  readonly uiFlags?: CliUiFlags;
+  readonly pickerIo?: ThreadPickerIO;
   readonly argv1?: string;
 };
 

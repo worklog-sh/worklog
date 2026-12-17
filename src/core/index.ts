@@ -40,6 +40,7 @@ export {
 export {
   createThreadService,
   displayTitle,
+  type StartThreadResult,
   type ThreadService,
 } from './thread-service.js';
 export {
@@ -105,6 +106,10 @@ export {
   buildHandoffView,
   buildReadView,
   buildRecapView,
+  clip,
+  estimateTokens,
+  formatAge,
+  formatTimestamp,
   inferProjectFromCwd,
   renderDailyMarkdown,
   renderJson,
@@ -115,11 +120,14 @@ export {
   shortId,
   singleLine,
   stripUnsafeChars,
+  type DailyView,
   type HandoffTarget,
   type ReadTextFile,
+  type ReadView,
   type RecapProjectGroup,
   type RecapQuery,
   type RecapThreadItem,
   type RecapView,
+  type ThreadView,
   type ViewStorage,
 } from './views/index.js';

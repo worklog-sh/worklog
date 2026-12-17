@@ -9,6 +9,7 @@ import {
   type ViewStorage,
 } from '../../core/index.js';
 import type { CommandHandler, ParsedArgs } from '../types.js';
+import { renderRecapStyled, type Theme } from '../ui/index.js';
 import {
   booleanOption,
   type CommandIO,
@@ -18,6 +19,7 @@ import {
   reportError,
   runWithStorage,
   stringOption,
+  themeForCommand,
   UsageError,
 } from './io.js';
 
@@ -86,18 +88,25 @@ const validateRecapOptions = (options: RecapOptions): void => {
   }
 };
 
-const executeRecap = async (storage: ViewStorage, options: RecapOptions, now: Date): Promise<string> => {
+const executeRecap = async (
+  storage: ViewStorage,
+  options: RecapOptions,
+  now: Date,
+  theme?: Theme,
+): Promise<string> => {
   validateRecapOptions(options);
   const days = options.days ?? RECAP_DEFAULT_DAYS;
   const view = await buildRecapView(storage, {
     days,
     ...(options.project === undefined ? {} : { project: options.project }),
   }, now);
-  return options.json === true
-    ? renderJson(view)
-    : options.jsonl === true
-      ? renderRecapJsonl(view)
-      : renderRecapMarkdown(view);
+  if (options.json === true) {
+    return renderJson(view);
+  }
+  if (options.jsonl === true) {
+    return renderRecapJsonl(view);
+  }
+  return theme?.color === true ? renderRecapStyled(view, theme) : renderRecapMarkdown(view);
 };
 
 export const parseRecapArgs = (argv: readonly string[]): RecapOptions => {
@@ -130,6 +139,10 @@ export const handler: CommandHandler = {
   async run(ctx, { values }) {
     const options = recapOptionsFromValues(values);
     validateRecapOptions(options);
-    await runWithStorage(ctx, values, (storage, now) => executeRecap(storage, options, now));
+    const theme = themeForCommand(ctx, 'recap', {
+      ...(options.json === true ? { json: true } : {}),
+      ...(options.jsonl === true ? { jsonl: true } : {}),
+    });
+    await runWithStorage(ctx, values, (storage, now) => executeRecap(storage, options, now, theme));
   },
 };

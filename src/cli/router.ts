@@ -12,7 +12,8 @@ import { StorageError, ValidationError } from '../storage/contracts.js';
 import { COMMANDS } from './commands/index.js';
 import { CliError, EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, UsageError } from './errors.js';
 import { globalHelp } from './help.js';
-import type { CliEnv, CommandContext, CommandEntry, CommandServices } from './types.js';
+import type { CliEnv, CommandContext, CommandEntry, CommandServices, ParsedArgs } from './types.js';
+import { createTheme, extractGlobalUiFlags, type Theme } from './ui/index.js';
 import { cliVersion } from './version.js';
 
 /** Planned commands; they never fall through to `wl "<note>"`. */
@@ -36,7 +37,27 @@ const isParseArgsError = (error: unknown): error is Error & { code: string } => 
     && typeof error.code === 'string' && error.code.startsWith('ERR_PARSE_ARGS');
 };
 
-const emitCliTelemetry = (commandName: string, ctx: CommandContext): void => {
+const stderrNoticeTheme = (
+  commandName: string,
+  ctx: CommandContext,
+  structured: { readonly json?: boolean; readonly jsonl?: boolean },
+): Theme => {
+  return createTheme({
+    command: commandName,
+    stream: { isTTY: ctx.isStderrTTY === true },
+    env: ctx.env,
+    ...(ctx.uiFlags === undefined ? {} : { flags: ctx.uiFlags }),
+    ...(ctx.columns === undefined ? {} : { columns: ctx.columns }),
+    ...(structured.json === true ? { json: true } : {}),
+    ...(structured.jsonl === true ? { jsonl: true } : {}),
+  });
+};
+
+const emitCliTelemetry = (
+  commandName: string,
+  ctx: CommandContext,
+  stderrTheme: Theme,
+): void => {
   // MCP emits startup telemetry in runMcpCommand instead of waiting for server exit.
   if (commandName === 'mcp') {
     return;
@@ -47,14 +68,18 @@ const emitCliTelemetry = (commandName: string, ctx: CommandContext): void => {
       homeDir: ctx.homeDir,
       cwd: ctx.cwd,
       cliVersion: cliVersion(),
-      writeStderr: ctx.io.stderr,
+      writeStderr: (line) => ctx.io.stderr(stderrTheme.color ? stderrTheme.dim(line) : line),
     });
   } catch {
     // Telemetry is best-effort and must never fail a CLI command.
   }
 };
 
-const emitCliUpdateNotice = (commandName: string, ctx: CommandContext): void => {
+const emitCliUpdateNotice = (
+  commandName: string,
+  ctx: CommandContext,
+  stderrTheme: Theme,
+): void => {
   if (commandName === 'mcp') {
     return;
   }
@@ -72,7 +97,8 @@ const emitCliUpdateNotice = (commandName: string, ctx: CommandContext): void => 
       stderr: {
         write: (chunk: Uint8Array | string): boolean => {
           const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
-          ctx.io.stderr(text.replace(/\r?\n$/, ''));
+          const line = text.replace(/\r?\n$/, '');
+          ctx.io.stderr(stderrTheme.color ? stderrTheme.dim(line) : line);
           return true;
         },
       },
@@ -111,8 +137,13 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
     return EXIT_OK;
   }
   await handler.run(ctx, parsed);
-  emitCliTelemetry(entry.name, ctx);
-  emitCliUpdateNotice(entry.name, ctx);
+  const parsedValues: ParsedArgs['values'] = parsed.values;
+  const stderrTheme = stderrNoticeTheme(entry.name, ctx, {
+    json: parsedValues.json === true,
+    jsonl: parsedValues.jsonl === true,
+  });
+  emitCliTelemetry(entry.name, ctx, stderrTheme);
+  emitCliUpdateNotice(entry.name, ctx, stderrTheme);
   return EXIT_OK;
 };
 
@@ -129,7 +160,14 @@ const dispatch = async (ctx: CommandContext, commands: readonly CommandEntry[]):
   const [first, ...rest] = argv;
 
   if (first === undefined || HELP_FLAGS.has(first) || (first === 'help' && rest.length === 0)) {
-    io.stdout(globalHelp(commands));
+    const helpTheme = createTheme({
+      command: 'help',
+      stream: { isTTY: ctx.isStdoutTTY === true },
+      env: ctx.env,
+      ...(ctx.uiFlags === undefined ? {} : { flags: ctx.uiFlags }),
+      ...(ctx.columns === undefined ? {} : { columns: ctx.columns }),
+    });
+    io.stdout(globalHelp(commands, helpTheme, cliVersion()));
     return EXIT_OK;
   }
   if (first === 'help') {
@@ -193,13 +231,18 @@ const reportError = (error: unknown, env: CliEnv): number => {
 
 /** Runs one CLI invocation and returns the exit code; never throws. */
 export const runCli = async (env: CliEnv, options: RunCliOptions = {}): Promise<number> => {
+  const extracted = extractGlobalUiFlags(env.argv);
+  const mergedFlags = { ...env.uiFlags, ...extracted.flags };
   const services: CommandServices = {
     loadConfig: options.services?.loadConfig
       ?? ((overrides) => loadConfig({ env: env.env, homeDir: env.homeDir, cwd: env.cwd, overrides })),
     openApp: options.services?.openApp ?? openApp,
   };
   try {
-    return await dispatch({ ...env, ...services }, options.commands ?? COMMANDS);
+    return await dispatch(
+      { ...env, argv: extracted.argv, uiFlags: mergedFlags, ...services },
+      options.commands ?? COMMANDS,
+    );
   } catch (error) {
     return reportError(error, env);
   }

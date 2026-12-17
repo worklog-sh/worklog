@@ -9,6 +9,8 @@ import {
 } from '../../init/index.js';
 import { optionalText } from '../project.js';
 import type { CommandContext, CommandHandler, ParsedArgs } from '../types.js';
+import { renderInitStyled } from '../ui/index.js';
+import { canPromptInContext, themeForCommand } from './io.js';
 
 export const INIT_HELP = [
   'Usage: worklog init [options]',
@@ -113,7 +115,21 @@ export const runInitCommand = async (
 ): Promise<InitResult> => {
   const options = toInitOptions(args.values);
   const asJson = args.values.json === true;
-  const isTty = runtimeOverrides.isTty ?? (process.stdin.isTTY === true && process.stderr.isTTY === true);
+  const interactive = runtimeOverrides.isTty ?? (
+    canPromptInContext(ctx, 'init', { json: asJson }) && ctx.isStderrTTY === true
+  );
+  const isTty = asJson || ctx.uiFlags?.plain === true ? false : interactive;
+
+  const basePromptConfirm = runtimeOverrides.promptConfirm ?? defaultPromptConfirm;
+  let promptWaitMs = 0;
+  const timedPromptConfirm: NonNullable<InitRuntime['promptConfirm']> = async (question, plannedSteps) => {
+    const promptStarted = performance.now();
+    try {
+      return await basePromptConfirm(question, plannedSteps);
+    } finally {
+      promptWaitMs += performance.now() - promptStarted;
+    }
+  };
 
   const runtime: InitRuntime = {
     cwd: ctx.cwd,
@@ -121,12 +137,14 @@ export const runInitCommand = async (
     env: ctx.env,
     loadConfig: ctx.loadConfig,
     openApp: ctx.openApp,
-    promptConfirm: defaultPromptConfirm,
     ...runtimeOverrides,
-    isTty: asJson ? false : isTty,
+    promptConfirm: timedPromptConfirm,
+    isTty,
   };
 
+  const startedAt = performance.now();
   const result = await runInit(runtime, options);
+  const durationMs = Math.max(0, performance.now() - startedAt - promptWaitMs);
 
   if (asJson) {
     const payload = result.prompt !== undefined
@@ -134,7 +152,8 @@ export const runInitCommand = async (
       : result;
     ctx.io.stdout(JSON.stringify(payload, null, 2));
   } else {
-    ctx.io.stdout(formatInitSummary(result));
+    const theme = themeForCommand(ctx, 'init', { json: asJson });
+    ctx.io.stdout(theme.color ? renderInitStyled(result, durationMs, theme) : formatInitSummary(result));
   }
 
   return result;

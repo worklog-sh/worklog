@@ -3,6 +3,7 @@ import type { ViewStorage } from '../../core/index.js';
 import { NotFoundError, ValidationError } from '../../storage/contracts.js';
 import { EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, UsageError } from '../errors.js';
 import type { CommandContext, ParsedArgs } from '../types.js';
+import { canPromptInteractively, createTheme, type Theme } from '../ui/index.js';
 
 export { EXIT_OK, EXIT_USAGE, UsageError };
 export const EXIT_NOT_FOUND = EXIT_RUNTIME;
@@ -106,3 +107,37 @@ export const reportError = (error: unknown, io: CommandIO): number => {
 };
 
 export const nowFrom = (io: CommandIO): Date => (io.now ?? (() => new Date()))();
+
+/** Builds the stdout Theme for a CLI command from its CommandContext. */
+export const themeForCommand = (
+  ctx: Pick<CommandContext, 'env' | 'isStdoutTTY' | 'columns' | 'uiFlags'>,
+  command: string,
+  structured: { readonly json?: boolean; readonly jsonl?: boolean } = {},
+): Theme => {
+  return createTheme({
+    command,
+    stream: { isTTY: ctx.isStdoutTTY === true },
+    env: ctx.env,
+    ...(ctx.uiFlags === undefined ? {} : { flags: ctx.uiFlags }),
+    ...(ctx.columns === undefined ? {} : { columns: ctx.columns }),
+    ...(structured.json === true ? { json: true } : {}),
+    ...(structured.jsonl === true ? { jsonl: true } : {}),
+  });
+};
+
+/** Evaluates whether interactive stdin prompts (pickers, confirmations) are safe in this context. */
+export const canPromptInContext = (
+  ctx: Pick<CommandContext, 'env' | 'isStdinTTY' | 'isStdoutTTY' | 'uiFlags'>,
+  command: string,
+  structured: { readonly json?: boolean; readonly jsonl?: boolean } = {},
+): boolean => {
+  return canPromptInteractively({
+    command,
+    env: ctx.env,
+    stdin: { isTTY: ctx.isStdinTTY === true },
+    stdout: { isTTY: ctx.isStdoutTTY === true },
+    ...(ctx.uiFlags === undefined ? {} : { flags: ctx.uiFlags }),
+    ...(structured.json === true ? { json: true } : {}),
+    ...(structured.jsonl === true ? { jsonl: true } : {}),
+  });
+};

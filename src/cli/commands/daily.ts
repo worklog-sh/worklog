@@ -1,5 +1,6 @@
 import { buildDailyView, renderDailyMarkdown, renderJson, type ViewStorage } from '../../core/index.js';
 import type { CommandHandler, ParsedArgs } from '../types.js';
+import { renderDailyStyled, type Theme } from '../ui/index.js';
 import {
   booleanOption,
   type CommandIO,
@@ -9,6 +10,7 @@ import {
   reportError,
   runWithStorage,
   stringOption,
+  themeForCommand,
 } from './io.js';
 
 export type DailyOptions = { project?: string; json?: boolean };
@@ -39,9 +41,17 @@ const dailyOptionsFromValues = (values: ParsedArgs['values']): DailyOptions => {
   };
 };
 
-const executeDaily = async (storage: ViewStorage, options: DailyOptions, now: Date): Promise<string> => {
+const executeDaily = async (
+  storage: ViewStorage,
+  options: DailyOptions,
+  now: Date,
+  theme?: Theme,
+): Promise<string> => {
   const view = await buildDailyView(storage, options.project === undefined ? {} : { project: options.project }, now);
-  return options.json === true ? renderJson(view) : renderDailyMarkdown(view, now);
+  if (options.json === true) {
+    return renderJson(view);
+  }
+  return theme?.color === true ? renderDailyStyled(view, now, theme) : renderDailyMarkdown(view, now);
 };
 
 export const parseDailyArgs = (argv: readonly string[]): DailyOptions => {
@@ -73,6 +83,7 @@ export const handler: CommandHandler = {
   allowPositionals: false,
   async run(ctx, { values }) {
     const options = dailyOptionsFromValues(values);
-    await runWithStorage(ctx, values, (storage, now) => executeDaily(storage, options, now));
+    const theme = themeForCommand(ctx, 'daily', { ...(options.json === true ? { json: true } : {}) });
+    await runWithStorage(ctx, values, (storage, now) => executeDaily(storage, options, now, theme));
   },
 };

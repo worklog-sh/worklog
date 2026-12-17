@@ -9,6 +9,8 @@ import type { RecordCheckpointResult } from '../../storage/contracts.js';
 import { CliError, UsageError } from '../errors.js';
 import { optionalText, resolveCliBranch, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';
+import { renderAddConfirmation } from '../ui/index.js';
+import { themeForCommand } from './io.js';
 
 export const SUMMARY_PREVIEW_LENGTH = 72;
 
@@ -31,11 +33,15 @@ export const ADD_HELP = [
   'Use "wl -- <note>" when the note starts with a command name or a dash.',
 ].join('\n');
 
-export const formatConfirmation = (result: RecordCheckpointResult): string => {
-  const oneLine = singleLine(result.checkpoint.summary);
-  const preview = oneLine.length > SUMMARY_PREVIEW_LENGTH
+const summarizePreview = (summary: string): string => {
+  const oneLine = singleLine(summary);
+  return oneLine.length > SUMMARY_PREVIEW_LENGTH
     ? `${oneLine.slice(0, SUMMARY_PREVIEW_LENGTH - 3).trimEnd()}...`
     : oneLine;
+};
+
+export const formatConfirmation = (result: RecordCheckpointResult): string => {
+  const preview = summarizePreview(result.checkpoint.summary);
   const suffix = result.threadCreated ? ' (new thread)' : result.reopened ? ' (reopened)' : '';
   return `[${result.thread.projectId}] (${result.thread.status}) Logged checkpoint: ${preview}${suffix}`;
 };
@@ -109,6 +115,11 @@ export const handler: CommandHandler = {
         throw error;
       }
     });
-    ctx.io.stdout(formatConfirmation(result));
+    const theme = themeForCommand(ctx, 'add');
+    ctx.io.stdout(
+      theme.color
+        ? renderAddConfirmation(result, summarizePreview(result.checkpoint.summary), theme)
+        : formatConfirmation(result),
+    );
   },
 };
