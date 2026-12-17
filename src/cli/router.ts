@@ -1,5 +1,13 @@
 import { parseArgs } from 'node:util';
-import { ConfigError, closestMatch, loadConfig, openApp, recordCliTelemetry } from '../core/index.js';
+import {
+  ConfigError,
+  checkAndNotifyUpdate,
+  closestMatch,
+  loadConfig,
+  openApp,
+  readPackageMeta,
+  recordCliTelemetry,
+} from '../core/index.js';
 import { StorageError, ValidationError } from '../storage/contracts.js';
 import { COMMANDS } from './commands/index.js';
 import { CliError, EXIT_OK, EXIT_RUNTIME, EXIT_USAGE, UsageError } from './errors.js';
@@ -45,6 +53,35 @@ const emitCliTelemetry = (commandName: string, ctx: CommandContext): void => {
   }
 };
 
+const emitCliUpdateNotice = (commandName: string, ctx: CommandContext): void => {
+  if (commandName === 'mcp') {
+    return;
+  }
+  try {
+    const config = ctx.loadConfig();
+    const pkg = readPackageMeta();
+    checkAndNotifyUpdate({
+      command: commandName,
+      currentVersion: pkg.version,
+      packageName: pkg.name,
+      ...(config.updateCheckEnabled === undefined ? {} : { updateCheckEnabled: config.updateCheckEnabled }),
+      env: ctx.env,
+      homeDir: ctx.homeDir,
+      isStderrTTY: ctx.isStderrTTY ?? false,
+      stderr: {
+        write: (chunk: Uint8Array | string): boolean => {
+          const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+          ctx.io.stderr(text.replace(/\r?\n$/, ''));
+          return true;
+        },
+      },
+      ...(ctx.argv1 === undefined ? {} : { argv1: ctx.argv1 }),
+    });
+  } catch {
+    // Update checks are best-effort and must never fail a CLI command.
+  }
+};
+
 const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: CommandContext): Promise<number> => {
   const handler = await entry.load();
   let parsed;
@@ -74,6 +111,7 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
   }
   await handler.run(ctx, parsed);
   emitCliTelemetry(entry.name, ctx);
+  emitCliUpdateNotice(entry.name, ctx);
   return EXIT_OK;
 };
 

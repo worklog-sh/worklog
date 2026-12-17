@@ -12,6 +12,8 @@ For each setting, the first one found wins: CLI flag, then environment variable,
 | Project when not in Git | `defaultProject` | `WORKLOG_DEFAULT_PROJECT` | | folder name |
 | Days before completed work is archived | `archiveAfterDays` (1–3650) | `WORKLOG_ARCHIVE_AFTER_DAYS` | | `14` |
 | Anonymous telemetry | `telemetryEnabled` | `WORKLOG_TELEMETRY` (`1`/`0`) | | `true` |
+| Background update checks | `updateCheckEnabled` | `NO_UPDATE_NOTIFIER` / `WORKLOG_NO_UPDATE_NOTIFIER` | | `true` |
+| MCP update metadata hint | `mcpUpdateNotice` | | | `true` |
 | Hide secrets | `redact` (only `true`) | | | `true` |
 
 - `DO_NOT_TRACK=1` or `WORKLOG_NO_TELEMETRY=1` always turns telemetry off.

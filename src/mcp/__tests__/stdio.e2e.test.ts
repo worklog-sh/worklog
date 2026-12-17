@@ -28,7 +28,7 @@ const envRecord = (overrides: Record<string, string>): Record<string, string> =>
       base[key] = value;
     }
   }
-  return { ...base, ...overrides };
+  return { ...base, NO_UPDATE_NOTIFIER: '1', ...overrides };
 };
 
 describe('MCP server stdio E2E', () => {

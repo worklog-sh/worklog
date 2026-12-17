@@ -82,6 +82,17 @@ Run `worklog <command> --help` for full flags (including `--json` / `--jsonl` ou
 - **Always-on secret redaction:** API keys, bearer tokens, private keys, credentials in URLs, private IPs, internal hostnames, and emails are redacted locally before anything is written.
 - **Transparent opt-out telemetry:** Anonymous CLI command counts only (command name, CLI version, OS, arch, Node version—never repo names, paths, branches, or notes; disabled on `worklog mcp`). Opt out anytime with `worklog telemetry off` or `DO_NOT_TRACK=1`.
 
+### Update Checks
+
+At most once every 24 hours, interactive CLI runs and `worklog mcp` sessions may check
+`https://registry.npmjs.org/@worklog-sh/worklog/latest` in a detached background process:
+
+- **Zero WorkLog telemetry sent:** Only a plain GET request—no repo names, project names, paths, or usage data.
+- **How updates appear:**
+  - Interactive CLI: one line on `stderr` at most once every 24 hours per newer version (never on piped/non-TTY runs).
+  - MCP (`worklog mcp`): one optional `updateAvailable` metadata object per release on the first eligible tool call (`read_logs`, `start_thread`, or `switch_thread`), with `0` bytes written to `stderr`.
+- **Opt out anytime:** Set `NO_UPDATE_NOTIFIER=1`, `DO_NOT_TRACK=1`, `"updateCheckEnabled": false` (disables both), or `"mcpUpdateNotice": false` (MCP only) in `~/.worklogrc`.
+
 ---
 
 ## Manual Setup & Configuration
@@ -157,6 +168,8 @@ Set `WORKLOG_SKIP_HOOKS=1` to bypass passive hooks for a single Git command.
 | `defaultProject` | `WORKLOG_DEFAULT_PROJECT` | Inferred from Git root / folder |
 | `archiveAfterDays` | `WORKLOG_ARCHIVE_AFTER_DAYS` | `14` |
 | `telemetryEnabled` | `WORKLOG_TELEMETRY` | `true` (`DO_NOT_TRACK=1` disables) |
+| `updateCheckEnabled` | `NO_UPDATE_NOTIFIER` / `WORKLOG_NO_UPDATE_NOTIFIER` | `true` (`DO_NOT_TRACK=1` / `CI` disable) |
+| `mcpUpdateNotice` | — | `true` (disables MCP update hint & startup check when `false`) |
 
 </details>
 

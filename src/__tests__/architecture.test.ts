@@ -102,6 +102,7 @@ describe('architecture', () => {
   it('hardcodes no URLs or tokens in production sources or package.json', () => {
     const PUBLIC_URL_FILES = new Set([
       'src/core/telemetry/constants.ts',
+      'src/core/updates/types.ts',
       'src/cli/commands/feedback.ts',
       'src/cli/commands/cloud.ts',
     ]);

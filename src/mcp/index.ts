@@ -1,7 +1,13 @@
 import os from 'node:os';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { createThreadService, loadConfig, openApp } from '../core/index.js';
-import type { AppContext, ThreadService, WorkLogConfig } from '../core/index.js';
+import {
+  createMcpUpdateNotifier,
+  createThreadService,
+  loadConfig,
+  openApp,
+  readPackageMeta,
+} from '../core/index.js';
+import type { AppContext, McpUpdateNotifier, ThreadService, WorkLogConfig } from '../core/index.js';
 import type { StorageAdapter } from '../storage/contracts.js';
 import { createDebugLogger } from './errors.js';
 import { createMcpServer } from './server.js';
@@ -55,6 +61,8 @@ export type StartMcpServerOptions = {
   readonly env?: Readonly<Record<string, string | undefined>>;
   readonly homeDir?: string;
   readonly now?: () => Date;
+  readonly argv1?: string;
+  readonly updateNotifier?: McpUpdateNotifier;
 };
 
 /** Starts the WorkLog MCP server over stdio and resolves once shut down cleanly. */
@@ -70,12 +78,27 @@ export const startMcpServer = async (options: StartMcpServerOptions = {}): Promi
   const storage = options.storage ?? (ownedApp = await openApp(config)).storage;
   const threads = options.threads ?? ownedApp?.threads ?? createThreadService({ storage });
 
+  const pkg = readPackageMeta();
+  const nowFn = options.now;
+  const updateNotifier = options.updateNotifier ?? createMcpUpdateNotifier({
+    currentVersion: pkg.version,
+    packageName: pkg.name,
+    ...(config.updateCheckEnabled === undefined ? {} : { updateCheckEnabled: config.updateCheckEnabled }),
+    ...(config.mcpUpdateNotice === undefined ? {} : { mcpUpdateNotice: config.mcpUpdateNotice }),
+    env,
+    homeDir,
+    ...(nowFn === undefined ? {} : { now: () => nowFn().getTime() }),
+    ...(options.argv1 === undefined ? {} : { argv1: options.argv1 }),
+  });
+  updateNotifier.triggerBackgroundRefresh();
+
   const server = createMcpServer({
     config,
     storage,
     threads,
     cwd,
     debug,
+    updateNotifier,
     ...(options.now === undefined ? {} : { now: options.now }),
   });
 

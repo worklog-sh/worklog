@@ -19,6 +19,8 @@ type Layer = {
   defaultProject?: string;
   archiveAfterDays?: number;
   telemetryEnabled?: boolean;
+  updateCheckEnabled?: boolean;
+  mcpUpdateNotice?: boolean;
 };
 
 const MEMORY_DB_PATH = ':memory:';
@@ -147,6 +149,18 @@ const parseRc = (raw: unknown, label: string, homeDir: string): Layer => {
         }
         layer.telemetryEnabled = value;
         break;
+      case 'updateCheckEnabled':
+        if (typeof value !== 'boolean') {
+          throw new ConfigError(`${label}: "updateCheckEnabled" must be true or false.`, label, key);
+        }
+        layer.updateCheckEnabled = value;
+        break;
+      case 'mcpUpdateNotice':
+        if (typeof value !== 'boolean') {
+          throw new ConfigError(`${label}: "mcpUpdateNotice" must be true or false.`, label, key);
+        }
+        layer.mcpUpdateNotice = value;
+        break;
       case 'redact':
         if (value === false) {
           throw new ConfigError(`${label}: "redact" cannot be false; redaction is always on.`, label, key);
@@ -242,6 +256,8 @@ export const loadConfig = (options: LoadConfigOptions): WorkLogConfig => {
     ...(merged.defaultProject === undefined ? {} : { defaultProject: merged.defaultProject }),
     archiveAfterDays: merged.archiveAfterDays ?? DEFAULT_ARCHIVE_AFTER_DAYS,
     telemetryEnabled: optedOut ? false : (merged.telemetryEnabled ?? true),
+    updateCheckEnabled: merged.updateCheckEnabled ?? true,
+    mcpUpdateNotice: merged.mcpUpdateNotice ?? true,
     redact: true,
   };
 };
