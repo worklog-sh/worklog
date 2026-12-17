@@ -29,7 +29,7 @@ npx @worklog-sh/worklog init
   <img src="assets/demo-init.gif" alt="One-command WorkLog setup wiring local SQLite, MCP servers, and agent skills" width="700" />
 </p>
 
-Run `worklog init` inside any project directory. It sets up your local database (`~/.worklog/log.db`), removes any legacy WorkLog Git hook blocks, and automatically wires **Claude Code**, **Cursor**, **GitHub Copilot** (VS Code & CLI), and **Gemini CLI** without overwriting existing configs.
+Run `worklog init` inside any project directory. It sets up your local database (`~/.worklog/log.db`), removes any legacy WorkLog Git hook blocks, and automatically wires **Claude Code**, **Cursor**, **GitHub Copilot** (VS Code & CLI), **Gemini CLI**, and **Antigravity** without overwriting existing configs.
 
 ---
 
@@ -38,7 +38,7 @@ Run `worklog init` inside any project directory. It sets up your local database 
 Switch between Claude Code, Cursor, Copilot, or your terminal without re-explaining what you were doing.
 
 <p align="center">
-  <img src="assets/demo-mcp.gif" alt="Autonomous cross-agent handoff between Claude Code and Cursor IDE via WorkLog MCP" width="700" />
+  <img src="assets/demo-mcp.gif" alt="Cross-agent handoff across Claude Code, terminal (wl), and Cursor IDE via WorkLog MCP" width="700" />
 </p>
 
 - **Agents log context via MCP with explicit `threadId`** — every `log_checkpoint` call targets a specific thread (`start_thread` / `read_logs` / `get_handoff`), so parallel terminals or agents sharing a repo never contaminate each other's thread.
