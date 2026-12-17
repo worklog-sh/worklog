@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
   mergeUpdateCache,
@@ -147,6 +148,7 @@ const maybeSpawnRefreshWorker = (options: {
     timeoutMs: WORKER_TIMEOUT_MS,
   };
   const child = spawn(process.execPath, [workerPath, JSON.stringify(payload)], {
+    cwd: os.tmpdir(),
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
