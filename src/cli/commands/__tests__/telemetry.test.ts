@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '../../../core/index.js';
 import type { CommandContext } from '../../types.js';
 import { UsageError } from '../io.js';
-import { runTelemetryCommand } from '../telemetry.js';
+import { TELEMETRY_HELP, runTelemetryCommand } from '../telemetry.js';
 
 const tempDirs: string[] = [];
 const makeContext = (env: Record<string, string | undefined> = {}) => {
@@ -71,7 +71,7 @@ describe('worklog telemetry command', () => {
     expect(out.at(-1)).toContain('WORKLOG_TELEMETRY');
   });
 
-  it('reports CI auto-opt-out in status and on output', () => {
+  it('reports CI auto-opt-out in status, on output, and help text', () => {
     const { ctx, out } = makeContext({ CI: 'true' });
 
     runTelemetryCommand(ctx, []);
@@ -79,6 +79,9 @@ describe('worklog telemetry command', () => {
 
     runTelemetryCommand(ctx, ['on']);
     expect(out.at(-1)).toContain('disabled in CI');
+
+    expect(TELEMETRY_HELP).toContain('CI=true');
+    expect(TELEMETRY_HELP).toContain('GITHUB_ACTIONS=true');
   });
 
   it('rejects unknown actions with UsageError', () => {

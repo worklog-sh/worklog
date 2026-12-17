@@ -80,7 +80,7 @@ Run `worklog <command> --help` for full flags (including `--json` / `--jsonl` ou
 
 - **100% local, zero LLMs:** WorkLog never imports an LLM SDK or calls a model API. Everything is stored locally in `~/.worklog/log.db`.
 - **Always-on secret redaction:** API keys, bearer tokens, private keys, credentials in URLs, private IPs, internal hostnames, and emails are redacted locally before anything is written.
-- **Transparent opt-out telemetry:** Anonymous CLI command counts only (command name, CLI version, OS, arch, Node version—never repo names, paths, branches, or notes; disabled on `worklog mcp`). Opt out anytime with `worklog telemetry off` or `DO_NOT_TRACK=1`.
+- **Transparent opt-out telemetry:** Anonymous CLI command counts only (command name, CLI version, OS, arch, Node version—never repo names, paths, branches, notes, or user IDs; `worklog mcp` emits one silent startup ping with zero `stdout`/`stderr` output). Automatically disabled in CI (`CI` / `GITHUB_ACTIONS`); opt out anytime with `worklog telemetry off` or `DO_NOT_TRACK=1`.
 
 ### Update Checks
 
@@ -161,7 +161,7 @@ WorkLog no longer installs Git hooks. Re-running `worklog init` automatically re
 | `dbPath` | `WORKLOG_DB_PATH` | `~/.worklog/log.db` |
 | `defaultProject` | `WORKLOG_DEFAULT_PROJECT` | Inferred from Git root / folder |
 | `archiveAfterDays` | `WORKLOG_ARCHIVE_AFTER_DAYS` | `14` |
-| `telemetryEnabled` | `WORKLOG_TELEMETRY` | `true` (`DO_NOT_TRACK=1` disables) |
+| `telemetryEnabled` | `WORKLOG_TELEMETRY` | `true` (`DO_NOT_TRACK=1` / `CI` / `GITHUB_ACTIONS` disable) |
 | `updateCheckEnabled` | `NO_UPDATE_NOTIFIER` / `WORKLOG_NO_UPDATE_NOTIFIER` | `true` (`DO_NOT_TRACK=1` / `CI` disable) |
 | `mcpUpdateNotice` | — | `true` (disables MCP update hint & startup check when `false`) |
 

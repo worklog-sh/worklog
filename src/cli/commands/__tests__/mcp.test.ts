@@ -1,6 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppContext, WorkLogConfig } from '../../../core/index.js';
-import { createThreadService } from '../../../core/index.js';
+import { createThreadService, noticeMarkerPath } from '../../../core/index.js';
 import { InMemoryStorageAdapter } from '../../../storage/memory-adapter.js';
 import type { CommandContext } from '../../types.js';
 import { UsageError } from '../io.js';
@@ -13,10 +16,24 @@ const BASE_CONFIG: WorkLogConfig = {
   redact: true,
 };
 
+const tempDirs: string[] = [];
+const makeTempDir = (): string => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-mcp-test-'));
+  tempDirs.push(dir);
+  return dir;
+};
+
+afterEach(() => {
+  for (const dir of tempDirs.splice(0)) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 const makeContext = (
   config: WorkLogConfig = BASE_CONFIG,
   env: Record<string, string | undefined> = { WORKLOG_DEBUG: '0' },
 ) => {
+  const homeDir = makeTempDir();
   const storage = new InMemoryStorageAdapter();
   const threads = createThreadService({ storage });
   const close = vi.fn(async () => {});
@@ -34,9 +51,9 @@ const makeContext = (
   const stderr: string[] = [];
   const ctx: CommandContext = {
     argv: ['mcp'],
-    cwd: '/tmp/worklog-mcp-test',
+    cwd: homeDir,
     env,
-    homeDir: '/tmp/worklog-home',
+    homeDir,
     io: {
       stdout: (line) => stdout.push(line),
       stderr: (line) => stderr.push(line),
@@ -102,6 +119,23 @@ describe('worklog mcp command', () => {
       expect(body.command).toBe('mcp');
       expect(stdout).toEqual([]);
       expect(stderr).toEqual([]);
+      expect(fs.existsSync(noticeMarkerPath(ctx.homeDir))).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('does not emit mcp telemetry when openApp fails', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const { ctx, openApp } = makeContext(
+        { ...BASE_CONFIG, telemetryEnabled: true },
+        { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' },
+      );
+      openApp.mockRejectedValueOnce(new Error('db open failure'));
+
+      await expect(runMcpCommand(ctx, { values: {}, positionals: [] }, vi.fn())).rejects.toThrow('db open failure');
+      expect(fetchSpy).not.toHaveBeenCalled();
     } finally {
       fetchSpy.mockRestore();
     }
@@ -114,7 +148,9 @@ describe('worklog mcp command', () => {
         [{ ...BASE_CONFIG, telemetryEnabled: false }, { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
         [{ ...BASE_CONFIG, telemetryEnabled: true }, { DO_NOT_TRACK: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
         [{ ...BASE_CONFIG, telemetryEnabled: true }, { WORKLOG_NO_TELEMETRY: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
+        [{ ...BASE_CONFIG, telemetryEnabled: true }, { WORKLOG_TELEMETRY: '0', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
         [{ ...BASE_CONFIG, telemetryEnabled: true }, { CI: 'true', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
+        [{ ...BASE_CONFIG, telemetryEnabled: true }, { GITHUB_ACTIONS: 'true', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' }],
       ];
 
       for (const [config, env] of optedOutCases) {

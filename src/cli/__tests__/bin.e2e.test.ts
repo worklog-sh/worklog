@@ -403,10 +403,12 @@ describe('dist/bin.js', () => {
       expect(afterOff).toMatchObject({ code: 0, stderr: '' });
       expect(fs.existsSync(noticeMarkerPath(rcOffHome))).toBe(false);
 
-      const ciHome = makeTempHome();
-      const ciRun = await runBinAsync(ciHome, ['daily'], { ...telemetryEnv, CI: 'true' });
-      expect(ciRun).toMatchObject({ code: 0, stderr: '' });
-      expect(fs.existsSync(noticeMarkerPath(ciHome))).toBe(false);
+      for (const ciEnv of [{ CI: 'true' }, { CI: '1' }, { GITHUB_ACTIONS: 'true' }]) {
+        const ciHome = makeTempHome();
+        const ciRun = await runBinAsync(ciHome, ['daily'], { ...telemetryEnv, ...ciEnv });
+        expect(ciRun).toMatchObject({ code: 0, stderr: '' });
+        expect(fs.existsSync(noticeMarkerPath(ciHome))).toBe(false);
+      }
 
       // 4. `worklog mcp` in a fresh HOME: zero notice, zero marker file, emits one silent startup ping.
       const mcpHome = makeTempHome();
