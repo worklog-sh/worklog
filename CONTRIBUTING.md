@@ -4,7 +4,7 @@ Thanks for helping improve WorkLog! WorkLog is an open-source, local-first, zero
 
 ## Before You Start
 
-- Read [AGENTS.md](AGENTS.md) for the non-negotiable architectural rules (zero LLM calls, storage isolation via `StorageAdapter`, always-on local redaction, privacy-first telemetry, and `<200ms` exit-0 Git hooks).
+- Read [AGENTS.md](AGENTS.md) for the non-negotiable architectural rules (zero LLM calls, storage isolation via `StorageAdapter`, explicit MCP `threadId` targeting, always-on local redaction, and privacy-first telemetry).
 - Read [CODE_STANDARDS.md](CODE_STANDARDS.md) for TypeScript, naming, testing, and documentation conventions.
 - For large features or architecture changes, open a [GitHub Discussion](https://github.com/worklog-sh/worklog/discussions) or issue first so we can align before you write code.
 
