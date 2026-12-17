@@ -9,6 +9,7 @@ import {
   type ViewStorage,
 } from '../../core/index.js';
 import type { CommandHandler, ParsedArgs } from '../types.js';
+import { renderHandoffStyled, type Theme } from '../ui/index.js';
 import {
   booleanOption,
   type CommandIO,
@@ -19,6 +20,7 @@ import {
   reportError,
   runWithStorage,
   stringOption,
+  themeForCommand,
   UsageError,
 } from './io.js';
 
@@ -79,6 +81,7 @@ const executeHandoff = async (
   target: HandoffTarget,
   options: HandoffOptions,
   now: Date,
+  theme?: Theme,
 ): Promise<string> => {
   const view = await buildHandoffView(
     storage,
@@ -86,7 +89,10 @@ const executeHandoff = async (
     options.limit === undefined ? {} : { limit: options.limit },
     now,
   );
-  return options.json === true ? renderJson(view) : view.markdown;
+  if (options.json === true) {
+    return renderJson(view);
+  }
+  return theme?.color === true ? renderHandoffStyled(view.markdown, theme) : view.markdown;
 };
 
 export const parseHandoffArgs = (argv: readonly string[]): HandoffOptions => {
@@ -120,6 +126,7 @@ export const handler: CommandHandler = {
   async run(ctx, { values }) {
     const options = handoffOptionsFromValues(values);
     const target = targetFor(options, ctx.cwd);
-    await runWithStorage(ctx, values, (storage, now) => executeHandoff(storage, target, options, now));
+    const theme = themeForCommand(ctx, 'handoff', { ...(options.json === true ? { json: true } : {}) });
+    await runWithStorage(ctx, values, (storage, now) => executeHandoff(storage, target, options, now, theme));
   },
 };

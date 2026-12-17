@@ -4,6 +4,7 @@ The `worklog` and `wl` commands. This folder reads the command line, calls core,
 
 - `router.ts` picks the command and turns errors into exit codes
 - `commands/` has one file per command, listed in `commands/index.ts`
+- `ui/` holds fail-closed terminal styling, ANSI-safe width helpers, pickers, and TTY renderers
 - `project.ts` works out the project from `--project`, Git, `defaultProject`, or the folder name
 - `browser.ts` opens URLs in the default browser with headless and error fallbacks
 - `help.ts`, `version.ts`, `errors.ts`, `types.ts` are small helpers

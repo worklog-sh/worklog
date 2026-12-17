@@ -2,6 +2,8 @@ import { displayTitle } from '../../core/index.js';
 import { UsageError } from '../errors.js';
 import { optionalText, resolveCliBranch, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';
+import { renderStartConfirmation } from '../ui/index.js';
+import { themeForCommand } from './io.js';
 
 export const START_HELP = [
   'Usage: worklog start "<title>" [options]',
@@ -56,6 +58,11 @@ export const handler: CommandHandler = {
         ...(branch === undefined ? {} : { branch }),
       });
     });
-    ctx.io.stdout(`[${result.thread.projectId}] Started thread ${result.thread.id}: ${displayTitle(result.thread)}`);
+    const theme = themeForCommand(ctx, 'start');
+    ctx.io.stdout(
+      theme.color
+        ? renderStartConfirmation(result, theme)
+        : `[${result.thread.projectId}] Started thread ${result.thread.id}: ${displayTitle(result.thread)}`,
+    );
   },
 };

@@ -3,6 +3,7 @@ import type { AppContext } from '../../core/app.js';
 import type { WorkLogConfig } from '../../core/config/index.js';
 import { createThreadService } from '../../core/thread-service.js';
 import { runCli, type RunCliOptions } from '../router.js';
+import type { CliEnv } from '../types.js';
 
 export const TEST_CONFIG: WorkLogConfig = {
   dbPath: ':memory:',
@@ -10,6 +11,11 @@ export const TEST_CONFIG: WorkLogConfig = {
   telemetryEnabled: false,
   redact: true,
 };
+
+type HarnessRunOptions = RunCliOptions & Partial<Pick<
+  CliEnv,
+  'cwd' | 'env' | 'isStdoutTTY' | 'isStderrTTY' | 'isStdinTTY' | 'columns' | 'pickerIo'
+>>;
 
 /** Runs the CLI in-process against one shared memory adapter. */
 export const createHarness = (config: WorkLogConfig = TEST_CONFIG) => {
@@ -28,7 +34,7 @@ export const createHarness = (config: WorkLogConfig = TEST_CONFIG) => {
 
   const run = async (
     argv: readonly string[],
-    options: RunCliOptions & { cwd?: string; env?: Readonly<Record<string, string | undefined>> } = {},
+    options: HarnessRunOptions = {},
   ) => {
     const stdout: string[] = [];
     const stderr: string[] = [];
@@ -39,6 +45,11 @@ export const createHarness = (config: WorkLogConfig = TEST_CONFIG) => {
         env: options.env ?? {},
         homeDir: process.cwd(),
         io: { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
+        ...(options.isStdoutTTY === undefined ? {} : { isStdoutTTY: options.isStdoutTTY }),
+        ...(options.isStderrTTY === undefined ? {} : { isStderrTTY: options.isStderrTTY }),
+        ...(options.isStdinTTY === undefined ? {} : { isStdinTTY: options.isStdinTTY }),
+        ...(options.columns === undefined ? {} : { columns: options.columns }),
+        ...(options.pickerIo === undefined ? {} : { pickerIo: options.pickerIo }),
       },
       { ...options, services: { loadConfig: () => config, openApp, ...options.services } },
     );

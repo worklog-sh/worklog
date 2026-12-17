@@ -38,6 +38,9 @@ describe('templates', () => {
     expect(content).toContain('wl done');
     expect(content).toContain('worklog add');
     expect(content).toContain('git checkout');
+    expect(content).toContain('--json');
+    expect(content).toContain('--jsonl');
+    expect(content).toContain('NO_COLOR=1');
 
     // Must not claim passive Git hooks capture commits or merges.
     expect(content).not.toMatch(/post-commit|post-merge|post-checkout|Git hooks/i);

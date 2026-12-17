@@ -11,6 +11,7 @@ import {
   type ViewStorage,
 } from '../../core/index.js';
 import type { CommandHandler, ParsedArgs } from '../types.js';
+import { renderReadStyled, type Theme } from '../ui/index.js';
 import {
   booleanOption,
   type CommandIO,
@@ -21,6 +22,7 @@ import {
   reportError,
   runWithStorage,
   stringOption,
+  themeForCommand,
   UsageError,
 } from './io.js';
 
@@ -94,7 +96,12 @@ const validateReadOptions = (options: ReadOptions): void => {
   }
 };
 
-const executeRead = async (storage: ViewStorage, options: ReadOptions, now: Date): Promise<string> => {
+const executeRead = async (
+  storage: ViewStorage,
+  options: ReadOptions,
+  now: Date,
+  theme?: Theme,
+): Promise<string> => {
   validateReadOptions(options);
   const statuses = options.active === true
     ? OPEN_STATUSES
@@ -105,7 +112,13 @@ const executeRead = async (storage: ViewStorage, options: ReadOptions, now: Date
     ...(options.limit === undefined ? {} : { limit: options.limit }),
     includeArchived: options.includeArchived === true,
   }, now);
-  return options.json === true ? renderJson(view) : options.jsonl === true ? renderJsonl(view) : renderReadMarkdown(view);
+  if (options.json === true) {
+    return renderJson(view);
+  }
+  if (options.jsonl === true) {
+    return renderJsonl(view);
+  }
+  return theme?.color === true ? renderReadStyled(view, theme) : renderReadMarkdown(view);
 };
 
 export const parseReadArgs = (argv: readonly string[]): ReadOptions => {
@@ -138,6 +151,10 @@ export const handler: CommandHandler = {
   async run(ctx, { values }) {
     const options = readOptionsFromValues(values);
     validateReadOptions(options);
-    await runWithStorage(ctx, values, (storage, now) => executeRead(storage, options, now));
+    const theme = themeForCommand(ctx, 'read', {
+      ...(options.json === true ? { json: true } : {}),
+      ...(options.jsonl === true ? { jsonl: true } : {}),
+    });
+    await runWithStorage(ctx, values, (storage, now) => executeRead(storage, options, now, theme));
   },
 };

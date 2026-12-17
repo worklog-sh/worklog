@@ -87,6 +87,7 @@ describe('architecture', () => {
     const forbiddenByLayer: Record<string, Set<string>> = {
       core: new Set(['cli', 'mcp', 'hooks']),
       storage: new Set(['core', 'cli', 'mcp', 'hooks']),
+      mcp: new Set(['cli']),
     };
 
     const offenders = Object.entries(forbiddenByLayer).flatMap(([layer, forbidden]) => {

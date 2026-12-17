@@ -3,6 +3,8 @@ import type { Thread } from '../../storage/contracts.js';
 import { UsageError } from '../errors.js';
 import { optionalText, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';
+import { pickThread, renderUseConfirmation, renderUseListStyled } from '../ui/index.js';
+import { canPromptInContext, themeForCommand } from './io.js';
 
 export const USE_HELP = [
   'Usage: worklog use [<query>] [options]',
@@ -44,13 +46,45 @@ export const handler: CommandHandler = {
         ...(config.defaultProject === undefined ? {} : { defaultProject: config.defaultProject }),
       });
 
+      const theme = themeForCommand(ctx, 'use');
+
       if (query === '') {
         const listed = await app.threads.listOpenThreads({
           project: target.project,
           ...(target.remoteUrl === undefined ? {} : { remoteUrl: target.remoteUrl }),
         });
         if (listed === null || listed.threads.length === 0) {
-          ctx.io.stdout(`No open threads for project "${listed?.project.id ?? target.project}". Start one with: wl start "<title>"`);
+          const projectId = listed?.project.id ?? target.project;
+          ctx.io.stdout(
+            theme.color
+              ? theme.dim(`No open threads for ${projectId}. Start one with: wl start "<title>"`)
+              : `No open threads for project "${projectId}". Start one with: wl start "<title>"`,
+          );
+          return;
+        }
+
+        if (canPromptInContext(ctx, 'use')) {
+          const selected = await pickThread(listed.threads, listed.activeThreadId, theme, ctx.pickerIo);
+          if (selected === null) {
+            return;
+          }
+          const switched = await app.threads.switchThread({
+            query: selected.id,
+            project: target.project,
+            ...(target.remoteUrl === undefined ? {} : { remoteUrl: target.remoteUrl }),
+          });
+          if (switched.kind === 'switched') {
+            ctx.io.stdout(
+              theme.color
+                ? renderUseConfirmation(switched.project.id, switched.thread, theme)
+                : `[${switched.project.id}] Active thread -> ${shortId(switched.thread.id)}: ${displayTitle(switched.thread)}`,
+            );
+          }
+          return;
+        }
+
+        if (theme.color) {
+          ctx.io.stdout(renderUseListStyled(listed.threads, listed.activeThreadId, listed.project.id, theme));
           return;
         }
         const lines = listed.threads.map((thread) => formatThreadLine(thread, listed.activeThreadId));
@@ -65,7 +99,11 @@ export const handler: CommandHandler = {
       });
 
       if (switched.kind === 'switched') {
-        ctx.io.stdout(`[${switched.project.id}] Active thread -> ${shortId(switched.thread.id)}: ${displayTitle(switched.thread)}`);
+        ctx.io.stdout(
+          theme.color
+            ? renderUseConfirmation(switched.project.id, switched.thread, theme)
+            : `[${switched.project.id}] Active thread -> ${shortId(switched.thread.id)}: ${displayTitle(switched.thread)}`,
+        );
         return;
       }
 
