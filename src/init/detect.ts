@@ -293,6 +293,18 @@ const detectGemini = async (
   };
 };
 
+const realpathIfRegularFile = async (targetPath: string): Promise<string | undefined> => {
+  try {
+    const stat = await fs.lstat(targetPath);
+    if (!stat.isFile()) {
+      return undefined;
+    }
+    return await fs.realpath(targetPath);
+  } catch {
+    return undefined;
+  }
+};
+
 const realpathIfExists = async (targetPath: string): Promise<string | undefined> => {
   try {
     return await fs.realpath(targetPath);
@@ -318,7 +330,7 @@ const detectT3AntigravityMcpTargets = async (
     const configDir = path.join(providersDir, entry, 'config');
     try {
       const stat = await fs.lstat(configDir);
-      if (!stat.isDirectory() || stat.isSymbolicLink()) {
+      if (!stat.isDirectory()) {
         continue;
       }
     } catch {
@@ -357,7 +369,7 @@ const detectAntigravity = async (
     pathExists(homeAntigravityDir),
     pathExists(globalMcpPath),
     pathExists(globalSkillsDir),
-    realpathIfExists(globalMcpPath),
+    realpathIfRegularFile(globalMcpPath),
   ]);
 
   const t3Targets = await detectT3AntigravityMcpTargets(homeDir, globalMcpRealPath);

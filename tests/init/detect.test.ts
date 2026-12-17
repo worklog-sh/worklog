@@ -97,17 +97,34 @@ describe('detectEnvironment', () => {
       'Antigravity MCP (T3 Code cccc3333)',
     ]);
 
-    // Binary detection via `agy` works even in an empty home directory.
+    // Binary detection via `agy` or `antigravity`, config files alone, and T3-only homes.
     const emptyHome = path.join(root, 'empty-home');
     await fs.mkdir(emptyHome);
-    const fromBinary = await detectEnvironment({
-      cwd,
-      homeDir: emptyHome,
-      env: { PATH: '' },
-      findBinary: async (name) => (name === 'agy' ? '/usr/local/bin/agy' : null),
-    });
-    expect(fromBinary.antigravity.detected).toBe(true);
-    expect(fromBinary.antigravity.mcpTargets).toHaveLength(1);
+    for (const bin of ['agy', 'antigravity'] as const) {
+      const fromBinary = await detectEnvironment({
+        cwd,
+        homeDir: emptyHome,
+        env: { PATH: '' },
+        findBinary: async (name) => (name === bin ? `/usr/local/bin/${bin}` : null),
+      });
+      expect(fromBinary.antigravity.detected).toBe(true);
+      expect(fromBinary.antigravity.mcpTargets).toHaveLength(1);
+    }
+
+    const mcpOnlyHome = path.join(root, 'mcp-only-home');
+    await fs.mkdir(path.join(mcpOnlyHome, '.gemini', 'config'), { recursive: true });
+    await fs.writeFile(path.join(mcpOnlyHome, '.gemini', 'config', 'mcp_config.json'), '{}\n', 'utf8');
+    expect((await detectEnvironment({ cwd, homeDir: mcpOnlyHome, env: { PATH: '' }, findBinary: noBinaries })).antigravity.detected).toBe(true);
+
+    const skillsOnlyHome = path.join(root, 'skills-only-home');
+    await fs.mkdir(path.join(skillsOnlyHome, '.gemini', 'config', 'skills'), { recursive: true });
+    expect((await detectEnvironment({ cwd, homeDir: skillsOnlyHome, env: { PATH: '' }, findBinary: noBinaries })).antigravity.detected).toBe(true);
+
+    const t3OnlyHome = path.join(root, 't3-only-home');
+    await fs.mkdir(path.join(t3OnlyHome, '.t3', 'userdata', 'providers', 'antigravity', 'solo', 'config'), { recursive: true });
+    const t3Only = await detectEnvironment({ cwd, homeDir: t3OnlyHome, env: { PATH: '' }, findBinary: noBinaries });
+    expect(t3Only.antigravity.detected).toBe(true);
+    expect(t3Only.antigravity.mcpTargets).toHaveLength(2);
 
     // Deduplicate T3 Code mcp_config.json if it symlinks to global ~/.gemini/config/mcp_config.json.
     if (process.platform !== 'win32') {
