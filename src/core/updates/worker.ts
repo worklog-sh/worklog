@@ -54,7 +54,7 @@ export const buildRegistryUrl = (registryBaseUrl: string, packageName: string): 
   } catch {
     return null;
   }
-  if (parsed.username !== '' || parsed.password !== '') {
+  if (parsed.username !== '' || parsed.password !== '' || parsed.search !== '' || parsed.hash !== '') {
     return null;
   }
   const allowedHttp = parsed.protocol === 'http:' && LOCAL_HTTP_HOSTS.has(parsed.hostname);
@@ -131,24 +131,23 @@ export const runUpdateWorker = async (
     const fetchFn = options.fetchImpl ?? fetch;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), payload.timeoutMs);
-    let response: Response;
+    let text: string | null;
     try {
-      response = await fetchFn(targetUrl, {
+      const response = await fetchFn(targetUrl, {
         method: 'GET',
         redirect: 'error',
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       });
+      if (!response.ok) {
+        await response.body?.cancel();
+        return;
+      }
+      text = await readBodyWithLimit(response, MAX_RESPONSE_BYTES);
     } finally {
       clearTimeout(timer);
     }
 
-    if (!response.ok) {
-      await response.body?.cancel();
-      return;
-    }
-
-    const text = await readBodyWithLimit(response, MAX_RESPONSE_BYTES);
     if (text === null) {
       return;
     }

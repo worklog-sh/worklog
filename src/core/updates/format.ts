@@ -19,12 +19,15 @@ export const detectInstallContext = (
     return 'npx';
   }
   const pnpmHome = env.PNPM_HOME?.trim();
-  const normalizedPnpmHome = pnpmHome ? pnpmHome.replace(/\\/g, '/') : '';
+  const normalizedPnpmHome = pnpmHome ? pnpmHome.replace(/\\/g, '/').replace(/\/+$/, '') : '';
+  const matchesPnpmHome =
+    normalizedPnpmHome !== '' &&
+    (normalizedPath === normalizedPnpmHome || normalizedPath.startsWith(`${normalizedPnpmHome}/`));
   if (
     normalizedPath.includes('/pnpm/') ||
     normalizedPath.includes('/.pnpm/') ||
     normalizedPath.includes('/pnpm-global/') ||
-    (normalizedPnpmHome !== '' && normalizedPath.startsWith(normalizedPnpmHome)) ||
+    matchesPnpmHome ||
     userAgent.startsWith('pnpm/')
   ) {
     return 'pnpm';

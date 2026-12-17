@@ -1,4 +1,5 @@
-const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
+const SEMVER_RE =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][0-9A-Za-z-]*))*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
 const PACKAGE_NAME_RE = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 const DIGITS_RE = /^\d+$/;
 
@@ -29,9 +30,6 @@ const parseSemver = (value: unknown): ParsedSemver | null => {
 
   const rawPre = match[4];
   const prerelease = rawPre === undefined ? [] : rawPre.split('.');
-  if (prerelease.some((part) => part.length === 0)) {
-    return null;
-  }
   return { major, minor, patch, prerelease };
 };
 
@@ -39,8 +37,9 @@ const compareIdentifiers = (left: string, right: string): number => {
   const leftNumeric = DIGITS_RE.test(left);
   const rightNumeric = DIGITS_RE.test(right);
   if (leftNumeric && rightNumeric) {
-    const diff = Number(left) - Number(right);
-    return diff === 0 ? 0 : diff > 0 ? 1 : -1;
+    const leftNum = BigInt(left);
+    const rightNum = BigInt(right);
+    return leftNum === rightNum ? 0 : leftNum > rightNum ? 1 : -1;
   }
   if (leftNumeric !== rightNumeric) {
     return leftNumeric ? -1 : 1;

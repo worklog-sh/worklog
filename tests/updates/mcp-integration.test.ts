@@ -228,7 +228,11 @@ describe('updates/mcp-integration (dist/bin.js mcp)', () => {
 
   afterEach(() => {
     for (const dir of tempDirs.splice(0)) {
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      try {
+        fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+      } catch {
+        // Ignore transient Windows handle locks from recently exited child processes.
+      }
     }
   });
 

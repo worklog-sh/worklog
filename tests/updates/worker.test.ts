@@ -105,6 +105,8 @@ describe('updates/worker', () => {
     expect(buildRegistryUrl('http://example.com', 'worklog')).toBeNull();
     expect(buildRegistryUrl('file:///etc/passwd', 'worklog')).toBeNull();
     expect(buildRegistryUrl('https://user:pass@registry.npmjs.org', 'worklog')).toBeNull();
+    expect(buildRegistryUrl('https://registry.npmjs.org?foo=bar', 'worklog')).toBeNull();
+    expect(buildRegistryUrl('https://registry.npmjs.org#frag', 'worklog')).toBeNull();
     expect(buildRegistryUrl('https://registry.npmjs.org', '../bad')).toBeNull();
   });
 
@@ -155,9 +157,10 @@ describe('updates/worker', () => {
     }
   });
 
-  it('exits 0 silently on 500, invalid JSON, ANSI-tainted version, >256 KB body, redirect, timeout, and non-localhost http', async () => {
-    let mode: '500' | 'bad-json' | 'ansi' | 'oversized' | 'redirect' | 'timeout' = '500';
+  it('exits 0 silently on 500, invalid JSON, ANSI-tainted version, >256 KB body, redirect, header/body timeout, and non-localhost http', async () => {
+    let mode: '500' | 'bad-json' | 'ansi' | 'oversized' | 'redirect' | 'timeout' | 'body-stall' = '500';
     let delayedTimer: NodeJS.Timeout | undefined;
+    const stalledResponses: http.ServerResponse[] = [];
     const server = await startServer((_req, res) => {
       if (mode === '500') {
         res.writeHead(500);
@@ -186,6 +189,12 @@ describe('updates/worker', () => {
         res.end();
         return;
       }
+      if (mode === 'body-stall') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.write('{"version":');
+        stalledResponses.push(res);
+        return;
+      }
       delayedTimer = setTimeout(() => {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ version: '0.1.1' }));
@@ -193,14 +202,14 @@ describe('updates/worker', () => {
     });
 
     try {
-      for (const nextMode of ['500', 'bad-json', 'ansi', 'oversized', 'redirect', 'timeout'] as const) {
+      for (const nextMode of ['500', 'bad-json', 'ansi', 'oversized', 'redirect', 'timeout', 'body-stall'] as const) {
         mode = nextMode;
         const cachePath = makeCachePath();
         const result = await runWorkerProcess({
           packageName: 'worklog',
           registryBaseUrl: server.baseUrl,
           cachePath,
-          timeoutMs: nextMode === 'timeout' ? 150 : 2_500,
+          timeoutMs: nextMode === 'timeout' || nextMode === 'body-stall' ? 150 : 2_500,
         });
         expect(result.status).toBe(0);
         expect(result.stdout).toBe('');
@@ -228,6 +237,9 @@ describe('updates/worker', () => {
     } finally {
       if (delayedTimer !== undefined) {
         clearTimeout(delayedTimer);
+      }
+      for (const res of stalledResponses) {
+        res.destroy();
       }
       await server.close();
     }
