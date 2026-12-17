@@ -208,5 +208,31 @@ describe('updates/cache', () => {
     mergeUpdateCache(cappedPath, () => ({ lastCheckedAt: clock2, lastAttemptAt: clock2, latestVersion: '0.1.1' }));
     clock2 += MCP_RECHECK_INTERVAL_MS;
     expect(capped.consumeHintForTool('read_logs')).toBeNull();
+
+    // Stale cache with an already-notified 0.1.1 stays pending so an in-flight worker updating to 0.1.2 can surface.
+    const stalePath = path.join(tempDir, 'mcp-stale-renotify.json');
+    let clock3 = 1_700_000_000_000;
+    mergeUpdateCache(stalePath, () => ({
+      lastCheckedAt: clock3 - CHECK_INTERVAL_MS - 1_000,
+      lastAttemptAt: clock3,
+      latestVersion: '0.1.1',
+      lastMcpNotifiedAt: clock3 - 60_000,
+      lastMcpNotifiedVersion: '0.1.1',
+    }));
+    const staleNotifier = createMcpUpdateNotifier({
+      currentVersion: '0.1.0',
+      packageName: '@worklog-sh/worklog',
+      env: { WORKLOG_UPDATE_CACHE_PATH: stalePath },
+      homeDir: tempDir,
+      now: () => clock3,
+    });
+    expect(staleNotifier.consumeHintForTool('read_logs')).toBeNull();
+    mergeUpdateCache(stalePath, () => ({
+      lastCheckedAt: clock3,
+      lastAttemptAt: clock3,
+      latestVersion: '0.1.2',
+    }));
+    clock3 += MCP_RECHECK_INTERVAL_MS;
+    expect(staleNotifier.consumeHintForTool('read_logs')).toMatchObject({ current: '0.1.0', latest: '0.1.2' });
   });
 });

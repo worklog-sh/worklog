@@ -268,11 +268,11 @@ export const createMcpUpdateNotifier = (ctx: McpUpdateContext): McpUpdateNotifie
               env,
             });
           }
-          sessionState = 'done';
-          return null;
-        }
-
-        if (cache.lastCheckedAt !== null && now - cache.lastCheckedAt < CHECK_INTERVAL_MS) {
+          if (cache.lastCheckedAt !== null && now - cache.lastCheckedAt < CHECK_INTERVAL_MS) {
+            sessionState = 'done';
+            return null;
+          }
+        } else if (cache.lastCheckedAt !== null && now - cache.lastCheckedAt < CHECK_INTERVAL_MS) {
           sessionState = 'done';
           return null;
         }

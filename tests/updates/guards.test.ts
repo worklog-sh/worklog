@@ -69,6 +69,8 @@ describe('updates/guards', () => {
     expect(detectInstallContext('C:\\Users\\dev\\_npx\\1234\\worklog.js', {})).toBe('npx');
     expect(detectInstallContext('/usr/local/bin/worklog', { npm_command: 'exec' })).toBe('npx');
     expect(detectInstallContext('/Users/dev/Library/pnpm/global/5/node_modules/.bin/worklog', {})).toBe('pnpm');
+    expect(detectInstallContext('/opt/pnpm-home/worklog', { PNPM_HOME: '/opt/pnpm-home' })).toBe('pnpm');
+    expect(detectInstallContext('/opt/pnpm-home-other/worklog', { PNPM_HOME: '/opt/pnpm-home' })).toBe('npm');
     expect(detectInstallContext('/usr/local/bin/worklog', { npm_config_user_agent: 'pnpm/9.0.0' })).toBe('pnpm');
     expect(detectInstallContext('/Users/dev/.bun/install/global/node_modules/.bin/worklog', {})).toBe('bun');
     expect(detectInstallContext('/usr/local/bin/worklog', { npm_config_user_agent: 'bun/1.1.0' })).toBe('bun');

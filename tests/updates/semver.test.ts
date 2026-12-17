@@ -18,6 +18,7 @@ describe('updates/semver', () => {
     expect(isNewerVersion('0.1.1-beta', '0.1.1-alpha')).toBe(true);
     expect(isNewerVersion('0.1.1-alpha.1', '0.1.1-alpha')).toBe(true);
     expect(isNewerVersion('0.1.1-alpha', '0.1.1-1')).toBe(true);
+    expect(isNewerVersion('0.1.1-9007199254740993', '0.1.1-9007199254740992')).toBe(true);
 
     // Equal, older, and build-metadata-only differences return false.
     expect(isNewerVersion('0.1.1', '0.1.1')).toBe(false);
@@ -39,6 +40,12 @@ describe('updates/semver', () => {
       '0.1.1; echo hi',
       '0.1.1-',
       '0.1.1-alpha..1',
+      '01.0.0',
+      '1.02.0',
+      '1.0.0-01',
+      '1.0.0+.',
+      '1.0.0+a..b',
+      '1.0.0+a.',
       `0.1.1-${'a'.repeat(MAX_VERSION_LENGTH)}`,
       null,
       123,
