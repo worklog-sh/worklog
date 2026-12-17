@@ -218,14 +218,18 @@ describe('MCP server (in-memory)', () => {
     expect(await storage.listCheckpoints({ threadId: threadB.threadId })).toHaveLength(0);
     expect((await storage.getActiveThread('repo'))?.id).toBe(threadB.threadId);
 
-    // start_thread with setActive: false creates Thread C without overwriting active_thread_id.
+    // start_thread with setActive: false creates Thread C (with initial checkpoint) without overwriting active_thread_id.
     const threadC = await startThread(client, {
       title: 'Session C: Background cleanup',
       project: 'repo',
+      note: 'Started background cleanup',
+      nextStep: 'Verify orphaned temp files',
       setActive: false,
     });
     expect(threadC.active).toBe(false);
+    expect(threadC.checkpointId).toBeTruthy();
     expect((await storage.getActiveThread('repo'))?.id).toBe(threadB.threadId);
+    expect(await storage.listCheckpoints({ threadId: threadC.threadId })).toHaveLength(1);
 
     // Completing Thread A via explicit threadId completes A cleanly without clearing B's active pointer.
     const completeA = await client.callTool({

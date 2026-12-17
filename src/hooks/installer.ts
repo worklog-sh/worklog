@@ -188,7 +188,7 @@ export const uninstallHooks = async (
 ): Promise<UninstallHooksResult> => {
   const hooks = options.hooks ?? LEGACY_HOOKS;
   const dryRun = options.dryRun === true;
-  const { hooksDir, isTrackedHooksPath } = await resolveHooksDir(repoPath);
+  const { hooksDir, isTrackedHooksPath } = options.resolved ?? await resolveHooksDir(repoPath);
 
   if (isTrackedHooksPath) {
     return {

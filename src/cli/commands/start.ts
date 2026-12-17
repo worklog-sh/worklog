@@ -1,4 +1,4 @@
-import { displayTitle, shortId } from '../../core/index.js';
+import { displayTitle } from '../../core/index.js';
 import { UsageError } from '../errors.js';
 import { optionalText, resolveCliBranch, resolveCliProject, withApp } from '../project.js';
 import type { CommandHandler } from '../types.js';
@@ -56,6 +56,6 @@ export const handler: CommandHandler = {
         ...(branch === undefined ? {} : { branch }),
       });
     });
-    ctx.io.stdout(`[${result.thread.projectId}] Started thread ${shortId(result.thread.id)}: ${displayTitle(result.thread)}`);
+    ctx.io.stdout(`[${result.thread.projectId}] Started thread ${result.thread.id}: ${displayTitle(result.thread)}`);
   },
 };

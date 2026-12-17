@@ -49,7 +49,7 @@ describe('MCP server stdio E2E', () => {
     return path.join(dir, 'log.db');
   };
 
-  it('discovers tools, runs all 3 tools over stdio, and exits cleanly with zero stdout pollution', async () => {
+  it('discovers all 5 tools, enforces explicit threadId over stdio, and exits cleanly with zero stdout pollution', async () => {
     const dbPath = makeTempDb();
     const transport = new StdioClientTransport({
       command: process.execPath,

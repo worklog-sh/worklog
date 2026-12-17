@@ -12,6 +12,7 @@ export type HookSkipReason = 'tracked-hooks-path' | 'unsafe-hook-path' | 'malfor
 export type UninstallHooksOptions = {
   readonly hooks?: readonly HookName[];
   readonly dryRun?: boolean;
+  readonly resolved?: ResolvedHooksDir;
 };
 
 export type HookResult = {

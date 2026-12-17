@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { uninstallHooks } from '../../hooks/installer.js';
+import { HookInstallerError, uninstallHooks } from '../../hooks/index.js';
 import type { DetectedGit, InitOptions, WireStepResult } from '../types.js';
 
 const TRACKED_HOOKS_WARNING =
@@ -35,7 +35,26 @@ export const cleanupLegacyGitHooks = async (
   }
 
   const dryRun = options.dryRun === true;
-  const cleanup = await uninstallHooks(git.root, { dryRun });
+  let cleanup;
+  try {
+    cleanup = await uninstallHooks(git.root, {
+      dryRun,
+      ...(git.hooksDir === undefined
+        ? {}
+        : { resolved: { hooksDir: git.hooksDir, isTrackedHooksPath: git.isTrackedHooksPath } }),
+    });
+  } catch (error) {
+    if (error instanceof HookInstallerError) {
+      return [{
+        category: 'hooks',
+        target: `Legacy Git hooks (${formatRelativeLabel(hooksDir, git.root)})`,
+        path: hooksDir,
+        status: 'warning',
+        detail: `${error.message} Skipped legacy hook cleanup.`,
+      }];
+    }
+    throw error;
+  }
 
   if (cleanup.results.some((entry) => entry.skipReason === 'tracked-hooks-path')) {
     return [trackedHooksWarningStep(cleanup.hooksDir, git.root)];

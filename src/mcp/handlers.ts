@@ -72,7 +72,7 @@ const inferBranchForThread = async (
     return explicit;
   }
   const cwdProject = inferProjectFromCwd(deps.cwd, deps.readFile);
-  if (cwdProject === undefined || cwdProject === null) {
+  if (cwdProject === null) {
     return undefined;
   }
   const resolvedCwdProject = await resolveProjectId(deps.storage, cwdProject);

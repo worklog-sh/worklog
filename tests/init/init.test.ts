@@ -427,4 +427,40 @@ describe('worklog init integration', () => {
     expect(geminiStep?.target).toBe('Gemini instructions (GEMINI.md)');
     expect(geminiStep?.status).toBe('wired');
   });
+
+  it('reuses injected resolveHooksDir and degrades HookInstallerError to a warning without aborting init', async () => {
+    const root = await makeTempDir();
+    const homeDir = path.join(root, 'home');
+    const customHooksDir = path.join(root, 'custom-hooks');
+    const fakeRepoDir = path.join(root, 'fake-repo');
+    await Promise.all([fs.mkdir(homeDir), fs.mkdir(customHooksDir), fs.mkdir(fakeRepoDir)]);
+    await fs.mkdir(path.join(homeDir, '.claude'), { recursive: true });
+
+    const hookPath = path.join(customHooksDir, 'post-commit');
+    await fs.writeFile(hookPath, legacyWorklogOnlyHook, { mode: 0o755 });
+
+    // Pre-resolved hooksDir from runtime.resolveHooksDir is used directly without spawning git.
+    const { ctx } = makeContext(fakeRepoDir, homeDir);
+    const cleaned = await runInitCommand(ctx, parsed({ yes: true, 'skip-skills': true }), {
+      isTty: false,
+      findBinary: async () => null,
+      runGit: async () => ({ ok: true, stdout: fakeRepoDir }),
+      resolveHooksDir: async () => ({ hooksDir: customHooksDir, isTrackedHooksPath: false }),
+    });
+    expect(cleaned.steps.find((s) => s.category === 'hooks')?.status).toBe('removed');
+    await expect(fs.access(hookPath)).rejects.toThrow();
+
+    // When resolveHooksDir fails in a broken repo, init emits a warning and still wires MCP.
+    const { ctx: ctx2 } = makeContext(fakeRepoDir, homeDir);
+    const degraded = await runInitCommand(ctx2, parsed({ yes: true, 'skip-skills': true }), {
+      isTty: false,
+      findBinary: async () => null,
+      runGit: async () => ({ ok: true, stdout: fakeRepoDir }),
+      resolveHooksDir: async () => {
+        throw new Error('git unavailable');
+      },
+    });
+    expect(degraded.steps.find((s) => s.category === 'hooks')?.status).toBe('warning');
+    expect(degraded.steps.find((s) => s.category === 'mcp')?.status).toBe('already_configured');
+  });
 });

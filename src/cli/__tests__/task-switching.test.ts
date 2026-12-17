@@ -1,5 +1,8 @@
+import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { createHarness } from './harness.js';
+import { createThreadService } from '../../core/index.js';
+import { InMemoryStorageAdapter } from '../../storage/memory-adapter.js';
+import { createHarness, TEST_CONFIG } from './harness.js';
 
 describe('task-switching CLI commands (WL-33)', () => {
   it('supports start, parallel threads, use, done, and branch-hopping without splitting', async () => {
@@ -118,5 +121,29 @@ describe('task-switching CLI commands (WL-33)', () => {
     expect(doneA.stdout).toBe('[alpha] Completed thread id-1: Task A');
     expect((await storage.getThreadById('id-1'))?.status).toBe('completed');
     expect((await storage.getActiveThread('alpha'))?.id).toBe('id-2');
+  });
+
+  it('prints the full UUID on wl start so wl add --thread and wl done --thread work verbatim', async () => {
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    const threads = createThreadService({ storage, newId: randomUUID });
+    const { run } = createHarness();
+    const services = {
+      loadConfig: () => TEST_CONFIG,
+      openApp: async () => ({ config: TEST_CONFIG, storage, threads, close: async () => {} }),
+    };
+
+    const started = await run(['start', 'Full UUID task', '-p', 'alpha'], { services });
+    expect(started.code).toBe(0);
+    const match = /^\[alpha\] Started thread ([0-9a-f-]{36}): Full UUID task$/.exec(started.stdout);
+    expect(match?.[1]).toBeTruthy();
+    const fullId = match![1]!;
+
+    const added = await run(['add', 'Logged with full UUID', '--thread', fullId], { services });
+    expect(added.code).toBe(0);
+
+    const finished = await run(['done', 'Merged full UUID task', '--thread', fullId], { services });
+    expect(finished.code).toBe(0);
+    expect((await storage.getThreadById(fullId))?.status).toBe('completed');
   });
 });
