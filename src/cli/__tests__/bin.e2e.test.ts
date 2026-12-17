@@ -28,6 +28,7 @@ const cleanCliEnv = (homeDir: string, overrides: Record<string, string | undefin
     USERPROFILE: homeDir,
     WORKLOG_DB_PATH: path.join(homeDir, 'log.db'),
     WORKLOG_NO_TELEMETRY: '1',
+    NO_UPDATE_NOTIFIER: '1',
   };
   delete env.WORKLOG_CONFIG;
   delete env.DO_NOT_TRACK;

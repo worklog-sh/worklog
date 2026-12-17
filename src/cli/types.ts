@@ -12,6 +12,8 @@ export type CliEnv = {
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly homeDir: string;
   readonly io: CliIO;
+  readonly isStderrTTY?: boolean;
+  readonly argv1?: string;
 };
 
 /** Injected so tests can swap the config loader and storage. */

@@ -12,6 +12,7 @@ The main WorkLog logic.
 - `git-branch.ts` — reads the current Git branch for checkpoint metadata
 - `archive.ts` — hides completed threads after 14 days
 - `telemetry/` — anonymous, opt-out CLI telemetry, first-run `stderr` notice, and `~/.worklogrc` preference updates
+- `updates/` — detached background npm update checks, CLI `stderr` notice, and once-per-release MCP update hint
 - `views/` — read-only views for `read`, `daily`, `handoff`, and `recap`, shared by the CLI and MCP server
 
 **Rules**

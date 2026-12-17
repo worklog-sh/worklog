@@ -32,6 +32,7 @@ export const runMcpCommand = async (
       cwd: ctx.cwd,
       env: ctx.env,
       homeDir: ctx.homeDir,
+      ...(ctx.argv1 === undefined ? {} : { argv1: ctx.argv1 }),
     });
   } finally {
     await app.close();

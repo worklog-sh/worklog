@@ -7,6 +7,8 @@ export type WorkLogConfig = {
   readonly defaultProject?: string;
   readonly archiveAfterDays: number;
   readonly telemetryEnabled: boolean;
+  readonly updateCheckEnabled?: boolean;
+  readonly mcpUpdateNotice?: boolean;
   /** Redaction cannot be turned off in Phase 1 (AGENTS.md rule 5). */
   readonly redact: true;
 };
@@ -52,4 +54,12 @@ export const ENV = {
   doNotTrack: 'DO_NOT_TRACK',
 } as const;
 
-export const RC_KEYS = ['dbPath', 'defaultProject', 'archiveAfterDays', 'telemetryEnabled', 'redact'] as const;
+export const RC_KEYS = [
+  'dbPath',
+  'defaultProject',
+  'archiveAfterDays',
+  'telemetryEnabled',
+  'updateCheckEnabled',
+  'mcpUpdateNotice',
+  'redact',
+] as const;

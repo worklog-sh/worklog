@@ -1,6 +1,6 @@
 ---
 name: worklog-domain
-description: Use when working on WorkLog's data model, storage, core services, CLI commands, Git hooks, or MCP server. Describes the Thread/Checkpoint model, status transitions, capture strategy, and the Phase 1 CLI command surface.
+description: Use when working on WorkLog's data model, storage, core services, CLI commands, legacy hook cleanup, or MCP server. Describes the Thread/Checkpoint model, status transitions, capture strategy, and the Phase 1 CLI command surface.
 ---
 
 # WorkLog Domain Reference
@@ -51,29 +51,27 @@ Do **not** bind a `Thread` 1:1 to a Git branch. Developers frequently hop branch
 | `createdAt` | `ISO8601` | Event timestamp (canonical UTC `toISOString()`) |
 
 - **Atomic state mutation:** `StorageAdapter.recordCheckpoint` appends the checkpoint and updates the thread (status, `updatedAt`, `completedAt`, latest fields) in one transaction. Checkpoints are never updated or deleted.
-- **Sticky `next_step`:** Passive Git commits (`source: 'git'`) and quick manual notes without `--next` have `next_step: null` and never overwrite or hide an active semantic `next_step`. `daily`, `handoff`, and thread summaries surface the thread's latest non-null `next_step`, cleared only when the thread becomes `completed` (`wl done`) or superseded by a newer non-null `next_step`.
-- **One active thread pointer per project:** Each project tracks one currently active `Thread`. Default writes—`wl "<note>"`, MCP `log_checkpoint` (when `threadId` is omitted), and passive Git `post-commit` hooks (`WL-11`)—always append to the project's active thread (creating one only if no active thread exists). Switching Git branches never auto-splits or creates a thread; switching threads happens only on explicit task transitions: `wl start "<title>"` (create & activate), `wl use [<title|id>]` (switch active thread), or `wl done ["<note>"]` (complete active thread).
+- **Sticky `next_step`:** Quick manual notes without `--next` (and any existing `source: 'git'` rows) have `next_step: null` and never overwrite or hide an active semantic `next_step`. `daily`, `handoff`, and thread summaries surface the thread's latest non-null `next_step`, cleared only when the thread becomes `completed` (`wl done` or `log_checkpoint` with `status: "completed"`) or superseded by a newer non-null `next_step`.
+- **Explicit thread targeting for MCP, active pointer for single-session CLI:** Each project tracks one currently active `Thread` for default CLI writes (`wl "<note>"`, `wl done`). MCP `log_checkpoint` strictly requires an explicit `threadId` (no fallback to `active_thread_id` and no implicit auto-creation) so parallel sessions sharing a directory cannot drift onto an unrelated thread; CLI parallel sessions pass `--thread <id>`. Switching Git branches never auto-splits or creates a thread; switching threads happens only on explicit task transitions: `wl start "<title>"`, `wl use [<title|id>]`, or `wl done ["<note>"] [--thread <id>]`.
 - **Transitions:** `in_progress` ↔ `blocked` → `completed`; only a newer `start`/`progress`/`blocked` checkpoint (or an explicit open status) reopens a completed thread, and only when targeted by `threadId`; `decision`/`handoff` keep it completed. Archived threads reject new checkpoints (`InvalidTransitionError`). Late (older) checkpoints are stored but don't change the thread; when resolving by project, they join the newest thread already updated past them instead of opening a new one.
 - **Auto-archiving:** `completed` threads older than 14 days get `archivedAt` and are hidden from queries unless `includeArchived` is set.
 
 ## Capture strategy
 
-Do not rely only on agent instructions (`SKILL.md`) to log everything.
-
-- **Deterministic (passive):** Git hooks (`WL-11`: `post-commit` only, including merge commits; `post-checkout` dropped) append to the project's active thread (`--source git --branch <branch>`) and capture the current Git branch as `Checkpoint.branch` metadata—never auto-splitting threads on branch switches. Hooks must finish in under 200 ms and always `exit 0`, so they never block or break Git.
 - **Semantic (user's agent and manual):**
-  - The **MCP server (stdio)** is the main interface for the user's agent to read context and write high-value checkpoints (`decision`, `blocked`, `handoff`). When `threadId` is omitted, `log_checkpoint` appends to the project's active thread.
-  - The **`SKILL.md` template** shipped to users stays under 150 lines. It tells the agent to log only intent, blockers, and handoffs, and to write briefings from WorkLog's deterministic output.
-  - **Manual shorthand & task transitions:** `wl "<message>"` appends to the active thread; `wl start "<title>"`, `wl use [<title|id>]`, and `wl done ["<note>"]` manage explicit task transitions.
+  - The **MCP server (stdio)** is the main interface for the user's agent to read context (`read_logs`, `get_handoff`) and write high-value checkpoints (`log_checkpoint` with an explicit `threadId`, marking `status: "completed"` when a task or branch merge finishes). `start_thread` supports optional `setActive?: boolean` (default `true`).
+  - The **`SKILL.md` template** shipped to users stays under 150 lines. It tells the agent to capture and pass the exact `threadId`, log only intent, blockers, handoffs, and completions, and write briefings from WorkLog's deterministic output.
+  - **Manual shorthand & task transitions:** `wl "<message>"` appends to the active thread (or `-t <id>`); `wl start "<title>"` (prints full UUID), `wl use [<title|id>]`, and `wl done ["<note>"] [--thread <id>]` manage explicit task transitions.
+- **Legacy Git hooks:** Passive Git hooks are no longer installed; `worklog init` non-destructively strips legacy WorkLog marker blocks from `.git/hooks/{post-commit,post-merge,post-checkout}` (leaving tracked `core.hooksPath` directories such as `.husky/` untouched with a warning).
 
 ## CLI command surface (Phase 1, all deterministic)
 
 | Command | Purpose |
 | :--- | :--- |
-| `worklog init` | Idempotent onboarding in under 2 minutes. Detects Git, Cursor, Claude Code, Copilot, Copilot CLI, and Gemini; wires hooks, MCP config, and `SKILL.md`. |
-| `wl start "<title>"` | Create a new task/user-story `Thread` and set it as the project's active thread. |
+| `worklog init` | Idempotent onboarding in under 2 minutes. Detects Git, Cursor, Claude Code, Copilot, Copilot CLI, and Gemini; cleans up legacy WorkLog hooks and wires MCP config and `SKILL.md`. |
+| `wl start "<title>"` | Create a new task/user-story `Thread` (printing its full UUID) and set it as the project's active thread. |
 | `wl use [<title\|id>]` | Switch the project's active thread to an existing thread. |
-| `wl done ["<note>"]` | Complete the project's active thread (optionally logging a final note). |
+| `wl done ["<note>"]` | Complete the active thread (or a specific `--thread <id>`), optionally logging a final note. |
 | `worklog add "<msg>"` / `wl "<msg>"` | Quick manual checkpoint on the project's active thread (or a specific `--thread`). |
 | `worklog read` | Filtered, token-efficient reads (`--active`, `--project <name>`, `--limit <n>`, `--json`/`--jsonl`), surfacing `Thread.title` and `Checkpoint.branch` when present. |
 | `worklog daily` | Morning briefing grouping `in_progress`, `blocked`, and `[STALE]` threads (no update in over 3 days), surfacing `Thread.title` and `Checkpoint.branch` when present. |

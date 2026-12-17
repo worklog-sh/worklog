@@ -8,7 +8,7 @@ A thread is a single logical task or user story with a human-readable `title`, d
 
 - A thread is `in_progress`, `blocked`, or `completed`. Archiving is separate (`archivedAt`) and only hides completed threads.
 - `recordCheckpoint` saves the note and updates its thread in one transaction, so there's never a second open copy of the same work.
-- Each project tracks one currently active thread. Default writes (no `threadId`—including `wl "<note>"`, MCP `log_checkpoint`, and passive Git hooks) append to the project's active thread; switching Git branches never auto-splits or creates a thread.
+- Each project tracks one currently active thread for default CLI writes (`wl "<note>"`, `wl done`); MCP `log_checkpoint` always targets an explicit `threadId`, and switching Git branches never auto-splits or creates a thread.
 - The current Git branch is stored as optional metadata (`branch: string | null`) on each checkpoint, not as a thread's identity key.
 - Checkpoints are never edited. To fix one, add a new one.
 - A checkpoint dated earlier than the thread's last update doesn't change the thread.
@@ -18,16 +18,9 @@ A thread is a single logical task or user story with a human-readable `title`, d
 
 Project names are normalized by `project-key.ts` (`WorkLog`, `worklog.git`, and a Git remote all become `worklog`). Aliases map other spellings to an existing project.
 
-## Git hooks
+## Spool (`source: 'git'` fallback)
 
-Git hooks must never slow down your commits.
-
-- A hook waits at most 100 ms for the database. If it's busy, the hook saves the checkpoint to a spool folder and moves on.
-- Why 100 ms: Windows stretches SQLite's waits by about 1.5?, so 100 ms keeps hooks under 200 ms.
-
-## Spool
-
-The spool is a folder of checkpoints that Git hooks couldn't save yet.
+The spool is a folder of checkpoints that a `source: 'git'` write couldn't save immediately due to a short busy timeout (100 ms):
 
 - WorkLog saves them to the database the next time it opens.
 - Each file is private to you, and duplicates are skipped.

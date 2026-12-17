@@ -11,4 +11,6 @@ process.exitCode = await runCli({
     stdout: (line) => process.stdout.write(`${line}\n`),
     stderr: (line) => process.stderr.write(`${line}\n`),
   },
+  isStderrTTY: Boolean(process.stderr.isTTY),
+  ...(process.argv[1] === undefined ? {} : { argv1: process.argv[1] }),
 });

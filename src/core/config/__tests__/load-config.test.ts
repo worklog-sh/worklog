@@ -38,7 +38,23 @@ describe('loadConfig', () => {
       dbPath: path.join(home, '.worklog', 'log.db'),
       archiveAfterDays: 14,
       telemetryEnabled: true,
+      updateCheckEnabled: true,
+      mcpUpdateNotice: true,
       redact: true,
+    });
+  });
+
+  it('loads updateCheckEnabled and mcpUpdateNotice from ~/.worklogrc without affecting other keys', () => {
+    writeRc(JSON.stringify({
+      defaultProject: 'demo',
+      updateCheckEnabled: false,
+      mcpUpdateNotice: false,
+    }));
+    expect(load()).toMatchObject({
+      defaultProject: 'demo',
+      telemetryEnabled: true,
+      updateCheckEnabled: false,
+      mcpUpdateNotice: false,
     });
   });
 
@@ -101,6 +117,8 @@ describe('loadConfig', () => {
     ['{"archiveAfterDays": 0}', '~/.worklogrc: "archiveAfterDays" must be an integer from 1 to 3650.'],
     ['{"archiveAfterDays": 2.5}', '~/.worklogrc: "archiveAfterDays" must be an integer from 1 to 3650.'],
     ['{"telemetryEnabled": "yes"}', '~/.worklogrc: "telemetryEnabled" must be true or false.'],
+    ['{"updateCheckEnabled": "no"}', '~/.worklogrc: "updateCheckEnabled" must be true or false.'],
+    ['{"mcpUpdateNotice": 0}', '~/.worklogrc: "mcpUpdateNotice" must be true or false.'],
     ['{"redact": false}', '~/.worklogrc: "redact" cannot be false; redaction is always on.'],
   ])('rejects %s', (content, message) => {
     writeRc(content);
