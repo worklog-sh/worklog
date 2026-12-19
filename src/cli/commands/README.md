@@ -7,7 +7,8 @@ One file per CLI command, registered lazily in `index.ts`.
 - `use.ts`: `worklog use [<query>]` / `wl use [<query>]` (`-p`, `--db`)
 - `done.ts`: `worklog done ["<note>"]` / `wl done ["<note>"]` (`-t`, `-p`, `-b`, `--db`)
 - `read.ts`: `worklog read [--active | --status <s>] [--project <name>] [--limit <n>] [--json | --jsonl] [--include-archived]`
-- `daily.ts`: `worklog daily [--project <name>] [--json]`
+- `status.ts`: `worklog status [--project <name>] [--json]` (also the default for bare `wl`)
+- `daily.ts`: `worklog daily [--days <n>] [--project <name>] [--json]`
 - `handoff.ts`: `worklog handoff [--thread <id> | --project <name>] [--limit <n>] [--json]`
 - `recap.ts`: `worklog recap [--week | --days <n>] [--project <name>] [--json | --jsonl]`
 - `telemetry.ts`: `worklog telemetry <on|off|status>`

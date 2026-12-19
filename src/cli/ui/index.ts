@@ -39,6 +39,7 @@ export {
   renderReadStyled,
   renderRecapStyled,
   renderStartConfirmation,
+  renderStatusStyled,
   renderUseConfirmation,
   renderUseListStyled,
 } from './renderers.js';

@@ -24,7 +24,7 @@ worklog handoff
 worklog read --active --jsonl
 ```
 
-Use `worklog daily` for a morning overview of open, blocked, and stale threads.
+Use `wl` / `worklog status` for a live view of open, blocked, and stale threads, and `worklog daily` for a standup briefing (recently completed, in-progress, and all blockers).
 
 ## 2. Explicit Task Transitions & Completion
 

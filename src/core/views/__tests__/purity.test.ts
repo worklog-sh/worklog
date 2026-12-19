@@ -6,6 +6,7 @@ import { buildDailyView } from '../daily-view.js';
 import { buildHandoffView } from '../handoff-view.js';
 import { buildReadView } from '../read-view.js';
 import { buildRecapView } from '../recap.js';
+import { buildStatusView } from '../status-view.js';
 import { createStorage, hoursAgo, NOW, seed } from './fixtures.js';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
@@ -39,6 +40,7 @@ describe('view purity', () => {
     const storage = await createStorage();
     await seed(storage, { thread: 't1', at: hoursAgo(1) });
     await buildReadView(storage, {}, NOW);
+    await buildStatusView(storage, {}, NOW);
     await buildDailyView(storage, {}, NOW);
     await buildHandoffView(storage, { inferredProject: null }, {}, NOW);
     await buildRecapView(storage, {}, NOW);

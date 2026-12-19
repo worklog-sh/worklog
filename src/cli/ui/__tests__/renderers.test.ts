@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it } from 'vitest';
-import { TELEMETRY_NOTICE_LINE, type DailyView, type RecapView } from '../../../core/index.js';
+import { TELEMETRY_NOTICE_LINE, type DailyView, type RecapView, type StatusView } from '../../../core/index.js';
 import type { InitResult } from '../../../init/types.js';
 import { COMMANDS } from '../../commands/index.js';
 import { globalHelp } from '../../help.js';
@@ -15,6 +15,7 @@ import {
   renderHandoffStyled,
   renderInitStyled,
   renderRecapStyled,
+  renderStatusStyled,
 } from '../renderers.js';
 import { createTheme } from '../theme.js';
 
@@ -33,9 +34,9 @@ const ASCII_STYLED_THEME = createTheme({
 });
 
 describe('styled TTY renderers', () => {
-  it('renders wl daily with dynamic counts, aligned status columns, indented Next:, and calm empty state', () => {
-    const view: DailyView = {
-      kind: 'daily',
+  it('renders wl status with dynamic counts, aligned status columns, indented Next:, and calm empty state', () => {
+    const view: StatusView = {
+      kind: 'status',
       generatedAt: NOW.toISOString(),
       staleAfterHours: 72,
       projectId: null,
@@ -78,10 +79,10 @@ describe('styled TTY renderers', () => {
       ],
     };
 
-    const rendered = renderDailyStyled(view, NOW, TTY_THEME);
+    const rendered = renderStatusStyled(view, NOW, TTY_THEME);
     const plain = stripVTControlCharacters(rendered);
     expect(rendered).toMatch(/\x1b\[[0-9;]*m/);
-    expect(plain).toContain('WorkLog_ daily  (1 project • 1 blocked • 1 stale)');
+    expect(plain).toContain('WorkLog_ status  (1 project • 1 blocked • 1 stale)');
     expect(plain).toContain('● BLOCKED');
     expect(plain).toContain('● STALE');
     expect(plain).toContain('↳ Next: Rotate [REDACTED] secret');
@@ -94,11 +95,103 @@ describe('styled TTY renderers', () => {
     expect(nextLine.indexOf('↳')).toBe(blockedLine.indexOf('Stripe webhook retry'));
 
     // Zero blocked/stale counts are omitted cleanly; empty state shows dimmed wl start hint.
-    const emptyView: DailyView = { ...view, totals: { blocked: 0, inProgress: 0, stale: 0 }, projects: [] };
-    const emptyPlain = stripVTControlCharacters(renderDailyStyled(emptyView, NOW, TTY_THEME));
-    expect(emptyPlain).toContain('WorkLog_ daily  (0 projects)');
+    const emptyView: StatusView = { ...view, totals: { blocked: 0, inProgress: 0, stale: 0 }, projects: [] };
+    const emptyPlain = stripVTControlCharacters(renderStatusStyled(emptyView, NOW, TTY_THEME));
+    expect(emptyPlain).toContain('WorkLog_ status  (0 projects)');
     expect(emptyPlain).not.toContain('0 blocked');
     expect(emptyPlain).toContain('wl start "<title>"');
+  });
+
+  it('renders wl daily standup with Done, In progress, and Blocked sections and calm empty state', () => {
+    const view: DailyView = {
+      kind: 'daily',
+      generatedAt: NOW.toISOString(),
+      since: '2026-12-07T00:00:00.000Z',
+      windowMode: 'last_active_day',
+      days: null,
+      projectId: null,
+      totals: { completed: 1, inProgress: 1, blocked: 1 },
+      completed: [
+        {
+          id: 'c1111111-0000-0000-0000-000000000001',
+          projectId: 'docs-site',
+          projectName: 'docs-site',
+          title: 'Ship v0.1 release',
+          status: 'completed',
+          active: false,
+          branch: 'main',
+          summary: 'Published changelog',
+          nextStep: null,
+          updatedAt: '2026-12-07T18:00:00.000Z',
+          completedAt: '2026-12-07T18:00:00.000Z',
+          archived: false,
+          stale: false,
+        },
+      ],
+      inProgress: [
+        {
+          id: 'b7d20133-0000-0000-0000-000000000002',
+          projectId: 'payments-api',
+          projectName: 'payments-api',
+          title: 'OAuth PKCE flow',
+          status: 'in_progress',
+          active: false,
+          branch: 'feat/oauth',
+          summary: 'Added verifier',
+          nextStep: 'Wire callback',
+          updatedAt: '2026-12-08T10:00:00.000Z',
+          archived: false,
+          stale: false,
+        },
+      ],
+      blocked: [
+        {
+          id: 'a4f91c22-0000-0000-0000-000000000001',
+          projectId: 'payments-api',
+          projectName: 'payments-api',
+          title: 'Stripe webhook retry',
+          status: 'blocked',
+          active: true,
+          branch: 'feat/webhooks',
+          summary: 'Waiting on key',
+          nextStep: 'Rotate [REDACTED] secret',
+          updatedAt: '2026-12-05T10:00:00.000Z',
+          archived: false,
+          stale: false,
+        },
+      ],
+    };
+
+    const rendered = renderDailyStyled(view, NOW, TTY_THEME);
+    const plain = stripVTControlCharacters(rendered);
+    expect(rendered).toMatch(/\x1b\[[0-9;]*m/);
+    expect(plain).toContain('WorkLog_ daily  (since 2026-12-07)');
+    expect(plain).toContain('1 done • 1 in progress • 1 blocked');
+    expect(plain).toContain('Done ─');
+    expect(plain).toContain('✔ Ship v0.1 release');
+    expect(plain).toContain('Published changelog');
+    expect(plain).toContain('In progress ─');
+    expect(plain).toContain('● IN PROGRESS');
+    expect(plain).toContain('Blocked ─');
+    expect(plain).toContain('● BLOCKED');
+    expect(plain).toContain('↳ Next: Rotate [REDACTED] secret');
+    expect(rendered).toMatch(/\x1b\[33m\[REDACTED\]\x1b\[39m/);
+
+    const lines = plain.split('\n');
+    const blockedLine = lines.find((line) => line.includes('Stripe webhook retry')) ?? '';
+    const nextLine = lines.find((line) => line.includes('↳ Next: Rotate')) ?? '';
+    expect(nextLine.indexOf('↳')).toBe(blockedLine.indexOf('Stripe webhook retry'));
+
+    const emptyView: DailyView = {
+      ...view,
+      totals: { completed: 0, inProgress: 0, blocked: 0 },
+      completed: [],
+      inProgress: [],
+      blocked: [],
+    };
+    const emptyPlain = stripVTControlCharacters(renderDailyStyled(emptyView, NOW, TTY_THEME));
+    expect(emptyPlain).toContain('WorkLog_ daily  (since 2026-12-07)');
+    expect(emptyPlain).toContain('No recent activity or blockers');
   });
 
   it('renders wl recap with dimmed tally strip and Completed/Active dividers (Unicode & ASCII)', () => {

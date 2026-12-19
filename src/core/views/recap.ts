@@ -1,41 +1,18 @@
 import { ValidationError, type Checkpoint, type Thread } from '../../storage/contracts.js';
 import { compareForDaily } from '../thread-queries.js';
 import { clip } from './budget.js';
+import { listAllCheckpoints, listThreadsByIds } from './pagination.js';
 import { projectIndex, resolveProject, toThreadView } from './project.js';
 import { assertValidDate } from './time.js';
 import type { RecapProjectGroup, RecapQuery, RecapThreadItem, RecapView, ViewStorage } from './types.js';
-
-type CheckpointFilter = NonNullable<Parameters<ViewStorage['listCheckpoints']>[0]>;
 
 export const RECAP_DEFAULT_DAYS = 7;
 export const RECAP_MIN_DAYS = 1;
 export const RECAP_MAX_DAYS = 90;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const PAGE_SIZE = 1000;
 const MAX_HIGHLIGHTS = 3;
 const HIGHLIGHT_MAX_CHARS = 160;
-
-const listAllCheckpoints = async (storage: ViewStorage, filter: CheckpointFilter): Promise<Checkpoint[]> => {
-  const checkpoints: Checkpoint[] = [];
-  for (let offset = 0; ; offset += PAGE_SIZE) {
-    const page = await storage.listCheckpoints({ ...filter, offset, limit: PAGE_SIZE, order: 'desc' });
-    checkpoints.push(...page);
-    if (page.length < PAGE_SIZE) {
-      return checkpoints;
-    }
-  }
-};
-
-const listThreadsByIds = async (storage: ViewStorage, ids: readonly string[]): Promise<Thread[]> => {
-  const threads: Thread[] = [];
-  for (let start = 0; start < ids.length; start += PAGE_SIZE) {
-    const chunk = ids.slice(start, start + PAGE_SIZE);
-    const page = await storage.listThreads({ ids: chunk, includeArchived: true, limit: PAGE_SIZE });
-    threads.push(...page);
-  }
-  return threads;
-};
 
 const validateDays = (days: number | undefined): number => {
   const resolved = days ?? RECAP_DEFAULT_DAYS;

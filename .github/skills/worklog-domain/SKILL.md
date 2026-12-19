@@ -74,7 +74,8 @@ Do **not** bind a `Thread` 1:1 to a Git branch. Developers frequently hop branch
 | `wl done ["<note>"]` | Complete the active thread (or a specific `--thread <id>`), optionally logging a final note. |
 | `worklog add "<msg>"` / `wl "<msg>"` | Quick manual checkpoint on the project's active thread (or a specific `--thread`). |
 | `worklog read` | Filtered, token-efficient reads (`--active`, `--project <name>`, `--limit <n>`, `--json`/`--jsonl`), surfacing `Thread.title` and `Checkpoint.branch` when present. |
-| `worklog daily` | Morning briefing grouping `in_progress`, `blocked`, and `[STALE]` threads (no update in over 3 days), surfacing `Thread.title` and `Checkpoint.branch` when present. |
+| `wl` / `worklog status` | Live view grouping `in_progress`, `blocked`, and `[STALE]` threads (no update in over 3 days), surfacing `Thread.title` and `Checkpoint.branch` when present. |
+| `worklog daily` | Standup briefing of recently completed and active in-progress threads since the last active day (or `--days <n>`), plus all currently blocked threads. |
 | `worklog handoff` | Compact Markdown (under 500 tokens) from the thread's `title`, status, latest `summary`, `nextStep`, and last N checkpoints (including `Checkpoint.branch` when present). |
 | `worklog recap --week` | Markdown/JSONL list of the last 7 days of checkpoints, grouped by project, then completed vs. open. |
 | `worklog telemetry [on\|off]` | Toggle anonymous usage telemetry. |

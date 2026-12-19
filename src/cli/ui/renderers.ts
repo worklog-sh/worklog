@@ -9,6 +9,7 @@ import {
   type ReadView,
   type RecapView,
   type StartThreadResult,
+  type StatusView,
   type ThreadView,
 } from '../../core/index.js';
 import type { InitResult, WireStepResult } from '../../init/types.js';
@@ -50,13 +51,21 @@ const formatProjectTitle = (name: string, id: string, theme: Theme): string => {
 const metaSep = (theme: Theme): string => (theme.unicode ? ' · ' : ' | ');
 const dashSep = (theme: Theme): string => (theme.unicode ? '—' : '--');
 
-const formatThreadMeta = (thread: ThreadView, now: Date, theme: Theme): string => {
+const formatThreadMeta = (
+  thread: ThreadView,
+  now: Date,
+  theme: Theme,
+  options: { readonly includeProject?: boolean; readonly timestamp?: string } = {},
+): string => {
   const parts: string[] = [];
+  if (options.includeProject === true) {
+    parts.push(singleLine(thread.projectName));
+  }
   if (thread.branch !== null) {
     parts.push(singleLine(thread.branch));
   }
   parts.push(shortId(thread.id));
-  const age = `(${formatAge(thread.updatedAt, now)} ago)`;
+  const age = `(${formatAge(options.timestamp ?? thread.updatedAt, now)} ago)`;
   const staleNote = thread.status === 'blocked' && thread.stale ? ` ${theme.stale('stale')}` : '';
   return `${theme.dim(`${parts.join(metaSep(theme))} ${age}`)}${staleNote}`;
 };
@@ -70,15 +79,32 @@ const formatNextStepLine = (nextStep: string | null, indent: string, theme: Them
   return [`${indent}${theme.dim(`${theme.glyphs.branch} Next:`)} ${clipped}`];
 };
 
-/** Renders `wl daily` for interactive TTY sessions with aligned status columns. */
-export const renderDailyStyled = (view: DailyView, now: Date, theme: Theme): string => {
+const formatOpenThreadRows = (
+  thread: ThreadView,
+  now: Date,
+  theme: Theme,
+  nextIndent: string,
+  includeProject: boolean,
+): string[] => {
+  const pointer = thread.active ? `${theme.accent(theme.glyphs.pointer)} ` : '  ';
+  const statusCell = padEndVisible(formatStatusBadge(thread.status, thread.stale, theme), STATUS_COL_WIDTH);
+  const title = theme.highlightRedacted(clip(thread.title, TITLE_MAX));
+  const meta = formatThreadMeta(thread, now, theme, { includeProject });
+  return [
+    `${pointer}${statusCell}  ${title}  ${meta}`,
+    ...formatNextStepLine(thread.nextStep, nextIndent, theme),
+  ];
+};
+
+/** Renders `wl status` (and bare `wl`) for interactive TTY sessions with aligned status columns. */
+export const renderStatusStyled = (view: StatusView, now: Date, theme: Theme): string => {
   const sep = ` ${theme.glyphs.bullet} `;
   const tallyParts = [
     plural(view.projects.length, 'project'),
     ...(view.totals.blocked > 0 ? [`${view.totals.blocked} blocked`] : []),
     ...(view.totals.stale > 0 ? [`${view.totals.stale} stale`] : []),
   ];
-  const header = `${brandHeader(theme, 'daily')}  ${theme.dim(`(${tallyParts.join(sep)})`)}`;
+  const header = `${brandHeader(theme, 'status')}  ${theme.dim(`(${tallyParts.join(sep)})`)}`;
 
   if (view.projects.length === 0) {
     const scope = view.projectId === null ? '' : ` for ${view.projectId}`;
@@ -91,20 +117,73 @@ export const renderDailyStyled = (view: DailyView, now: Date, theme: Theme): str
 
   const nextIndent = ' '.repeat(2 + STATUS_COL_WIDTH + 2);
   const sections = view.projects.map((project) => {
-    const rows = project.threads.flatMap((thread) => {
-      const pointer = thread.active ? `${theme.accent(theme.glyphs.pointer)} ` : '  ';
-      const statusCell = padEndVisible(formatStatusBadge(thread.status, thread.stale, theme), STATUS_COL_WIDTH);
-      const title = theme.highlightRedacted(clip(thread.title, TITLE_MAX));
-      const meta = formatThreadMeta(thread, now, theme);
-      return [
-        `${pointer}${statusCell}  ${title}  ${meta}`,
-        ...formatNextStepLine(thread.nextStep, nextIndent, theme),
-      ];
-    });
+    const rows = project.threads.flatMap((thread) =>
+      formatOpenThreadRows(thread, now, theme, nextIndent, false),
+    );
     return [formatProjectTitle(project.projectName, project.projectId, theme), ...rows].join('\n');
   });
 
   return [header, '', ...sections.flatMap((section, idx) => (idx === 0 ? [section] : ['', section]))].join('\n');
+};
+
+/** Renders standup-focused `wl daily` for interactive TTY sessions. */
+export const renderDailyStyled = (view: DailyView, now: Date, theme: Theme): string => {
+  const sep = ` ${theme.glyphs.bullet} `;
+  const windowLabel = view.windowMode === 'days' && view.days !== null
+    ? `last ${plural(view.days, 'day')}`
+    : `since ${view.since.slice(0, 10)}`;
+  const header = `${brandHeader(theme, 'daily')}  ${theme.dim(`(${windowLabel})`)}`;
+  const tally = theme.dim(
+    [
+      `${view.totals.completed} done`,
+      `${view.totals.inProgress} in progress`,
+      `${view.totals.blocked} blocked`,
+    ].join(sep),
+  );
+
+  if (view.totals.completed === 0 && view.totals.inProgress === 0 && view.totals.blocked === 0) {
+    const scope = view.projectId === null ? '' : ` for ${view.projectId}`;
+    return [
+      header,
+      tally,
+      '',
+      theme.dim(`No recent activity or blockers${scope}. Start one with: wl start "<title>"`),
+    ].join('\n');
+  }
+
+  const dividerWidth = Math.min(48, Math.max(20, theme.columns - 14));
+  const nextIndent = ' '.repeat(2 + STATUS_COL_WIDTH + 2);
+  const sections: string[] = [];
+
+  if (view.completed.length > 0) {
+    const rows = view.completed.flatMap((thread) => {
+      const title = theme.highlightRedacted(clip(thread.title, TITLE_MAX));
+      const meta = formatThreadMeta(thread, now, theme, {
+        includeProject: true,
+        timestamp: thread.completedAt ?? thread.updatedAt,
+      });
+      const summary = thread.summary?.trim();
+      return [
+        `  ${theme.success(theme.glyphs.check)} ${title}  ${meta}`,
+        ...(summary === undefined || summary === ''
+          ? []
+          : [`    ${theme.dim(theme.highlightRedacted(clip(singleLine(summary), HIGHLIGHT_MAX)))}`]),
+      ];
+    });
+    sections.push([`${theme.completed('Done')} ${dividerLine(theme, Math.max(8, dividerWidth - 5))}`, ...rows].join('\n'));
+  }
+
+  if (view.inProgress.length > 0) {
+    const rows = view.inProgress.flatMap((thread) => formatOpenThreadRows(thread, now, theme, nextIndent, true));
+    sections.push([`${theme.accent('In progress')} ${dividerLine(theme, Math.max(8, dividerWidth - 12))}`, ...rows].join('\n'));
+  }
+
+  if (view.blocked.length > 0) {
+    const rows = view.blocked.flatMap((thread) => formatOpenThreadRows(thread, now, theme, nextIndent, true));
+    sections.push([`${theme.blocked('Blocked')} ${dividerLine(theme, Math.max(8, dividerWidth - 8))}`, ...rows].join('\n'));
+  }
+
+  return [header, tally, '', ...sections.flatMap((section, idx) => (idx === 0 ? [section] : ['', section]))].join('\n');
 };
 
 /** Renders `wl read` for interactive TTY sessions. */

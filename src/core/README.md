@@ -4,7 +4,7 @@ The main WorkLog logic.
 
 - `index.ts` — public barrel for cross-folder imports (`cli/`, `mcp/`)
 - `thread-service.ts` — turns a CLI, hook, or agent note into one saved checkpoint, after hiding secrets and normalizing the project name
-- `thread-queries.ts` — sorting, grouping, and `[STALE]` rules shared by `daily`, `read`, and `handoff`
+- `thread-queries.ts` — sorting, grouping, and `[STALE]` rules shared by `status`, `read`, and `handoff`
 - `redaction/` & `redaction.ts` — the deterministic rules and report engine for spotting and hiding secrets
 - `app.ts` — opens storage and services from config; the only place the CLI gets storage
 - `config/` — reads `~/.worklogrc` and `WORKLOG_*` env vars
@@ -13,7 +13,7 @@ The main WorkLog logic.
 - `archive.ts` — hides completed threads after 14 days
 - `telemetry/` — anonymous, opt-out CLI telemetry, first-run `stderr` notice, and `~/.worklogrc` preference updates
 - `updates/` — detached background npm update checks, CLI `stderr` notice, and once-per-release MCP update hint
-- `views/` — read-only views for `read`, `daily`, `handoff`, and `recap`, shared by the CLI and MCP server
+- `views/` — read-only views for `status`, `daily`, `read`, `handoff`, and `recap`, shared by the CLI and MCP server
 
 **Rules**
 - Use the storage interface, never SQLite directly.

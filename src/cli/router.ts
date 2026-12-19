@@ -20,6 +20,7 @@ import { cliVersion } from './version.js';
 export const RESERVED_COMMANDS: readonly string[] = [];
 
 const DEFAULT_COMMAND = 'add';
+const BARE_DEFAULT_COMMAND = 'status';
 const HELP_FLAGS = new Set(['-h', '--help']);
 const VERSION_FLAGS = new Set(['-v', '--version']);
 
@@ -158,6 +159,13 @@ const typoSuggestion = (argv: readonly string[], names: readonly string[]): stri
 const dispatch = async (ctx: CommandContext, commands: readonly CommandEntry[]): Promise<number> => {
   const { argv, io } = ctx;
   const [first, ...rest] = argv;
+
+  if (first === undefined) {
+    const statusEntry = findCommand(commands, BARE_DEFAULT_COMMAND);
+    if (statusEntry !== undefined) {
+      return runCommand(statusEntry, [], ctx);
+    }
+  }
 
   if (first === undefined || HELP_FLAGS.has(first) || (first === 'help' && rest.length === 0)) {
     const helpTheme = createTheme({

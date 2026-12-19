@@ -55,17 +55,43 @@ export type ReadView = {
   threads: ThreadView[];
 };
 
-export type DailyQuery = { project?: string };
+export type StatusQuery = { project?: string };
 
-export type DailyProject = { projectId: string; projectName: string; threads: ThreadView[] };
+export type StatusProject = { projectId: string; projectName: string; threads: ThreadView[] };
 
-export type DailyView = {
-  kind: 'daily';
+export type StatusView = {
+  kind: 'status';
   generatedAt: string;
   staleAfterHours: number;
   projectId: string | null;
   totals: { blocked: number; inProgress: number; stale: number };
-  projects: DailyProject[];
+  projects: StatusProject[];
+};
+
+export type DailyWindowMode = 'last_active_day' | 'days';
+
+export type DailyQuery = {
+  /** Explicit rolling window in days (1..90). Omit to start from the last active day. */
+  days?: number;
+  /** Any project name, path, or remote; normalized before lookup. */
+  project?: string;
+};
+
+export type DailyCompletedThread = ThreadView & {
+  completedAt: string | null;
+};
+
+export type DailyView = {
+  kind: 'daily';
+  generatedAt: string;
+  since: string;
+  windowMode: DailyWindowMode;
+  days: number | null;
+  projectId: string | null;
+  totals: { completed: number; inProgress: number; blocked: number };
+  completed: DailyCompletedThread[];
+  inProgress: ThreadView[];
+  blocked: ThreadView[];
 };
 
 export type HandoffTarget =

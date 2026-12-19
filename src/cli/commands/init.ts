@@ -67,7 +67,8 @@ export const formatInitSummary = (result: InitResult): string => {
       '',
       'Next steps:',
       '  wl start "my task"   # start a task thread',
-      '  wl daily             # morning briefing  |  wl handoff  # agent handoff',
+      '  wl                   # live status        |  wl daily    # standup briefing',
+      '  wl handoff           # agent handoff',
       '  wl init --prompt     # copy-paste setup prompt for other/unsupported agents',
     );
   }
