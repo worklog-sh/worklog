@@ -52,6 +52,16 @@ export const parseLimit = (raw: string | undefined, max: number): number | undef
   return Number(raw);
 };
 
+export const parseDays = (raw: string | undefined, min: number, max: number): number | undefined => {
+  if (raw === undefined) {
+    return undefined;
+  }
+  if (!/^\d+$/.test(raw) || Number(raw) < min || Number(raw) > max) {
+    throw new UsageError(`--days must be an integer from ${min} to ${max}.`);
+  }
+  return Number(raw);
+};
+
 export const stringOption = (values: ParsedArgs['values'], name: string): string | undefined => {
   const value = values[name];
   return typeof value === 'string' ? value : undefined;

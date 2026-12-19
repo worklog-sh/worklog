@@ -3,7 +3,7 @@ import { formatAge, formatTimestamp, shortId } from './time.js';
 import type { DailyView, HandoffView, ReadView, RecapView, StatusView, ThreadView } from './types.js';
 
 const READ_TEXT_MAX = 160;
-const DAILY_TEXT_MAX = 200;
+const VIEW_TEXT_MAX = 200;
 
 export const NO_SUMMARY = '(no summary)';
 
@@ -63,6 +63,23 @@ export const renderReadMarkdown = (view: ReadView, options: RenderReadMarkdownOp
   ]);
 };
 
+const formatOpenThreadMarkdown = (thread: ThreadView, now: Date, includeProject: boolean): string[] => {
+  const nextStep = thread.nextStep?.trim();
+  const project = includeProject ? `${singleLine(thread.projectName)} · ` : '';
+  const branch = thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`;
+  return [
+    `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${project}${clip(thread.title, 80)} (${shortId(thread.id)})${branch} · updated ${formatTimestamp(thread.updatedAt)} (${formatAge(thread.updatedAt, now)})`,
+    `  Summary: ${textOr(thread.summary, NO_SUMMARY, VIEW_TEXT_MAX)}`,
+    ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, VIEW_TEXT_MAX)}`]),
+  ];
+};
+
+export const formatDailyWindowLabel = (view: DailyView): string => {
+  return view.windowMode === 'days' && view.days !== null
+    ? `last ${plural(view.days, 'day')}`
+    : `since ${view.since.slice(0, 10)}`;
+};
+
 export const renderStatusMarkdown = (view: StatusView, now: Date): string => {
   if (view.projects.length === 0) {
     return lines([
@@ -75,35 +92,12 @@ export const renderStatusMarkdown = (view: StatusView, now: Date): string => {
   const { blocked, inProgress, stale } = view.totals;
   const body = view.projects.flatMap((project) => [
     `## ${projectLabel(project.projectName, project.projectId)}`,
-    ...project.threads.flatMap((thread) => {
-      const nextStep = thread.nextStep?.trim();
-      return [
-        `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`} · updated ${formatTimestamp(thread.updatedAt)} (${formatAge(thread.updatedAt, now)})`,
-        `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
-        ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, DAILY_TEXT_MAX)}`]),
-      ];
-    }),
+    ...project.threads.flatMap((thread) => formatOpenThreadMarkdown(thread, now, false)),
   ]);
   return lines([
     `# WorkLog status · ${view.generatedAt.slice(0, 10)} · ${blocked} blocked · ${inProgress} in progress · ${stale} stale`,
     ...body,
   ]);
-};
-
-const formatDailyWindowLabel = (view: DailyView): string => {
-  return view.windowMode === 'days' && view.days !== null
-    ? `last ${plural(view.days, 'day')}`
-    : `since ${view.since.slice(0, 10)}`;
-};
-
-const formatDailyOpenThread = (thread: ThreadView, now: Date): string[] => {
-  const nextStep = thread.nextStep?.trim();
-  const branch = thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`;
-  return [
-    `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${singleLine(thread.projectName)} · ${clip(thread.title, 80)} (${shortId(thread.id)})${branch} · updated ${formatTimestamp(thread.updatedAt)} (${formatAge(thread.updatedAt, now)})`,
-    `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
-    ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, DAILY_TEXT_MAX)}`]),
-  ];
 };
 
 export const renderDailyMarkdown = (view: DailyView, now: Date): string => {
@@ -125,16 +119,16 @@ export const renderDailyMarkdown = (view: DailyView, now: Date): string => {
         const branch = thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`;
         return [
           `- [COMPLETED] ${singleLine(thread.projectName)} · ${clip(thread.title, 80)} (${shortId(thread.id)})${branch} · completed ${formatTimestamp(doneAt)} (${formatAge(doneAt, now)})`,
-          `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
+          `  Summary: ${textOr(thread.summary, NO_SUMMARY, VIEW_TEXT_MAX)}`,
         ];
       }),
     );
   }
   if (view.inProgress.length > 0) {
-    sections.push('## In progress', ...view.inProgress.flatMap((thread) => formatDailyOpenThread(thread, now)));
+    sections.push('## In progress', ...view.inProgress.flatMap((thread) => formatOpenThreadMarkdown(thread, now, true)));
   }
   if (view.blocked.length > 0) {
-    sections.push('## Blocked', ...view.blocked.flatMap((thread) => formatDailyOpenThread(thread, now)));
+    sections.push('## Blocked', ...view.blocked.flatMap((thread) => formatOpenThreadMarkdown(thread, now, true)));
   }
 
   return lines([
@@ -179,8 +173,8 @@ export const renderRecapMarkdown = (view: RecapView): string => {
             const nextStep = thread.nextStep?.trim();
             return [
               `- ${thread.active ? '* ' : ''}[${STATUS_LABEL[thread.status]}]${thread.stale ? ' [STALE]' : ''} ${clip(thread.title, 80)} (${shortId(thread.id)})${thread.branch === null ? '' : ` · ${singleLine(thread.branch)}`} · ${plural(thread.checkpointCount, 'checkpoint')}`,
-              `  Summary: ${textOr(thread.summary, NO_SUMMARY, DAILY_TEXT_MAX)}`,
-              ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, DAILY_TEXT_MAX)}`]),
+              `  Summary: ${textOr(thread.summary, NO_SUMMARY, VIEW_TEXT_MAX)}`,
+              ...(nextStep === undefined || nextStep === '' ? [] : [`  Next: ${clip(nextStep, VIEW_TEXT_MAX)}`]),
             ];
           }),
         ];

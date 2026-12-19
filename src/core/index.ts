@@ -113,6 +113,7 @@ export {
   clip,
   estimateTokens,
   formatAge,
+  formatDailyWindowLabel,
   formatTimestamp,
   inferProjectFromCwd,
   renderDailyMarkdown,

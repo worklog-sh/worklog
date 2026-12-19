@@ -13,12 +13,12 @@ import {
   type CommandIO,
   EXIT_OK,
   nowFrom,
+  parseDays,
   parseFlags,
   reportError,
   runWithStorage,
   stringOption,
   themeForCommand,
-  UsageError,
 } from './io.js';
 
 export type DailyOptions = { days?: number; project?: string; json?: boolean };
@@ -43,18 +43,8 @@ const DAILY_FLAG_OPTIONS = {
   json: { type: 'boolean' },
 } as const;
 
-const parseDays = (raw: string | undefined): number | undefined => {
-  if (raw === undefined) {
-    return undefined;
-  }
-  if (!/^\d+$/.test(raw) || Number(raw) < DAILY_MIN_DAYS || Number(raw) > DAILY_MAX_DAYS) {
-    throw new UsageError(`--days must be an integer from ${DAILY_MIN_DAYS} to ${DAILY_MAX_DAYS}.`);
-  }
-  return Number(raw);
-};
-
 const dailyOptionsFromValues = (values: ParsedArgs['values']): DailyOptions => {
-  const days = parseDays(stringOption(values, 'days'));
+  const days = parseDays(stringOption(values, 'days'), DAILY_MIN_DAYS, DAILY_MAX_DAYS);
   const project = stringOption(values, 'project');
   const json = booleanOption(values, 'json');
   return {

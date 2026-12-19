@@ -27,7 +27,7 @@ The `worklog` and `wl` commands. This folder reads the command line, calls core,
 Create `commands/<name>.ts` exporting `handler: CommandHandler`, then add one line to `commands/index.ts`:
 
 ```ts
-{ name: 'daily', usage: 'daily', summary: 'Morning briefing', load: async () => (await import('./daily.js')).handler },
+{ name: 'daily', usage: 'daily [--days <n>]', summary: 'Standup briefing', load: async () => (await import('./daily.js')).handler },
 ```
 
 It shows up in `worklog --help` automatically. Get config with `ctx.loadConfig()` and storage with `ctx.openApp(config)`; always `close()` the app.

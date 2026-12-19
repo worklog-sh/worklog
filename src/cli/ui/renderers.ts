@@ -2,6 +2,7 @@ import {
   clip,
   displayTitle,
   formatAge,
+  formatDailyWindowLabel,
   formatTimestamp,
   shortId,
   singleLine,
@@ -129,10 +130,7 @@ export const renderStatusStyled = (view: StatusView, now: Date, theme: Theme): s
 /** Renders standup-focused `wl daily` for interactive TTY sessions. */
 export const renderDailyStyled = (view: DailyView, now: Date, theme: Theme): string => {
   const sep = ` ${theme.glyphs.bullet} `;
-  const windowLabel = view.windowMode === 'days' && view.days !== null
-    ? `last ${plural(view.days, 'day')}`
-    : `since ${view.since.slice(0, 10)}`;
-  const header = `${brandHeader(theme, 'daily')}  ${theme.dim(`(${windowLabel})`)}`;
+  const header = `${brandHeader(theme, 'daily')}  ${theme.dim(`(${formatDailyWindowLabel(view)})`)}`;
   const tally = theme.dim(
     [
       `${view.totals.completed} done`,

@@ -6,6 +6,7 @@ export {
   DAILY_MIN_DAYS,
 } from './daily-view.js';
 export {
+  formatDailyWindowLabel,
   NO_SUMMARY,
   renderDailyMarkdown,
   renderJson,

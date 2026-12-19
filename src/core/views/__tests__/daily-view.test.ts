@@ -173,6 +173,48 @@ describe('buildDailyView', () => {
     expect(markdown).not.toContain('undefined');
   });
 
+  it('includes checkpoint-less threads created via wl start and counts them as active days', async () => {
+    const storage = await createStorage();
+    await storage.ensureProject({ key: 'worklog', displayName: 'worklog' }, '2026-12-05T14:00:00.000Z');
+    // Thread started 3 days earlier with zero checkpoints (like plain `wl start "<title>"`).
+    await storage.createThread({
+      id: 'started-fri',
+      projectId: 'worklog',
+      title: 'Plan v0.3 milestones',
+      createdAt: '2026-12-05T14:00:00.000Z',
+    });
+    // Thread started today with zero checkpoints.
+    await storage.createThread({
+      id: 'started-today',
+      projectId: 'worklog',
+      title: 'Draft release notes',
+      createdAt: hoursAgo(1),
+    });
+
+    const view = await buildDailyView(storage, {}, NOW);
+    expect(view.since).toBe('2026-12-05T00:00:00.000Z');
+    expect(view.inProgress.map(({ id }) => id)).toEqual(['started-today', 'started-fri']);
+  });
+
+  it('excludes threads completed after `now` from a point-in-time standup view', async () => {
+    const storage = await createStorage();
+    await seed(storage, {
+      thread: 'future-done',
+      type: 'progress',
+      summary: 'Working at noon',
+      at: hoursAgo(2),
+    });
+    await seed(storage, {
+      thread: 'future-done',
+      type: 'completed',
+      summary: 'Finished later',
+      at: new Date(NOW.getTime() + 2 * 60 * 60 * 1000).toISOString(),
+    });
+
+    const view = await buildDailyView(storage, { days: 1 }, NOW);
+    expect(view.completed).toEqual([]);
+  });
+
   it('renders an empty state when there is no recent activity or blockers', async () => {
     const storage = await createStorage();
     const view = await buildDailyView(storage, {}, NOW);

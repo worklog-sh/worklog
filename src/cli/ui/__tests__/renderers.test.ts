@@ -182,6 +182,11 @@ describe('styled TTY renderers', () => {
     const nextLine = lines.find((line) => line.includes('↳ Next: Rotate')) ?? '';
     expect(nextLine.indexOf('↳')).toBe(blockedLine.indexOf('Stripe webhook retry'));
 
+    const daysPlain = stripVTControlCharacters(
+      renderDailyStyled({ ...view, windowMode: 'days', days: 2 }, NOW, TTY_THEME),
+    );
+    expect(daysPlain).toContain('WorkLog_ daily  (last 2 days)');
+
     const emptyView: DailyView = {
       ...view,
       totals: { completed: 0, inProgress: 0, blocked: 0 },

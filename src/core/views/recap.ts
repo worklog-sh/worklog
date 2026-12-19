@@ -1,5 +1,5 @@
 import { ValidationError, type Checkpoint, type Thread } from '../../storage/contracts.js';
-import { compareForDaily } from '../thread-queries.js';
+import { compareForStatus } from '../thread-queries.js';
 import { clip } from './budget.js';
 import { listAllCheckpoints, listThreadsByIds } from './pagination.js';
 import { projectIndex, resolveProject, toThreadView } from './project.js';
@@ -102,7 +102,7 @@ export const buildRecapView = async (storage: ViewStorage, query: RecapQuery, no
       const owner = projectsById.get(projectId);
       const projectName = owner?.displayName ?? projectId;
       const activeItems = bucket.active
-        .sort(compareForDaily)
+        .sort(compareForStatus)
         .map((thread) => toRecapItem(thread, projectName, owner?.activeThreadId === thread.id));
       return {
         projectId,

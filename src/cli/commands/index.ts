@@ -2,7 +2,7 @@ import type { CommandEntry } from '../types.js';
 
 /** Command registry: add one line per command; handlers load lazily. */
 export const COMMANDS: readonly CommandEntry[] = [
-  { name: 'add', usage: 'add "<note>"', summary: 'Log a checkpoint. Default when no command is given.', load: async () => (await import('./add.js')).handler },
+  { name: 'add', usage: 'add "<note>"', summary: 'Log a checkpoint (shorthand: wl "<note>").', load: async () => (await import('./add.js')).handler },
   { name: 'start', usage: 'start "<title>"', summary: 'Start a new thread and set it active.', load: async () => (await import('./start.js')).handler },
   { name: 'use', usage: 'use [<query>]', summary: 'List open threads or switch the active thread.', load: async () => (await import('./use.js')).handler },
   { name: 'done', usage: 'done ["<note>"]', summary: 'Complete the active or specified thread.', load: async () => (await import('./done.js')).handler },

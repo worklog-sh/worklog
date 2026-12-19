@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigError } from '../../core/config/index.js';
 import { ConnectionError } from '../../storage/errors.js';
@@ -37,6 +38,15 @@ describe('router', () => {
     const barePlain = await run(['--plain']);
     expect(barePlain.code).toBe(0);
     expect(barePlain.stdout).toContain('# WorkLog status');
+
+    const bareNoColor = await run(['--no-color']);
+    expect(bareNoColor.code).toBe(0);
+    expect(bareNoColor.stdout).toContain('# WorkLog status');
+
+    const bareColor = await run(['--color']);
+    expect(bareColor.code).toBe(0);
+    expect(bareColor.stdout).toMatch(/\x1b\[[0-9;]*m/);
+    expect(stripVTControlCharacters(bareColor.stdout)).toContain('WorkLog_ status');
 
     // Falls back to global help if a custom command registry omits status.
     const helpFallback = await run([], { commands: [stubEntry('sync')] });

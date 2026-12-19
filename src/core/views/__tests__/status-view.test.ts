@@ -39,13 +39,18 @@ describe('buildStatusView', () => {
     await seed(storage, { thread: 'wl-blocked', type: 'blocked', title: 'Fix spool', summary: 'Replay drops rows', nextStep: 'Add retry', at: hoursAgo(26) });
     await seed(storage, { thread: 'wl-stale', title: 'Read engine', summary: 'Draft types', at: hoursAgo(96) });
     await seed(storage, { thread: 'api-1', project: 'api', at: hoursAgo(1) });
+    await storage.setActiveThread('worklog', 'wl-blocked');
 
     const view = await buildStatusView(storage, { project: 'WorkLog' }, NOW);
+    expect(view.projects[0]?.threads.map(({ id, active }) => [id, active])).toEqual([
+      ['wl-blocked', true],
+      ['wl-stale', false],
+    ]);
     const markdown = renderStatusMarkdown(view, NOW);
     expect(markdown).toBe([
       '# WorkLog status · 2026-12-08 · 1 blocked · 1 in progress · 1 stale',
       '## worklog',
-      '- [BLOCKED] Fix spool (wl-block) · updated 2026-12-07 10:00Z (26h)',
+      '- * [BLOCKED] Fix spool (wl-block) · updated 2026-12-07 10:00Z (26h)',
       '  Summary: Replay drops rows',
       '  Next: Add retry',
       '- [IN PROGRESS] [STALE] Read engine (wl-stale) · updated 2026-12-04 12:00Z (4d)',
