@@ -151,6 +151,8 @@ describe('ANSI-leak & non-interactive E2E regression suite', () => {
 
   it('emits zero ANSI or glyphs for every structured --json and --jsonl command even under FORCE_COLOR=1 and --color', () => {
     const cases: Array<readonly string[]> = [
+      ['status', '--json'],
+      ['status', '--json', '--color'],
       ['daily', '--json'],
       ['daily', '--json', '--color'],
       ['read', '--json'],
@@ -184,6 +186,8 @@ describe('ANSI-leak & non-interactive E2E regression suite', () => {
     const initHome = fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-ansi-init-'));
     try {
       const pipedCases: Array<{ readonly args: readonly string[]; readonly cwd?: string }> = [
+        { args: [] },
+        { args: ['status'] },
         { args: ['daily'] },
         { args: ['read'] },
         { args: ['handoff', '-p', 'payments-api'] },
@@ -207,8 +211,12 @@ describe('ANSI-leak & non-interactive E2E regression suite', () => {
         assertUnstyled(result.stderr, `piped ${args.join(' ')} stderr`);
       }
 
-      // Preserve plain markers in piped daily output.
+      // Preserve plain markers in piped status and daily output.
+      const status = runBin(['status']);
+      expect(status.stdout).toContain('[BLOCKED]');
+      expect(status.stdout).toContain('[IN PROGRESS]');
       const daily = runBin(['daily']);
+      expect(daily.stdout).toContain('[COMPLETED]');
       expect(daily.stdout).toContain('[BLOCKED]');
       expect(daily.stdout).toContain('[IN PROGRESS]');
     } finally {

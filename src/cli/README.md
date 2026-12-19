@@ -11,7 +11,7 @@ The `worklog` and `wl` commands. This folder reads the command line, calls core,
 
 ## How a command is picked
 
-1. Nothing, `-h`, `--help`, or `help` shows help. `help <command>` shows that command's help.
+1. No arguments runs `status` (so bare `wl` shows live status). `-h`, `--help`, or `help` shows help; `help <command>` shows that command's help.
 2. `-v` or `--version` shows the version.
 3. A registered command name runs that command.
 4. Any planned reserved commands in `RESERVED_COMMANDS` say "not available yet".
@@ -27,7 +27,7 @@ The `worklog` and `wl` commands. This folder reads the command line, calls core,
 Create `commands/<name>.ts` exporting `handler: CommandHandler`, then add one line to `commands/index.ts`:
 
 ```ts
-{ name: 'daily', usage: 'daily', summary: 'Morning briefing', load: async () => (await import('./daily.js')).handler },
+{ name: 'daily', usage: 'daily [--days <n>]', summary: 'Standup briefing', load: async () => (await import('./daily.js')).handler },
 ```
 
 It shows up in `worklog --help` automatically. Get config with `ctx.loadConfig()` and storage with `ctx.openApp(config)`; always `close()` the app.

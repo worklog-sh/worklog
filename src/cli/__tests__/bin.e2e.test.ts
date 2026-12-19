@@ -253,7 +253,9 @@ describe('dist/bin.js', () => {
     expect(median).toBeLessThan(MAX_RUN_MS);
 
     expect(cli('read', '--active', '--jsonl').stdout.split('\n')).toHaveLength(1);
-    expect(cli('daily', '-p', 'e2e').stdout).toContain('## e2e');
+    expect(cli().stdout).toContain('## e2e');
+    expect(cli('status', '-p', 'e2e').stdout).toContain('## e2e');
+    expect(cli('daily', '-p', 'e2e').stdout).toContain('# Daily standup');
     expect(cli('handoff', '-p', 'e2e').stdout).toContain('## WorkLog handoff:');
   });
 

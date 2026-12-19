@@ -8,7 +8,7 @@ type CommandGroup = {
 
 const COMMAND_GROUPS: readonly CommandGroup[] = [
   { title: 'Daily Flow', names: ['start', 'use', 'done', 'add'] },
-  { title: 'Views & Context', names: ['daily', 'read', 'handoff', 'recap'] },
+  { title: 'Views & Context', names: ['status', 'daily', 'read', 'handoff', 'recap'] },
   { title: 'Setup & Meta', names: ['init', 'mcp', 'telemetry', 'feedback', 'cloud'] },
 ];
 
@@ -60,6 +60,7 @@ export const globalHelp = (
   return [
     ...(styled ? [brandHeader(theme, undefined, version), ''] : []),
     'Usage: worklog <command> [options]',
+    '       wl                    Show live status (same as: wl status)',
     '       wl "<note>" [-p project] [-s status] [-n next] [-t thread]',
     '',
     ...sections,

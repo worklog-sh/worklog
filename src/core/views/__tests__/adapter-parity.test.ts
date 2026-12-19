@@ -4,6 +4,7 @@ import { buildDailyView } from '../daily-view.js';
 import { renderJson } from '../format.js';
 import { buildHandoffView } from '../handoff-view.js';
 import { buildReadView } from '../read-view.js';
+import { buildStatusView } from '../status-view.js';
 import { createStorage, hoursAgo, NOW, seed } from './fixtures.js';
 
 const opened: StorageAdapter[] = [];
@@ -21,6 +22,7 @@ const scenario = async (type: 'memory' | 'sqlite'): Promise<string[]> => {
   return [
     renderJson(await buildReadView(storage, {}, NOW)),
     renderJson(await buildReadView(storage, { includeArchived: true, limit: 2 }, NOW)),
+    renderJson(await buildStatusView(storage, {}, NOW)),
     renderJson(await buildDailyView(storage, {}, NOW)),
     renderJson(await buildHandoffView(storage, { project: 'worklog' }, {}, NOW)),
   ];

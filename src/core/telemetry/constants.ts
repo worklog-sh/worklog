@@ -5,6 +5,7 @@ export const TELEMETRY_COMMANDS = [
   'use',
   'done',
   'read',
+  'status',
   'daily',
   'handoff',
   'recap',

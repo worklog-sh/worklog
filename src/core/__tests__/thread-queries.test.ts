@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Thread } from '../../storage/types.js';
-import { compareForDaily, groupByProject, isStale } from '../thread-queries.js';
+import { compareForStatus, groupByProject, isStale } from '../thread-queries.js';
 
 const thread = (id: string, overrides: Partial<Thread> = {}): Thread => ({
   id,
@@ -27,7 +27,7 @@ describe('isStale', () => {
   });
 });
 
-describe('daily ordering and grouping', () => {
+describe('status ordering and grouping', () => {
   it('sorts blocked before in_progress, newest first, and groups by project ID', () => {
     const threads = [
       thread('a-old', { updatedAt: '2025-01-05T00:00:00.000Z' }),
@@ -36,7 +36,7 @@ describe('daily ordering and grouping', () => {
       thread('a-blocked', { status: 'blocked', updatedAt: '2025-01-01T00:00:00.000Z' }),
     ];
 
-    expect([...threads].sort(compareForDaily).map(({ id }) => id)).toEqual([
+    expect([...threads].sort(compareForStatus).map(({ id }) => id)).toEqual([
       'b-blocked',
       'a-blocked',
       'a-new',

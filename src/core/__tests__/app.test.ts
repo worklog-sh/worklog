@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { openApp } from '../app.js';
 import type { WorkLogConfig } from '../config/index.js';
-import { buildDailyView, buildHandoffView, buildReadView } from '../views/index.js';
+import { buildDailyView, buildHandoffView, buildReadView, buildStatusView } from '../views/index.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
@@ -116,11 +116,16 @@ describe('openApp auto-archiving', () => {
       const storedArchived = await app.storage.getThreadById(archived?.id ?? '');
       expect(storedArchived?.archivedAt).toBe(now.toISOString());
 
-      const daily = await buildDailyView(app.storage, {}, now);
-      expect(daily.projects.flatMap((project) => project.threads).map((thread) => thread.summary)).toEqual([
+      const status = await buildStatusView(app.storage, {}, now);
+      expect(status.projects.flatMap((project) => project.threads).map((thread) => thread.summary)).toEqual([
         'Still blocked after 30d',
         'Still open after 30d',
       ]);
+
+      const daily = await buildDailyView(app.storage, {}, now);
+      expect(daily.blocked.map((thread) => thread.summary)).toEqual(['Still blocked after 30d']);
+      expect(daily.completed).toEqual([]);
+      expect(daily.inProgress).toEqual([]);
 
       const handoff = await buildHandoffView(app.storage, { project: 'worklog' }, {}, now);
       expect(handoff.thread?.summary).toBe('Still blocked after 30d');

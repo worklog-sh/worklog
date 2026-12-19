@@ -1,3 +1,4 @@
+import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigError } from '../../core/config/index.js';
 import { ConnectionError } from '../../storage/errors.js';
@@ -14,15 +15,43 @@ const stubEntry = (name: string, run: CommandHandler['run'] = async () => {}): C
 });
 
 describe('router', () => {
-  it('prints global help listing registered commands', async () => {
+  it('prints global help for --help, -h, and help', async () => {
     const { run } = createHarness();
     const extra = stubEntry('sync');
-    for (const argv of [[], ['--help'], ['-h'], ['help']]) {
+    for (const argv of [['--help'], ['-h'], ['help']]) {
       const result = await run(argv, { commands: [...COMMANDS, extra] });
       expect(result.code).toBe(0);
       expect(result.stdout).toContain('Usage: worklog <command>');
       expect(result.stdout).toContain('Stub sync');
     }
+  });
+
+  it('runs status when invoked with no arguments (bare wl shortcut)', async () => {
+    const { run } = createHarness();
+    await run(['Ship views', '-p', 'worklog', '-n', 'Wire CLI']);
+
+    const bare = await run([]);
+    expect(bare.code).toBe(0);
+    expect(bare.stdout).toContain('# WorkLog status');
+    expect(bare.stdout).toContain('## worklog');
+
+    const barePlain = await run(['--plain']);
+    expect(barePlain.code).toBe(0);
+    expect(barePlain.stdout).toContain('# WorkLog status');
+
+    const bareNoColor = await run(['--no-color']);
+    expect(bareNoColor.code).toBe(0);
+    expect(bareNoColor.stdout).toContain('# WorkLog status');
+
+    const bareColor = await run(['--color']);
+    expect(bareColor.code).toBe(0);
+    expect(bareColor.stdout).toMatch(/\x1b\[[0-9;]*m/);
+    expect(stripVTControlCharacters(bareColor.stdout)).toContain('WorkLog_ status');
+
+    // Falls back to global help if a custom command registry omits status.
+    const helpFallback = await run([], { commands: [stubEntry('sync')] });
+    expect(helpFallback.code).toBe(0);
+    expect(helpFallback.stdout).toContain('Usage: worklog <command>');
   });
 
   it('prints command help via --help and help <cmd>', async () => {
@@ -88,9 +117,10 @@ describe('router', () => {
     });
   });
 
-  it('dispatches read, daily, and handoff through the default registry', async () => {
+  it('dispatches read, status, daily, and handoff through the default registry', async () => {
     const { run } = createHarness();
     expect((await run(['read', '--help'])).stdout).toContain('Usage: worklog read');
+    expect((await run(['status', '--help'])).stdout).toContain('Usage: worklog status');
     expect((await run(['daily', '--help'])).stdout).toContain('Usage: worklog daily');
     expect((await run(['help', 'handoff'])).stdout).toContain('Usage: worklog handoff');
 
@@ -101,9 +131,15 @@ describe('router', () => {
     expect(readJsonl.code).toBe(0);
     expect(JSON.parse(readJsonl.stdout)).toMatchObject({ projectId: 'worklog', status: 'in_progress', nextStep: 'Wire CLI' });
 
+    const status = await run(['status']);
+    expect(status.code).toBe(0);
+    expect(status.stdout).toContain('# WorkLog status');
+    expect(status.stdout).toContain('## worklog');
+
     const daily = await run(['daily']);
     expect(daily.code).toBe(0);
-    expect(daily.stdout).toContain('## worklog');
+    expect(daily.stdout).toContain('# Daily standup');
+    expect(daily.stdout).toContain('## In progress');
 
     const handoff = await run(['handoff', '-p', 'worklog']);
     expect(handoff.code).toBe(0);

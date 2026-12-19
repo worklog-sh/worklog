@@ -47,15 +47,15 @@ Switch between Claude Code, Cursor, Copilot, or your terminal without re-explain
 
 ---
 
-## Morning Briefing Across Every Repo
+## Live Status & Standup Briefings
 
-Run `wl daily` to see where everything stands across every repository and agent you touched:
+Run `wl` (shortcut for `wl status`) to see where everything stands right now across every repository and agent you touched, or `wl daily` before standup for recently completed work, active progress, and all open blockers:
 
 <p align="center">
-  <img src="assets/demo-daily.gif" alt="WorkLog morning briefing across multiple repositories using wl daily" width="700" />
+  <img src="assets/demo-daily.gif" alt="WorkLog live status and morning briefing across multiple repositories" width="700" />
 </p>
 
-Blockers sort to the top, tasks untouched for more than 3 days are flagged `[STALE]`, and every open thread keeps its latest `Next:` step visible.
+In `wl` / `wl status`, blockers sort to the top, tasks untouched for more than 3 days are flagged `[STALE]`, and every open thread keeps its latest `Next:` step visible. In `wl daily`, completed and active work automatically starts from your last active day (so Mondays still include Friday) alongside every open blocker.
 
 ---
 
@@ -63,10 +63,11 @@ Blockers sort to the top, tasks untouched for more than 3 days are flagged `[STA
 
 | Command | What it does |
 | :--- | :--- |
+| `wl` / `wl status` | Live view across all repos (blocked first, stale flagged, `Next:` visible) |
+| `wl daily` | Standup briefing: done since last active day, active in-progress, and all open blockers |
 | `wl start "Stripe webhook retry" --next "Add backoff"` | Start a new task thread (prints its full thread ID) and set it active |
 | `wl "Switched to deterministic idempotency keys"` | Log a quick note without overwriting your `Next:` step (pass `-t <id>` in parallel sessions) |
 | `worklog add "Blocked on staging secret" --status blocked --next "Rotate key"` | Record a blocker and update the next step |
-| `wl daily` | Morning briefing across all repos (blockers first, stale flagged) |
 | `wl handoff` | Print a copy-ready `<500`-token Markdown summary for any agent |
 | `wl use [query]` | List open threads or switch the active task in this repo |
 | `wl done "Shipped retry backoff"` | Mark the active task complete (or `--thread <id>` for a specific thread) |

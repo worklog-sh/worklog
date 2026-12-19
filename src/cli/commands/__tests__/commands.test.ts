@@ -5,6 +5,7 @@ import { dailyCommand } from '../daily.js';
 import { handoffCommand } from '../handoff.js';
 import type { CommandIO } from '../io.js';
 import { readCommand } from '../read.js';
+import { statusCommand } from '../status.js';
 
 const capture = (cwd = '/nowhere') => {
   const out: string[] = [];
@@ -78,21 +79,49 @@ describe('readCommand', () => {
   });
 });
 
+describe('statusCommand', () => {
+  it('prints live status Markdown by default and JSON with --json', async () => {
+    const storage = await seeded();
+    const markdown = capture();
+    expect(await statusCommand(storage, [], markdown.io)).toBe(0);
+    expect(markdown.out()).toMatch(/^# WorkLog status · 2026-12-08 · 1 blocked · 1 in progress · 0 stale\n## worklog\n- \[BLOCKED\]/);
+
+    const json = capture();
+    expect(await statusCommand(storage, ['--json', '--project', 'worklog'], json.io)).toBe(0);
+    expect(JSON.parse(json.out())).toMatchObject({ kind: 'status', projectId: 'worklog', totals: { blocked: 1, inProgress: 1 } });
+  });
+
+  it('exits 1 for an unknown project and 2 on invalid flags', async () => {
+    expect(await statusCommand(await seeded(), ['--project', 'nope'], capture().io)).toBe(1);
+    expect(await statusCommand(await seeded(), ['--bogus'], capture().io)).toBe(2);
+  });
+});
+
 describe('dailyCommand', () => {
-  it('prints Markdown by default and JSON with --json', async () => {
+  it('prints standup Markdown by default and JSON with --json', async () => {
     const storage = await seeded();
     const markdown = capture();
     expect(await dailyCommand(storage, [], markdown.io)).toBe(0);
-    expect(markdown.out()).toMatch(/^# Daily briefing · 2026-12-08 · 1 blocked · 1 in progress · 0 stale\n## worklog\n- \[BLOCKED\]/);
+    expect(markdown.out()).toMatch(/^# Daily standup · 2026-12-08 · since 2026-12-07 · 1 done · 1 in progress · 1 blocked\n## Done\n- \[COMPLETED\]/);
+    expect(markdown.out()).toContain('## In progress');
+    expect(markdown.out()).toContain('## Blocked');
 
     const json = capture();
-    expect(await dailyCommand(storage, ['--json', '--project', 'worklog'], json.io)).toBe(0);
-    expect(JSON.parse(json.out())).toMatchObject({ kind: 'daily', projectId: 'worklog', totals: { blocked: 1, inProgress: 1 } });
+    expect(await dailyCommand(storage, ['--json', '--project', 'worklog', '--days', '2'], json.io)).toBe(0);
+    expect(JSON.parse(json.out())).toMatchObject({
+      kind: 'daily',
+      windowMode: 'days',
+      days: 2,
+      projectId: 'worklog',
+      totals: { completed: 1, inProgress: 1, blocked: 1 },
+    });
   });
 
-  it('exits 1 for an unknown project', async () => {
-    const { io } = capture();
-    expect(await dailyCommand(await seeded(), ['--project', 'nope'], io)).toBe(1);
+  it('exits 1 for an unknown project and 2 for invalid --days', async () => {
+    expect(await dailyCommand(await seeded(), ['--project', 'nope'], capture().io)).toBe(1);
+    expect(await dailyCommand(await seeded(), ['--days', '0'], capture().io)).toBe(2);
+    expect(await dailyCommand(await seeded(), ['--days', '91'], capture().io)).toBe(2);
+    expect(await dailyCommand(await seeded(), ['--days', 'abc'], capture().io)).toBe(2);
   });
 });
 

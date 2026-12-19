@@ -1,112 +1,224 @@
 import { describe, expect, it } from 'vitest';
+import { ValidationError } from '../../../storage/contracts.js';
 import { buildDailyView } from '../daily-view.js';
 import { renderDailyMarkdown } from '../format.js';
 import { createStorage, hoursAgo, NOW, seed } from './fixtures.js';
 
 describe('buildDailyView', () => {
-  it('groups open threads by project, blocked first, then newest', async () => {
+  it('defaults to since last active day, including yesterday morning work (>24h ago) and all open blockers', async () => {
     const storage = await createStorage();
-    await seed(storage, { thread: 'wl-new', at: hoursAgo(1) });
-    await seed(storage, { thread: 'wl-blocked', type: 'blocked', at: hoursAgo(30) });
-    await seed(storage, { thread: 'wl-old', at: hoursAgo(10) });
-    await seed(storage, { thread: 'api-1', project: 'api', projectName: 'API', at: hoursAgo(3) });
-    await seed(storage, { thread: 'wl-done', type: 'completed', at: hoursAgo(1) });
+    // NOW is 2026-12-08T12:00:00Z; yesterday morning (27h ago = 2026-12-07T09:00:00Z) should be included.
+    await seed(storage, {
+      thread: 'wl-done-yday',
+      type: 'completed',
+      title: 'Ship retry backoff',
+      summary: 'Merged PR #42',
+      at: hoursAgo(27),
+    });
+    await seed(storage, {
+      thread: 'wl-active-today',
+      title: 'OAuth PKCE',
+      summary: 'Added verifier',
+      nextStep: 'Wire callback',
+      branch: 'feat/oauth',
+      at: hoursAgo(2),
+    });
+    // Old untouched in-progress thread from 4 days ago should NOT show in daily standup.
+    await seed(storage, {
+      thread: 'wl-old-wip',
+      title: 'Backfill invoices',
+      at: hoursAgo(96),
+    });
+    // Old blocker from 10 days ago MUST still show in daily standup.
+    await seed(storage, {
+      thread: 'api-old-blocker',
+      project: 'api',
+      projectName: 'API',
+      type: 'blocked',
+      title: 'Staging secret rotation',
+      summary: 'Waiting on DevOps',
+      nextStep: 'Ping platform team',
+      at: hoursAgo(240),
+    });
 
     const view = await buildDailyView(storage, {}, NOW);
-    expect(view.projects.map(({ projectId, threads }) => [projectId, threads.map(({ id }) => id)])).toEqual([
-      ['api', ['api-1']],
-      ['worklog', ['wl-blocked', 'wl-new', 'wl-old']],
-    ]);
-    expect(view.totals).toEqual({ blocked: 1, inProgress: 3, stale: 0 });
-    expect(view.staleAfterHours).toBe(72);
+    expect(view.windowMode).toBe('last_active_day');
+    expect(view.days).toBeNull();
+    expect(view.since).toBe('2026-12-07T00:00:00.000Z');
+    expect(view.totals).toEqual({ completed: 1, inProgress: 1, blocked: 1 });
+    expect(view.completed.map(({ id }) => id)).toEqual(['wl-done-yday']);
+    expect(view.inProgress.map(({ id }) => id)).toEqual(['wl-active-today']);
+    expect(view.blocked.map(({ id }) => id)).toEqual(['api-old-blocker']);
   });
 
-  it('flags in_progress threads as stale only after 72 hours', async () => {
+  it('spans weekends automatically by starting from the last active calendar day (up to 7 days back)', async () => {
     const storage = await createStorage();
-    await seed(storage, { thread: 'h71', at: hoursAgo(71) });
-    await seed(storage, { thread: 'h72', at: hoursAgo(72) });
-    await seed(storage, { thread: 'h73', at: hoursAgo(73) });
-    await seed(storage, { thread: 'b73', type: 'blocked', at: hoursAgo(73) });
-
-    const threads = (await buildDailyView(storage, {}, NOW)).projects.flatMap((project) => project.threads);
-    expect(Object.fromEntries(threads.map(({ id, stale }) => [id, stale]))).toEqual({
-      b73: false, h71: false, h72: false, h73: true,
+    // NOW is Tuesday 2026-12-08T12:00Z; pretend last active work was 3 days earlier (2026-12-05T15:00Z).
+    await seed(storage, {
+      thread: 'fri-done',
+      type: 'completed',
+      title: 'Friday release',
+      summary: 'Tagged v0.2',
+      at: '2026-12-05T15:00:00.000Z',
     });
+    await seed(storage, {
+      thread: 'older-done',
+      type: 'completed',
+      title: 'Earlier sprint work',
+      at: '2026-12-03T15:00:00.000Z',
+    });
+
+    const view = await buildDailyView(storage, {}, NOW);
+    expect(view.since).toBe('2026-12-05T00:00:00.000Z');
+    expect(view.completed.map(({ id }) => id)).toEqual(['fri-done']);
   });
 
-  it('filters by project and renders the briefing', async () => {
+  it('falls back to yesterday UTC when prior activity is older than 7 days', async () => {
     const storage = await createStorage();
-    await seed(storage, { thread: 'wl-blocked', type: 'blocked', title: 'Fix spool', summary: 'Replay drops rows', nextStep: 'Add retry', at: hoursAgo(26) });
-    await seed(storage, { thread: 'wl-stale', title: 'Read engine', summary: 'Draft types', at: hoursAgo(96) });
+    await seed(storage, {
+      thread: 'ancient-done',
+      type: 'completed',
+      at: hoursAgo(24 * 10),
+    });
+    await seed(storage, {
+      thread: 'today-wip',
+      at: hoursAgo(1),
+    });
+
+    const view = await buildDailyView(storage, {}, NOW);
+    expect(view.since).toBe('2026-12-07T00:00:00.000Z');
+    expect(view.completed).toEqual([]);
+    expect(view.inProgress.map(({ id }) => id)).toEqual(['today-wip']);
+  });
+
+  it('excludes previously completed threads that only received a later decision/handoff note', async () => {
+    const storage = await createStorage();
+    await seed(storage, {
+      thread: 'old-done',
+      type: 'completed',
+      summary: 'Finished last week',
+      at: hoursAgo(24 * 5),
+    });
+    await seed(storage, {
+      thread: 'old-done',
+      type: 'decision',
+      summary: 'Noted follow-up link',
+      at: hoursAgo(1),
+    });
+
+    const view = await buildDailyView(storage, { days: 1 }, NOW);
+    expect(view.completed).toEqual([]);
+  });
+
+  it('supports explicit --days rolling window and validates bounds', async () => {
+    const storage = await createStorage();
+    await seed(storage, { thread: 'd2-done', type: 'completed', at: hoursAgo(36) });
+    await seed(storage, { thread: 'd5-done', type: 'completed', at: hoursAgo(24 * 5) });
+
+    const twoDays = await buildDailyView(storage, { days: 2 }, NOW);
+    expect(twoDays.windowMode).toBe('days');
+    expect(twoDays.days).toBe(2);
+    expect(twoDays.completed.map(({ id }) => id)).toEqual(['d2-done']);
+
+    for (const invalid of [0, -1, 91, 1.5]) {
+      await expect(buildDailyView(storage, { days: invalid }, NOW)).rejects.toThrow(ValidationError);
+    }
+  });
+
+  it('filters by project and renders standup Markdown sections in Done -> In progress -> Blocked order', async () => {
+    const storage = await createStorage();
+    await seed(storage, {
+      thread: 'wl-done',
+      type: 'completed',
+      title: 'Fix spool',
+      summary: 'Merged retry fix',
+      at: hoursAgo(5),
+    });
+    await seed(storage, {
+      thread: 'wl-wip',
+      title: 'OAuth PKCE',
+      summary: 'Added verifier',
+      nextStep: 'Wire callback',
+      branch: 'feat/oauth',
+      at: hoursAgo(2),
+    });
+    await seed(storage, {
+      thread: 'wl-blocked',
+      type: 'blocked',
+      title: 'Rotate staging key',
+      summary: 'Waiting on IAM',
+      nextStep: 'Ping security',
+      at: hoursAgo(48),
+    });
     await seed(storage, { thread: 'api-1', project: 'api', at: hoursAgo(1) });
 
     const view = await buildDailyView(storage, { project: 'WorkLog' }, NOW);
     const markdown = renderDailyMarkdown(view, NOW);
     expect(markdown).toBe([
-      '# Daily briefing · 2026-12-08 · 1 blocked · 1 in progress · 1 stale',
-      '## worklog',
-      '- [BLOCKED] Fix spool (wl-block) · updated 2026-12-07 10:00Z (26h)',
-      '  Summary: Replay drops rows',
-      '  Next: Add retry',
-      '- [IN PROGRESS] [STALE] Read engine (wl-stale) · updated 2026-12-04 12:00Z (4d)',
-      '  Summary: Draft types',
+      '# Daily standup · 2026-12-08 · since 2026-12-06 · 1 done · 1 in progress · 1 blocked',
+      '## Done',
+      '- [COMPLETED] worklog · Fix spool (wl-done) · completed 2026-12-08 07:00Z (5h)',
+      '  Summary: Merged retry fix',
+      '## In progress',
+      '- [IN PROGRESS] worklog · OAuth PKCE (wl-wip) · feat/oauth · updated 2026-12-08 10:00Z (2h)',
+      '  Summary: Added verifier',
+      '  Next: Wire callback',
+      '## Blocked',
+      '- [BLOCKED] worklog · Rotate staging key (wl-block) · updated 2026-12-06 12:00Z (2d)',
+      '  Summary: Waiting on IAM',
+      '  Next: Ping security',
       '',
     ].join('\n'));
     expect(markdown).not.toContain('null');
     expect(markdown).not.toContain('undefined');
   });
 
-  it('renders an empty state when nothing is active', async () => {
+  it('includes checkpoint-less threads created via wl start and counts them as active days', async () => {
     const storage = await createStorage();
-    await seed(storage, { thread: 'done', type: 'completed', at: hoursAgo(1) });
+    await storage.ensureProject({ key: 'worklog', displayName: 'worklog' }, '2026-12-05T14:00:00.000Z');
+    // Thread started 3 days earlier with zero checkpoints (like plain `wl start "<title>"`).
+    await storage.createThread({
+      id: 'started-fri',
+      projectId: 'worklog',
+      title: 'Plan v0.3 milestones',
+      createdAt: '2026-12-05T14:00:00.000Z',
+    });
+    // Thread started today with zero checkpoints.
+    await storage.createThread({
+      id: 'started-today',
+      projectId: 'worklog',
+      title: 'Draft release notes',
+      createdAt: hoursAgo(1),
+    });
+
     const view = await buildDailyView(storage, {}, NOW);
-    expect(view.projects).toEqual([]);
-    expect(renderDailyMarkdown(view, NOW)).toBe('No active threads. Log one with: wl "<note>"\n');
+    expect(view.since).toBe('2026-12-05T00:00:00.000Z');
+    expect(view.inProgress.map(({ id }) => id)).toEqual(['started-today', 'started-fri']);
   });
 
-  it('preserves a sticky semantic next_step across null-nextStep git and manual checkpoints', async () => {
+  it('excludes threads completed after `now` from a point-in-time standup view', async () => {
     const storage = await createStorage();
     await seed(storage, {
-      thread: 't-sticky',
-      title: 'OAuth PKCE',
-      source: 'agent',
-      summary: 'Implemented verifier',
-      nextStep: 'Wire callback route',
-      branch: 'feat/oauth',
-      at: hoursAgo(5),
-    });
-    // Passive post-commit hook write (source: 'git', nextStep omitted / null)
-    await seed(storage, {
-      thread: 't-sticky',
-      source: 'git',
-      summary: 'chore: format files',
-      branch: 'feat/oauth',
-      at: hoursAgo(3),
-    });
-    // Quick manual note without --next
-    await seed(storage, {
-      thread: 't-sticky',
-      source: 'manual',
-      summary: 'Checked logs locally',
+      thread: 'future-done',
+      type: 'progress',
+      summary: 'Working at noon',
       at: hoursAgo(2),
     });
-
-    const view = await buildDailyView(storage, {}, NOW);
-    expect(view.projects[0]?.threads[0]).toMatchObject({
-      summary: 'Checked logs locally',
-      nextStep: 'Wire callback route',
-    });
-    expect(renderDailyMarkdown(view, NOW)).toContain('Next: Wire callback route');
-
-    // A newer non-null next_step supersedes the previous one.
     await seed(storage, {
-      thread: 't-sticky',
-      source: 'agent',
-      summary: 'Wired callback route',
-      nextStep: 'Add E2E test',
-      at: hoursAgo(1),
+      thread: 'future-done',
+      type: 'completed',
+      summary: 'Finished later',
+      at: new Date(NOW.getTime() + 2 * 60 * 60 * 1000).toISOString(),
     });
-    const updated = await buildDailyView(storage, {}, NOW);
-    expect(updated.projects[0]?.threads[0]?.nextStep).toBe('Add E2E test');
+
+    const view = await buildDailyView(storage, { days: 1 }, NOW);
+    expect(view.completed).toEqual([]);
+  });
+
+  it('renders an empty state when there is no recent activity or blockers', async () => {
+    const storage = await createStorage();
+    const view = await buildDailyView(storage, {}, NOW);
+    expect(view.totals).toEqual({ completed: 0, inProgress: 0, blocked: 0 });
+    expect(renderDailyMarkdown(view, NOW)).toBe('No recent activity or blockers. Start one with: wl start "<title>"\n');
   });
 });

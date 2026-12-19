@@ -1,6 +1,6 @@
 import type { Thread, ThreadStatus } from '../storage/contracts.js';
 
-/** in_progress threads untouched for longer than this are flagged [STALE] by `daily`. */
+/** in_progress threads untouched for longer than this are flagged [STALE] by `status`. */
 export const STALE_AFTER_DAYS = 3;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -15,7 +15,7 @@ export const isStale = (thread: Thread, now: Date, days: number = STALE_AFTER_DA
 };
 
 /** blocked first, then in_progress, then completed; newest first within a status. */
-export const compareForDaily = (left: Thread, right: Thread): number => {
+export const compareForStatus = (left: Thread, right: Thread): number => {
   return (
     STATUS_RANK[left.status] - STATUS_RANK[right.status] ||
     (left.updatedAt < right.updatedAt ? 1 : left.updatedAt > right.updatedAt ? -1 : 0) ||
@@ -25,7 +25,7 @@ export const compareForDaily = (left: Thread, right: Thread): number => {
 
 export type ProjectGroup = { projectId: string; threads: Thread[] };
 
-/** Groups by projectId (sorted by ID); threads keep compareForDaily order. */
+/** Groups by projectId (sorted by ID); threads keep compareForStatus order. */
 export const groupByProject = (threads: readonly Thread[]): ProjectGroup[] => {
   const groups = new Map<string, Thread[]>();
   for (const thread of threads) {
@@ -38,5 +38,5 @@ export const groupByProject = (threads: readonly Thread[]): ProjectGroup[] => {
   }
   return [...groups.entries()]
     .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
-    .map(([projectId, group]) => ({ projectId, threads: group.sort(compareForDaily) }));
+    .map(([projectId, group]) => ({ projectId, threads: group.sort(compareForStatus) }));
 };

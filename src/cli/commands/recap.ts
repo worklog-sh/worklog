@@ -15,6 +15,7 @@ import {
   type CommandIO,
   EXIT_OK,
   nowFrom,
+  parseDays,
   parseFlags,
   reportError,
   runWithStorage,
@@ -54,19 +55,9 @@ const RECAP_FLAG_OPTIONS = {
   jsonl: { type: 'boolean' },
 } as const;
 
-const parseDays = (raw: string | undefined): number | undefined => {
-  if (raw === undefined) {
-    return undefined;
-  }
-  if (!/^\d+$/.test(raw) || Number(raw) < RECAP_MIN_DAYS || Number(raw) > RECAP_MAX_DAYS) {
-    throw new UsageError(`--days must be an integer from ${RECAP_MIN_DAYS} to ${RECAP_MAX_DAYS}.`);
-  }
-  return Number(raw);
-};
-
 const recapOptionsFromValues = (values: ParsedArgs['values']): RecapOptions => {
   const week = booleanOption(values, 'week');
-  const days = parseDays(stringOption(values, 'days'));
+  const days = parseDays(stringOption(values, 'days'), RECAP_MIN_DAYS, RECAP_MAX_DAYS);
   const project = stringOption(values, 'project');
   const json = booleanOption(values, 'json');
   const jsonl = booleanOption(values, 'jsonl');
