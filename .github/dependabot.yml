@@ -7,6 +7,18 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - dependencies
+    ignore:
+      # Match @types/node major version to engines.node (>=22.14.0) so Node 24/26-only APIs fail typecheck.
+      - dependency-name: '@types/node'
+        update-types:
+          - version-update:semver-major
+    groups:
+      minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
 
   - package-ecosystem: github-actions
     directory: /
@@ -16,3 +28,10 @@ updates:
     labels:
       - dependencies
       - ci
+    groups:
+      minor-and-patch:
+        patterns:
+          - '*'
+        update-types:
+          - minor
+          - patch
