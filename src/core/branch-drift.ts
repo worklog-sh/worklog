@@ -10,22 +10,22 @@ export type BranchDriftReason =
   | 'previous_branch_merged'
   | 'cut_from_base';
 
-export interface BranchDriftCheckInput {
+export type BranchDriftCheckInput = {
   readonly cwd: string;
   readonly currentBranch: string | null;
   /** Prior checkpoint branches ordered oldest -> newest (most recent last). */
   readonly priorBranches: readonly (string | null)[];
   /** Per-git-call timeout in milliseconds (default: 150). */
   readonly timeoutMs?: number;
-}
+};
 
-export interface BranchDriftResult {
+export type BranchDriftResult = {
   readonly drifted: boolean;
   readonly reason?: BranchDriftReason;
   readonly currentBranch?: string;
   readonly previousBranch?: string;
   readonly baseRef?: string;
-}
+};
 
 type GitRunResult =
   | { readonly kind: 'ok'; readonly stdout: string }
@@ -96,7 +96,7 @@ const resolveBaseBranch = (cwd: string, timeoutMs: number): BaseBranch | null =>
 const resolvePrevRef = (cwd: string, previousBranch: string, timeoutMs: number): PrevRefLookup => {
   const candidates = [`refs/heads/${previousBranch}`, `refs/remotes/origin/${previousBranch}`] as const;
   for (const candidate of candidates) {
-    const check = runGit(['rev-parse', '--verify', '--quiet', candidate], cwd, timeoutMs);
+    const check = runGit(['show-ref', '--verify', '--quiet', candidate], cwd, timeoutMs);
     if (check.kind === 'ok') {
       return { kind: 'found', ref: candidate };
     }
@@ -114,22 +114,35 @@ export const detectBranchDrift = (input: BranchDriftCheckInput): BranchDriftResu
     return NOT_DRIFTED;
   }
 
+  const normalizedPrior: string[] = [];
   const seenBranches = new Set<string>();
-  let previousBranch: string | undefined;
   for (const raw of input.priorBranches) {
     const branch = raw?.trim() ?? '';
     if (branch !== '') {
       seenBranches.add(branch);
-      previousBranch = branch;
+      normalizedPrior.push(branch);
     }
   }
-  if (seenBranches.size === 0 || previousBranch === undefined || seenBranches.has(currentBranch)) {
+  if (seenBranches.size === 0 || seenBranches.has(currentBranch)) {
     return NOT_DRIFTED;
   }
 
   const timeoutMs = input.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const base = resolveBaseBranch(input.cwd, timeoutMs);
   if (base === null || currentBranch === base.baseName) {
+    return NOT_DRIFTED;
+  }
+
+  // Pick the most recent non-base branch so starting/noting on main never triggers a false merge hint.
+  let previousBranch: string | undefined;
+  for (let i = normalizedPrior.length - 1; i >= 0; i -= 1) {
+    const branch = normalizedPrior[i];
+    if (branch !== undefined && branch !== base.baseName) {
+      previousBranch = branch;
+      break;
+    }
+  }
+  if (previousBranch === undefined) {
     return NOT_DRIFTED;
   }
 

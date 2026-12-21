@@ -251,4 +251,102 @@ describe('detectBranchDrift', () => {
       priorBranches: ['feature-a'],
     })).toEqual({ drifted: false });
   });
+
+  it('ignores base-branch entries when selecting previousBranch so starting or noting on main does not false-positive', () => {
+    const { repo } = initRepoWithOrigin('main');
+
+    // Workflow 1: thread started on main -> cut first feature branch -> silent.
+    git(repo, ['checkout', '-b', 'feat/oauth', 'origin/main']);
+    commitFile(repo, 'oauth.txt', 'oauth\n', 'feat: oauth');
+    expect(detectBranchDrift({
+      cwd: repo,
+      currentBranch: 'feat/oauth',
+      priorBranches: ['main'],
+    })).toEqual({ drifted: false });
+
+    // Workflow 2: unmerged feat/oauth -> temp note on main -> stacked feat/oauth-fix -> silent.
+    git(repo, ['checkout', '-b', 'feat/oauth-fix']);
+    commitFile(repo, 'fix.txt', 'fix\n', 'fix: oauth ci');
+    expect(detectBranchDrift({
+      cwd: repo,
+      currentBranch: 'feat/oauth-fix',
+      priorBranches: ['feat/oauth', 'main'],
+    })).toEqual({ drifted: false });
+
+    // Workflow 3: feat/oauth merged to origin/main -> note on main -> fresh fix-b -> hints using feat/oauth.
+    git(repo, ['checkout', 'main']);
+    git(repo, ['merge', '--no-ff', 'feat/oauth', '-m', 'Merge feat/oauth']);
+    git(repo, ['push', 'origin', 'main']);
+    git(repo, ['checkout', '-b', 'fix-b', 'origin/main']);
+    expect(detectBranchDrift({
+      cwd: repo,
+      currentBranch: 'fix-b',
+      priorBranches: ['feat/oauth', 'main'],
+    })).toEqual({
+      drifted: true,
+      reason: 'previous_branch_merged',
+      currentBranch: 'fix-b',
+      previousBranch: 'feat/oauth',
+      baseRef: 'origin/main',
+    });
+  });
+
+  it('resolves custom origin/HEAD default branches (e.g., origin/develop) via symbolic-ref', () => {
+    const { repo } = initRepoWithOrigin('develop');
+
+    git(repo, ['checkout', '-b', 'feature-a']);
+    commitFile(repo, 'a.txt', 'a\n', 'feat: a');
+
+    git(repo, ['checkout', 'develop']);
+    git(repo, ['merge', '--squash', 'feature-a']);
+    git(repo, ['commit', '-m', 'squash a']);
+    git(repo, ['push', 'origin', 'develop']);
+    git(repo, ['checkout', '-b', 'fix-b', 'origin/develop']);
+
+    expect(detectBranchDrift({
+      cwd: repo,
+      currentBranch: 'fix-b',
+      priorBranches: ['feature-a'],
+    })).toEqual({
+      drifted: true,
+      reason: 'cut_from_base',
+      currentBranch: 'fix-b',
+      previousBranch: 'feature-a',
+      baseRef: 'origin/develop',
+    });
+  });
+
+  it('falls back to refs/remotes/origin/<prev> when the local branch was deleted but the remote branch still exists', () => {
+    const { repo } = initRepoWithOrigin('main');
+
+    git(repo, ['checkout', '-b', 'feature-a']);
+    commitFile(repo, 'a.txt', 'a\n', 'feat: a');
+    git(repo, ['push', '-u', 'origin', 'feature-a']);
+
+    // Stacked branch off unmerged feature-a, then delete local feature-a while origin/feature-a stays.
+    git(repo, ['checkout', '-b', 'feature-a-fix']);
+    git(repo, ['branch', '-D', 'feature-a']);
+    expect(detectBranchDrift({
+      cwd: repo,
+      currentBranch: 'feature-a-fix',
+      priorBranches: ['feature-a'],
+    })).toEqual({ drifted: false });
+
+    // Merge origin/feature-a into main, keep origin/feature-a, cut fix-b -> previous_branch_merged.
+    git(repo, ['checkout', 'main']);
+    git(repo, ['merge', '--no-ff', 'origin/feature-a', '-m', 'Merge feature-a']);
+    git(repo, ['push', 'origin', 'main']);
+    git(repo, ['checkout', '-b', 'fix-b', 'origin/main']);
+    expect(detectBranchDrift({
+      cwd: repo,
+      currentBranch: 'fix-b',
+      priorBranches: ['feature-a'],
+    })).toEqual({
+      drifted: true,
+      reason: 'previous_branch_merged',
+      currentBranch: 'fix-b',
+      previousBranch: 'feature-a',
+      baseRef: 'origin/main',
+    });
+  });
 });

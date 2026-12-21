@@ -238,6 +238,19 @@ describe('wl add local branch-drift hint', () => {
     expect(outside2.stdout).not.toContain('Hint:');
   });
 
+  it('stays silent when a thread starts on main and then cuts its first feature branch', async () => {
+    const repo = initGitRepo();
+    const { run } = createHarness();
+
+    expect((await run(['start', 'Add OAuth'], { cwd: repo })).code).toBe(0);
+    git(repo, ['checkout', '-b', 'feat/oauth', 'main']);
+    commitFile(repo, 'oauth.txt', 'oauth\n', 'feat: oauth');
+
+    const firstFeatureAdd = await run(['add', 'Added OAuth callback'], { cwd: repo });
+    expect(firstFeatureAdd.code).toBe(0);
+    expect(firstFeatureAdd.stdout).not.toContain('Hint:');
+  });
+
   it('supports --json and --jsonl with optional branchHint only on drift and rejects combining both', async () => {
     const repo = initGitRepo();
     const { run } = createHarness();

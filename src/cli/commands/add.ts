@@ -241,7 +241,8 @@ export const handler: CommandHandler = {
 
       let computedHint: string | undefined;
       let computedBranch: string | undefined;
-      if (canCheckDrift && !recorded.threadCreated && branch !== undefined) {
+      const recordedBranch = recorded.checkpoint.branch;
+      if (canCheckDrift && !recorded.threadCreated && branch !== undefined && recordedBranch !== undefined) {
         try {
           const fallbackBranch = priorThread?.id === recorded.thread.id ? priorThread.latestBranch : undefined;
           const priorBranches = await collectPriorBranches(
@@ -250,14 +251,16 @@ export const handler: CommandHandler = {
             recorded.checkpoint.id,
             fallbackBranch,
           );
-          const drift = detectBranchDrift({
-            cwd: ctx.cwd,
-            currentBranch: branch,
-            priorBranches,
-          });
-          if (drift.drifted) {
-            computedBranch = recorded.checkpoint.branch ?? branch;
-            computedHint = formatBranchDriftHint(computedBranch, recorded.thread);
+          if (!priorBranches.includes(recordedBranch)) {
+            const drift = detectBranchDrift({
+              cwd: ctx.cwd,
+              currentBranch: branch,
+              priorBranches,
+            });
+            if (drift.drifted) {
+              computedBranch = recordedBranch;
+              computedHint = formatBranchDriftHint(recordedBranch, recorded.thread);
+            }
           }
         } catch {
           // Drift hint is strictly advisory and must never fail a checkpoint write.
