@@ -53,12 +53,14 @@ describe('templates', () => {
     expect(content).toMatch(/CI fixes,\s*retries,\s*or replacement PRs/i);
     // Start a new thread for unrelated work or follow-up/hotfix after completion.
     expect(content).toMatch(/unrelated deliverable\/task/i);
-    expect(content).toMatch(/follow-up or hotfix after[\s\S]*completed/i);
+    expect(content).toMatch(/follow-up or hotfix after[^\n]*completed/i);
+    expect(content).toMatch(/as soon as the task or PR is done/i);
     // Log a blocked checkpoint before asking the user after a disproven/abandoned plan or user-decision blocker.
     expect(content).toMatch(/disproven,\s*abandoned,\s*or requires a user decision/i);
     expect(content).toContain('status: "blocked"');
     expect(content).toContain('--status blocked');
     expect(content).toMatch(/before\** asking the user/i);
+    expect(content).toMatch(/what failed[^\n]*summary[^\n]*open question[^\n]*next_step/i);
     expect(content).toMatch(/minor implementation details/i);
   });
 

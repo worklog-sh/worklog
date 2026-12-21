@@ -76,7 +76,7 @@ worklog add "<final outcome>" --thread <id> --status completed
 
 ## 5. Session End / Handoff
 
-Before finishing a turn that pauses or hands off work, log one crisp checkpoint on your `threadId` with a concrete `nextStep` / `--next` so the next agent or human can resume immediately (use `status: "blocked"` / `--status blocked` instead of `in_progress` if you are pausing for a user decision after a disproven or blocked plan):
+Before finishing a turn that pauses or hands off work, log one crisp checkpoint on your `threadId` with a concrete `nextStep` / `--next` so the next agent or human can resume immediately (use `status: "blocked", type: "blocked"` / `--status blocked` instead of `in_progress` if you are pausing for a user decision after a disproven or blocked plan):
 
 - **MCP:** `log_checkpoint({ threadId, summary: "<what was completed + key decision>", status: "in_progress", type: "handoff", nextStep: "<exact file, command, or open question>" })`
 - **CLI:**
