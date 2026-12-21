@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { z } from 'zod';
 
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const REPO_ROOT = path.resolve(SRC_ROOT, '..');
@@ -180,36 +181,46 @@ describe('architecture', () => {
   });
 
   it('keeps server.json MCP Registry metadata in sync with package.json', () => {
-    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
-      name: string;
-      version: string;
-      mcpName?: string;
-    };
-    const server = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server.json'), 'utf8')) as {
-      name: string;
-      description: string;
-      version: string;
-      packages: Array<{
-        registryType: string;
-        registryBaseUrl: string;
-        identifier: string;
-        version: string;
-        transport: { type: string };
-        packageArguments?: Array<{ type: string; value?: string }>;
-      }>;
-    };
+    const PackageManifestSchema = z.object({
+      name: z.string().min(1),
+      version: z.string().min(1),
+      mcpName: z.string().min(1),
+    });
+    const ServerManifestSchema = z.object({
+      $schema: z.literal('https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json'),
+      name: z.string().min(1),
+      description: z.string().min(1).max(100),
+      version: z.string().min(1),
+      repository: z.object({
+        url: z.literal('https://github.com/worklog-sh/worklog'),
+        source: z.literal('github'),
+      }),
+      packages: z.array(
+        z.object({
+          registryType: z.string(),
+          registryBaseUrl: z.string(),
+          identifier: z.string(),
+          version: z.string(),
+          runtimeHint: z.string(),
+          transport: z.object({ type: z.string() }),
+          packageArguments: z.array(z.object({ type: z.string(), value: z.string().optional() })),
+        }),
+      ),
+    });
+
+    const pkg = PackageManifestSchema.parse(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')));
+    const server = ServerManifestSchema.parse(JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server.json'), 'utf8')));
 
     expect(pkg.mcpName).toBe('io.github.worklog-sh/worklog');
     expect(server.name).toBe(pkg.mcpName);
     expect(server.version).toBe(pkg.version);
-    expect(server.description.length).toBeGreaterThan(0);
-    expect(server.description.length).toBeLessThanOrEqual(100);
     expect(server.packages).toHaveLength(1);
     expect(server.packages[0]).toMatchObject({
       registryType: 'npm',
       registryBaseUrl: 'https://registry.npmjs.org',
       identifier: pkg.name,
       version: pkg.version,
+      runtimeHint: 'npx',
       transport: { type: 'stdio' },
       packageArguments: [{ type: 'positional', value: 'mcp' }],
     });
