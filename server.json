@@ -3,7 +3,7 @@
   "name": "io.github.worklog-sh/worklog",
   "title": "WorkLog",
   "description": "Local-first SQLite context memory and <500-token cross-agent handoffs with zero LLM calls.",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "websiteUrl": "https://github.com/worklog-sh/worklog",
   "repository": {
     "url": "https://github.com/worklog-sh/worklog",
@@ -14,7 +14,7 @@
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@worklog-sh/worklog",
-      "version": "0.1.5",
+      "version": "0.1.6",
       "runtimeHint": "npx",
       "transport": {
         "type": "stdio"
