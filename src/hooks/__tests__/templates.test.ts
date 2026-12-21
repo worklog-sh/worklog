@@ -46,6 +46,22 @@ describe('templates', () => {
     expect(content).not.toMatch(/post-commit|post-merge|post-checkout|Git hooks/i);
   });
 
+  it('defines thread lifecycle rules (stay vs. start new) and blocked-checkpoint rules for disproven plans', () => {
+    const content = fs.readFileSync(SKILL_TEMPLATE_PATH, 'utf8');
+
+    // Stay on the same thread for branch hops, CI fixes, retries, and replacement PRs.
+    expect(content).toMatch(/CI fixes,\s*retries,\s*or replacement PRs/i);
+    // Start a new thread for unrelated work or follow-up/hotfix after completion.
+    expect(content).toMatch(/unrelated deliverable\/task/i);
+    expect(content).toMatch(/follow-up or hotfix after[\s\S]*completed/i);
+    // Log a blocked checkpoint before asking the user after a disproven/abandoned plan or user-decision blocker.
+    expect(content).toMatch(/disproven,\s*abandoned,\s*or requires a user decision/i);
+    expect(content).toContain('status: "blocked"');
+    expect(content).toContain('--status blocked');
+    expect(content).toMatch(/before\** asking the user/i);
+    expect(content).toMatch(/minor implementation details/i);
+  });
+
   it('contains no hardcoded URLs, tokens, secrets, or local paths in SKILL.md', () => {
     const content = fs.readFileSync(SKILL_TEMPLATE_PATH, 'utf8');
     expect(SECRET_OR_URL_RE.test(content)).toBe(false);
