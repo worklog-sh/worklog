@@ -42,7 +42,10 @@ wl use "<title or id>"                         # Switch active thread to an exis
 wl done "<final summary>" --thread <id>        # Complete that exact thread and clear next_step
 ```
 
-**Branch-hop rule:** Never call `start_thread` / `switch_thread` (or `wl start` / `wl use`) when running `git checkout`, resolving merge conflicts, or switching branches for the same task. Keep logging to the same `threadId`, and mark it `completed` once the task or branch merge finishes.
+**Thread lifecycle (stay vs. start new):**
+- **Stay on the same `threadId`** (never call `start_thread` / `switch_thread` or `wl start` / `wl use`) when running `git checkout`, resolving merge conflicts, switching branches, or handling **CI fixes, retries, or replacement PRs** for the same open task.
+- **Start a new thread** (`start_thread` / `wl start`) when starting an **unrelated deliverable/task**, or when starting a **follow-up or hotfix after** the previous thread was marked `completed`.
+- **Mark finished work `completed`** (`log_checkpoint({ threadId, summary, status: "completed", type: "completed" })` or `wl done`) as soon as the task or PR is done so later work does not keep logging onto a finished thread.
 
 ## 3. Semantic Checkpointing (Always Pass `threadId`)
 
@@ -58,6 +61,7 @@ worklog add "<final outcome>" --thread <id> --status completed
 ```
 
 - Quick notes without `nextStep` / `--next` preserve the thread's sticky `next_step` until superseded or completed.
+- **Disproven plan or user-decision blocker:** Whenever the current plan is **disproven, abandoned, or requires a user decision to proceed**, log a checkpoint with `status: "blocked"` (`log_checkpoint({ threadId, summary, status: "blocked", type: "blocked", nextStep })` or `worklog add "<what failed>" --thread <id> --status blocked --next "<open question or proposed next direction>"`) **before** asking the user how to proceed—recording what failed in `summary` and the open question or proposed next direction in `next_step`. Keep this scoped to real plan pivots or blockers, not minor implementation details you resolve on your own.
 - Never include secrets, tokens, passwords, or private credentials in summaries or next steps.
 
 ## 4. What to Log (Do / Don't)
@@ -66,13 +70,13 @@ worklog add "<final outcome>" --thread <id> --status completed
 | :--- | :--- |
 | **Task intent** when starting or reframing work | **Routine file edits** or minor refactors |
 | **Why** a technical or architectural decision was made | **Noisy commit-by-commit logs** without context |
-| **Active blockers** with the exact error or dependency | **Play-by-play narration** of every tool call or test run |
+| **Active blockers & disproven plans** (`status: "blocked"` before asking) | **Play-by-play narration** of every tool call or test run |
 | **Task / merge completion** (`status: "completed"`) | **Duplicate summaries** that repeat the previous checkpoint |
 | **Exact `next_step`** before ending a session or handing off | **Secrets, tokens, or credentials** |
 
 ## 5. Session End / Handoff
 
-Before finishing a turn that pauses or hands off work, log one crisp checkpoint on your `threadId` with a concrete `nextStep` / `--next` so the next agent or human can resume immediately:
+Before finishing a turn that pauses or hands off work, log one crisp checkpoint on your `threadId` with a concrete `nextStep` / `--next` so the next agent or human can resume immediately (use `status: "blocked", type: "blocked"` / `--status blocked` instead of `in_progress` if you are pausing for a user decision after a disproven or blocked plan):
 
 - **MCP:** `log_checkpoint({ threadId, summary: "<what was completed + key decision>", status: "in_progress", type: "handoff", nextStep: "<exact file, command, or open question>" })`
 - **CLI:**

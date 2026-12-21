@@ -463,3 +463,13 @@ export const renderAddConfirmation = (
   const safePreview = theme.highlightRedacted(preview);
   return `${theme.success(theme.glyphs.check)} ${theme.bold(result.thread.projectId)} ${sep} ${statusTag} ${sep} ${safePreview}${suffix}`;
 };
+
+/** Renders a subtle one-line branch-drift hint after `wl add` confirmation. */
+export const renderBranchDriftHint = (
+  currentBranch: string,
+  threadLabel: string,
+  theme: Theme,
+): string => {
+  const body = `branch "${singleLine(currentBranch)}" is new to thread "${singleLine(threadLabel)}". New task? Run: wl start "<title>"`;
+  return `${theme.stale('Hint:')} ${theme.dim(body)}`;
+};

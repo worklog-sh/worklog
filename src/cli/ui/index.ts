@@ -32,6 +32,7 @@ export {
 } from './picker.js';
 export {
   renderAddConfirmation,
+  renderBranchDriftHint,
   renderDailyStyled,
   renderDoneConfirmation,
   renderHandoffStyled,

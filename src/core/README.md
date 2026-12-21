@@ -10,6 +10,7 @@ The main WorkLog logic.
 - `config/` — reads `~/.worklogrc` and `WORKLOG_*` env vars
 - `edit-distance.ts` — "did you mean" suggestions for typos
 - `git-branch.ts` — reads the current Git branch for checkpoint metadata
+- `branch-drift.ts` — offline local Git check for one-time branch-drift hints on `wl add`
 - `archive.ts` — hides completed threads after 14 days
 - `telemetry/` — anonymous, opt-out CLI telemetry, first-run `stderr` notice, and `~/.worklogrc` preference updates
 - `updates/` — detached background npm update checks, CLI `stderr` notice, and once-per-release MCP update hint

@@ -5,6 +5,12 @@ export {
   type ConfigOverrides,
   type WorkLogConfig,
 } from './config/index.js';
+export {
+  detectBranchDrift,
+  type BranchDriftCheckInput,
+  type BranchDriftReason,
+  type BranchDriftResult,
+} from './branch-drift.js';
 export { closestMatch } from './edit-distance.js';
 export { readGitBranch } from './git-branch.js';
 export {

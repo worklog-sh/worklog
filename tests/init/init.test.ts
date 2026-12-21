@@ -363,6 +363,8 @@ describe('worklog init integration', () => {
       findBinary: async () => null,
     });
     expect(promptRes.prompt).toContain('# Set Up WorkLog for This Agent');
+    expect(promptRes.prompt).toContain('CI fixes, retries, or replacement PRs');
+    expect(promptRes.prompt).toContain('status: "blocked"');
     const parsedJson = JSON.parse(promptCtx.stdout.join('\n')) as { prompt: string };
     expect(parsedJson.prompt).toBe(promptRes.prompt);
     await expect(fs.access(path.join(homeDir, '.worklogrc'))).rejects.toThrow();
