@@ -7,4 +7,4 @@
 **Rules**
 - Test the same Node versions that `package.json` supports.
 - Install with `npm ci --ignore-scripts`. The SQLite library ships ready-made binaries, and without this flag npm tries to compile it and fails.
-- Keep top-level workflow permissions minimal (`contents: read`) and grant write/OIDC permissions only on the release publish job.
+- Keep top-level workflow permissions minimal (`contents: read`) and grant write/OIDC permissions only on publish jobs.

@@ -17,6 +17,7 @@ jobs:
   publish:
     name: Publish server.json via GitHub OIDC
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -25,10 +26,32 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v7
         with:
           node-version: 24
+
+      - name: Verify tag matches server.json version
+        if: github.ref_type == 'tag'
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs';
+
+          const tag = process.env.TAG_NAME;
+          const server = JSON.parse(readFileSync('server.json', 'utf8'));
+          if (`v${server.version}` !== tag) {
+            throw Error(`Tag '${tag}' does not match server.json version '${server.version}'`);
+          }
+          for (const pkg of server.packages ?? []) {
+            if (pkg.registryType === 'npm' && `v${pkg.version}` !== tag) {
+              throw Error(`Tag '${tag}' does not match npm package version '${pkg.version}' in server.json`);
+            }
+          }
+          JS
 
       - name: Install cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
@@ -41,18 +64,19 @@ jobs:
           archive="mcp-publisher_${os}_${arch}.tar.gz"
           base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
 
-          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
-          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$RUNNER_TEMP/$archive" "$base_url/$archive"
+          curl --fail --location --proto '=https' --tlsv1.2 --silent --show-error --output "$RUNNER_TEMP/$archive.sigstore.json" "$base_url/$archive.sigstore.json"
           cosign verify-blob \
-            --bundle "$archive.sigstore.json" \
+            --bundle "$RUNNER_TEMP/$archive.sigstore.json" \
             --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
             --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
-            "$archive"
-          tar xzf "$archive" mcp-publisher
-          rm -f "$archive" "$archive.sigstore.json"
+            "$RUNNER_TEMP/$archive"
+          tar xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP" mcp-publisher
+          rm -f "$RUNNER_TEMP/$archive" "$RUNNER_TEMP/$archive.sigstore.json"
 
       - name: Validate server.json
-        run: ./mcp-publisher validate ./server.json
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" validate ./server.json
 
       - name: Wait for npm package in server.json
         timeout-minutes: 10
@@ -70,9 +94,17 @@ jobs:
             const url = `${npm}/${encodeURIComponent(identifier)}/${encodeURIComponent(version)}`;
             console.log('Checking', url);
             while (true) {
-              const res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
-              if (res.status === 404) {
+              let res;
+              try {
+                res = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10000) });
+              } catch (err) {
+                console.warn(`Transient fetch error (${err.message}); retrying...`);
+                await sleep(15000);
+                continue;
+              }
+              if (res.status === 404 || res.status === 429 || res.status >= 500) {
                 await res.body?.cancel();
+                console.log(`npm returned HTTP ${res.status}; retrying...`);
                 await sleep(15000);
                 continue;
               }
@@ -90,7 +122,9 @@ jobs:
           JS
 
       - name: Authenticate to MCP Registry via OIDC
-        run: ./mcp-publisher login github-oidc
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
 
       - name: Publish server to MCP Registry
-        run: ./mcp-publisher publish
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" publish
