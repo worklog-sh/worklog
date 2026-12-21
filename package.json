@@ -1,6 +1,7 @@
 {
   "name": "@worklog-sh/worklog",
   "version": "0.1.5",
+  "mcpName": "io.github.worklog-sh/worklog",
   "description": "Local-first context memory for developers and their AI agents.",
   "author": "WorkLog Contributors",
   "license": "Apache-2.0",

@@ -178,4 +178,40 @@ describe('architecture', () => {
 
     expect(missingEntries).toEqual([]);
   });
+
+  it('keeps server.json MCP Registry metadata in sync with package.json', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
+      name: string;
+      version: string;
+      mcpName?: string;
+    };
+    const server = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'server.json'), 'utf8')) as {
+      name: string;
+      description: string;
+      version: string;
+      packages: Array<{
+        registryType: string;
+        registryBaseUrl: string;
+        identifier: string;
+        version: string;
+        transport: { type: string };
+        packageArguments?: Array<{ type: string; value?: string }>;
+      }>;
+    };
+
+    expect(pkg.mcpName).toBe('io.github.worklog-sh/worklog');
+    expect(server.name).toBe(pkg.mcpName);
+    expect(server.version).toBe(pkg.version);
+    expect(server.description.length).toBeGreaterThan(0);
+    expect(server.description.length).toBeLessThanOrEqual(100);
+    expect(server.packages).toHaveLength(1);
+    expect(server.packages[0]).toMatchObject({
+      registryType: 'npm',
+      registryBaseUrl: 'https://registry.npmjs.org',
+      identifier: pkg.name,
+      version: pkg.version,
+      transport: { type: 'stdio' },
+      packageArguments: [{ type: 'positional', value: 'mcp' }],
+    });
+  });
 });

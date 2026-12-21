@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.worklog-sh/worklog",
+  "title": "WorkLog",
+  "description": "Local-first SQLite context memory and <500-token cross-agent handoffs with zero LLM calls.",
+  "version": "0.1.5",
+  "websiteUrl": "https://github.com/worklog-sh/worklog",
+  "repository": {
+    "url": "https://github.com/worklog-sh/worklog",
+    "source": "github"
+  },
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "@worklog-sh/worklog",
+      "version": "0.1.5",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      },
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ]
+}
