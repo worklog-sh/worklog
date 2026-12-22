@@ -1,5 +1,7 @@
 # WorkLog
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-worklog-sh-worklog-72b8a9b0/badge.svg)](https://www.tensorblock.co/mcp/servers/github-worklog-sh-worklog-72b8a9b0)
+
 [![npm](https://img.shields.io/npm/v/%40worklog-sh%2Fworklog)](https://www.npmjs.com/package/@worklog-sh/worklog)
 [![Node.js >=22.14.0](https://img.shields.io/badge/node-%3E%3D22.14.0-339933)](package.json)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
