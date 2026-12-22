@@ -416,33 +416,25 @@ describe('MCP server (in-memory)', () => {
     expect(withArchived.threads.map((t) => t.id)).toEqual([beta.threadId]);
   });
 
-  it('get_handoff attaches the update hint as a separate block and leaves content[0] untouched', async () => {
+  it.each(['markdown', 'json'] as const)('get_handoff (%s) attaches the update hint as a separate block and leaves content[0] untouched', async (format) => {
     const hint = { current: '0.1.0', latest: '0.1.2', command: 'npm install -g @worklog-sh/worklog@latest', note: 'n' };
-    const calls: string[] = [];
     const updateNotifier: McpUpdateNotifier = {
       triggerBackgroundRefresh: () => undefined,
-      consumeHintForTool: (toolName) => {
-        calls.push(toolName);
-        return toolName === 'get_handoff' && calls.filter((name) => name === 'get_handoff').length === 1 ? hint : null;
-      },
+      consumeHintForTool: (toolName) => (toolName === 'get_handoff' ? hint : null),
     };
     const { client } = await setup({ cwd: '/workspace/alpha', updateNotifier });
     const started = await startThread(client, { title: 'Hint thread', project: 'alpha' });
 
-    for (const format of ['markdown', 'json'] as const) {
-      const clean = await client.callTool({ name: 'get_handoff', arguments: { threadId: started.threadId, format } });
-      const content = (clean.content ?? []) as { type: string; text: string }[];
-      if (format === 'markdown') {
-        expect(content).toHaveLength(2);
-        expect(content[0]?.text).toContain('## WorkLog handoff:');
-        expect(content[0]?.text).not.toContain('updateAvailable');
-        expect(JSON.parse(content[1]?.text ?? '{}')).toEqual({ updateAvailable: hint });
-      } else {
-        expect(content).toHaveLength(1);
-        expect(JSON.parse(content[0]?.text ?? '{}')).not.toHaveProperty('updateAvailable');
-      }
+    const result = await client.callTool({ name: 'get_handoff', arguments: { threadId: started.threadId, format } });
+    const content = (result.content ?? []) as { type: string; text: string }[];
+    expect(content).toHaveLength(2);
+    expect(JSON.parse(content[1]?.text ?? '{}')).toEqual({ updateAvailable: hint });
+    expect(content[0]?.text).not.toContain('updateAvailable');
+    if (format === 'markdown') {
+      expect(content[0]?.text).toContain('## WorkLog handoff:');
+    } else {
+      expect(JSON.parse(content[0]?.text ?? '{}')).toMatchObject({ kind: 'handoff' });
     }
-    expect(calls).toContain('get_handoff');
   });
 
   it('get_handoff returns <500 token markdown or json with threadId, supports inferred cwd fallback, and rejects threadId+project', async () => {

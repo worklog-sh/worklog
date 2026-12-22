@@ -19,8 +19,11 @@ const RENAME_RETRY_CODES: ReadonlySet<string> = new Set(['EPERM', 'EBUSY']);
 const RENAME_MAX_ATTEMPTS = 5;
 const RENAME_RETRY_DELAY_MS = 15;
 
+const SLEEP_CELL = new Int32Array(new SharedArrayBuffer(4));
+
+/** Blocks synchronously; worst case across all retries is ~150ms. */
 const sleepSync = (ms: number): void => {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+  Atomics.wait(SLEEP_CELL, 0, 0, ms);
 };
 
 const isTransientLockError = (error: unknown): boolean => {

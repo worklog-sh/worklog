@@ -44,6 +44,9 @@ const isJsonObject = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 };
 
+/** Tools whose primary text must never be rewritten (handoff stays within its token budget). */
+const SEPARATE_HINT_BLOCK_TOOLS: ReadonlySet<string> = new Set(['get_handoff']);
+
 const appendUpdateHintBlock = (result: CallToolResult, hint: McpUpdateHint): CallToolResult => ({
   ...result,
   content: [...result.content, { type: 'text', text: JSON.stringify({ updateAvailable: hint }) }],
@@ -119,7 +122,7 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
       const hint = deps.updateNotifier?.consumeHintForTool(toolName, result.isError === true) ?? null;
       return hint === null
         ? result
-        : attachUpdateHint(result, hint, { keepPrimaryContent: toolName === 'get_handoff' });
+        : attachUpdateHint(result, hint, { keepPrimaryContent: SEPARATE_HINT_BLOCK_TOOLS.has(toolName) });
     } catch (error) {
       return toToolError(error, debug);
     }
