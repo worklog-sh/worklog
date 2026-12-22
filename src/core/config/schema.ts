@@ -9,6 +9,7 @@ export type WorkLogConfig = {
   readonly telemetryEnabled: boolean;
   readonly updateCheckEnabled?: boolean;
   readonly mcpUpdateNotice?: boolean;
+  readonly starPromptEnabled?: boolean;
   /** Redaction cannot be turned off in Phase 1 (AGENTS.md rule 5). */
   readonly redact: true;
 };
@@ -61,5 +62,6 @@ export const RC_KEYS = [
   'telemetryEnabled',
   'updateCheckEnabled',
   'mcpUpdateNotice',
+  'starPromptEnabled',
   'redact',
 ] as const;

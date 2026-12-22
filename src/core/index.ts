@@ -14,6 +14,28 @@ export {
 export { closestMatch } from './edit-distance.js';
 export { readGitBranch } from './git-branch.js';
 export {
+  GITHUB_REPO_URL,
+  NUDGE_ENV,
+  NUDGE_STATE_FILE_NAME,
+  STAR_PROMPT_ELIGIBLE_COMMANDS,
+  STAR_PROMPT_LINE,
+  STAR_PROMPT_MIN_ACTIVE_DAYS,
+  emptyNudgeState,
+  formatLocalCalendarDay,
+  isEligibleStarPromptCommand,
+  maybeShowStarNudge,
+  mergeNudgeState,
+  readNudgeState,
+  resolveNudgeStatePath,
+  shouldSkipDayTracking,
+  shouldSuppressStarPrompt,
+  writeNudgeStateAtomic,
+  type CliStarNudgeContext,
+  type NudgeEnvRecord,
+  type NudgeState,
+  type StarPromptEligibleCommand,
+} from './nudges/index.js';
+export {
   DEFAULT_TELEMETRY_ENDPOINT,
   TELEMETRY_COMMANDS,
   TELEMETRY_ENDPOINT_ENV,

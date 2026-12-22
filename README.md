@@ -170,6 +170,7 @@ WorkLog no longer installs Git hooks. Re-running `worklog init` automatically re
 | `telemetryEnabled` | `WORKLOG_TELEMETRY` | `true` (`DO_NOT_TRACK=1` / `CI` / `GITHUB_ACTIONS` disable) |
 | `updateCheckEnabled` | `NO_UPDATE_NOTIFIER` / `WORKLOG_NO_UPDATE_NOTIFIER` | `true` (`DO_NOT_TRACK=1` / `CI` disable) |
 | `mcpUpdateNotice` | — | `true` (disables MCP update hint & startup check when `false`) |
+| `starPromptEnabled` | `WORKLOG_NO_STAR_PROMPT` | `true` (one-time GitHub star note after 5 active days; `DO_NOT_TRACK=1` / `CI` disable) |
 
 </details>
 

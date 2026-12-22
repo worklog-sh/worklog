@@ -4,6 +4,7 @@ import {
   checkAndNotifyUpdate,
   closestMatch,
   loadConfig,
+  maybeShowStarNudge,
   openApp,
   readPackageMeta,
   recordCliTelemetry,
@@ -58,32 +59,38 @@ const emitCliTelemetry = (
   commandName: string,
   ctx: CommandContext,
   stderrTheme: Theme,
-): void => {
+): boolean => {
   // MCP emits startup telemetry in runMcpCommand instead of waiting for server exit.
   if (commandName === 'mcp') {
-    return;
+    return false;
   }
+  let wroteNotice = false;
   try {
     recordCliTelemetry(commandName, ctx.loadConfig(), {
       env: ctx.env,
       homeDir: ctx.homeDir,
       cwd: ctx.cwd,
       cliVersion: cliVersion(),
-      writeStderr: (line) => ctx.io.stderr(stderrTheme.color ? stderrTheme.dim(line) : line),
+      writeStderr: (line) => {
+        wroteNotice = true;
+        ctx.io.stderr(stderrTheme.color ? stderrTheme.dim(line) : line);
+      },
     });
   } catch {
     // Telemetry is best-effort and must never fail a CLI command.
   }
+  return wroteNotice;
 };
 
 const emitCliUpdateNotice = (
   commandName: string,
   ctx: CommandContext,
   stderrTheme: Theme,
-): void => {
+): boolean => {
   if (commandName === 'mcp') {
-    return;
+    return false;
   }
+  let wroteNotice = false;
   try {
     const config = ctx.loadConfig();
     const pkg = readPackageMeta();
@@ -97,6 +104,7 @@ const emitCliUpdateNotice = (
       isStderrTTY: ctx.isStderrTTY ?? false,
       stderr: {
         write: (chunk: Uint8Array | string): boolean => {
+          wroteNotice = true;
           const text = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
           const line = text.replace(/\r?\n$/, '');
           ctx.io.stderr(stderrTheme.color ? stderrTheme.dim(line) : line);
@@ -107,6 +115,43 @@ const emitCliUpdateNotice = (
     });
   } catch {
     // Update checks are best-effort and must never fail a CLI command.
+  }
+  return wroteNotice;
+};
+
+const emitCliStarNudge = (
+  commandName: string,
+  ctx: CommandContext,
+  stderrTheme: Theme,
+  structured: { readonly json?: boolean; readonly jsonl?: boolean },
+  priorNoticeWritten: boolean,
+): void => {
+  if (commandName === 'mcp') {
+    return;
+  }
+  try {
+    const config = ctx.loadConfig();
+    const shown = maybeShowStarNudge({
+      command: commandName,
+      ...(config.starPromptEnabled === undefined ? {} : { starPromptEnabled: config.starPromptEnabled }),
+      isStderrTTY: ctx.isStderrTTY ?? false,
+      structuredOutput: structured.json === true || structured.jsonl === true,
+      priorNoticeWritten,
+      env: ctx.env,
+      homeDir: ctx.homeDir,
+      writeStderr: (line) => ctx.io.stderr(stderrTheme.color ? stderrTheme.dim(line) : line),
+    });
+    if (shown) {
+      recordCliTelemetry('star_prompt', config, {
+        env: ctx.env,
+        homeDir: ctx.homeDir,
+        cwd: ctx.cwd,
+        cliVersion: cliVersion(),
+        writeStderr: () => {},
+      });
+    }
+  } catch {
+    // Star nudge is best-effort and must never fail a CLI command.
   }
 };
 
@@ -139,12 +184,14 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
   }
   await handler.run(ctx, parsed);
   const parsedValues: ParsedArgs['values'] = parsed.values;
-  const stderrTheme = stderrNoticeTheme(entry.name, ctx, {
+  const structured = {
     json: parsedValues.json === true,
     jsonl: parsedValues.jsonl === true,
-  });
-  emitCliTelemetry(entry.name, ctx, stderrTheme);
-  emitCliUpdateNotice(entry.name, ctx, stderrTheme);
+  };
+  const stderrTheme = stderrNoticeTheme(entry.name, ctx, structured);
+  const wroteTelemetryNotice = emitCliTelemetry(entry.name, ctx, stderrTheme);
+  const wroteUpdateNotice = emitCliUpdateNotice(entry.name, ctx, stderrTheme);
+  emitCliStarNudge(entry.name, ctx, stderrTheme, structured, wroteTelemetryNotice || wroteUpdateNotice);
   return EXIT_OK;
 };
 

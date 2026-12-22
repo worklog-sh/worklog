@@ -1,11 +1,16 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { ConfigError } from '../../core/config/index.js';
+import { STAR_PROMPT_LINE, writeNudgeStateAtomic } from '../../core/nudges/index.js';
+import { noticeMarkerPath } from '../../core/telemetry/index.js';
 import { ConnectionError } from '../../storage/errors.js';
 import { COMMANDS } from '../commands/index.js';
 import { RESERVED_COMMANDS } from '../router.js';
 import type { CommandEntry, CommandHandler } from '../types.js';
-import { createHarness } from './harness.js';
+import { TEST_CONFIG, createHarness } from './harness.js';
 
 const stubEntry = (name: string, run: CommandHandler['run'] = async () => {}): CommandEntry => ({
   name,
@@ -179,5 +184,94 @@ describe('router', () => {
     expect(dashNote.stderr).not.toContain('broke the deploy');
     expect(await run(['boom', 'extra'], { commands: [...COMMANDS, stubEntry('boom')] }))
       .toMatchObject({ code: 2, stderr: 'worklog: "boom" does not take positional arguments.' });
+  });
+
+  it('shows the one-time star nudge on stderr after 5 active days and emits star_prompt telemetry only when shown', async () => {
+    const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-router-nudge-'));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      // Pre-mark telemetry notice as shown so it does not suppress the star nudge.
+      const marker = noticeMarkerPath(homeDir);
+      fs.mkdirSync(path.dirname(marker), { recursive: true });
+      fs.writeFileSync(marker, '1\n', 'utf8');
+
+      // Seed 4 prior days so today is day 5.
+      const statePath = path.join(homeDir, '.worklog', 'nudge-state.json');
+      writeNudgeStateAtomic(statePath, {
+        activeDays: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'],
+        starPromptShownAt: null,
+      });
+
+      const env = {
+        WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events',
+        NO_UPDATE_NOTIFIER: '1',
+      };
+      const { run } = createHarness({
+        ...TEST_CONFIG,
+        telemetryEnabled: true,
+        starPromptEnabled: true,
+      });
+
+      // Structured JSON output suppresses display even on day 5.
+      const jsonRun = await run(['status', '--json'], { homeDir, env, isStderrTTY: true });
+      expect(jsonRun.code).toBe(0);
+      expect(jsonRun.stderr).toBe('');
+      expect(JSON.parse(jsonRun.stdout)).toMatchObject({ projects: [] });
+
+      // First eligible interactive run shows the star nudge on stderr (never stdout) and emits star_prompt telemetry.
+      const firstInteractive = await run(['status'], { homeDir, env, isStderrTTY: true });
+      expect(firstInteractive.code).toBe(0);
+      expect(firstInteractive.stdout).not.toContain(STAR_PROMPT_LINE);
+      expect(stripVTControlCharacters(firstInteractive.stderr)).toContain(STAR_PROMPT_LINE);
+
+      // Second interactive run never shows the star nudge again.
+      const secondInteractive = await run(['status'], { homeDir, env, isStderrTTY: true });
+      expect(secondInteractive.code).toBe(0);
+      expect(secondInteractive.stderr).toBe('');
+
+      const sentCommands = fetchSpy.mock.calls.map(([, init]) => {
+        const body = typeof init?.body === 'string' ? JSON.parse(init.body) as { command?: string } : {};
+        return body.command;
+      });
+      expect(sentCommands.filter((cmd) => cmd === 'star_prompt')).toHaveLength(1);
+    } finally {
+      fetchSpy.mockRestore();
+      fs.rmSync(homeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not stack the star nudge with a first-run telemetry notice on the same invocation', async () => {
+    const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-router-nudge-stack-'));
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const statePath = path.join(homeDir, '.worklog', 'nudge-state.json');
+      writeNudgeStateAtomic(statePath, {
+        activeDays: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'],
+        starPromptShownAt: null,
+      });
+
+      const env = {
+        WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events',
+        NO_UPDATE_NOTIFIER: '1',
+      };
+      const { run } = createHarness({
+        ...TEST_CONFIG,
+        telemetryEnabled: true,
+        starPromptEnabled: true,
+      });
+
+      // Telemetry notice prints on this run, so star nudge defers to the next run.
+      const first = await run(['status'], { homeDir, env, isStderrTTY: true });
+      expect(first.code).toBe(0);
+      expect(stripVTControlCharacters(first.stderr)).toContain('WorkLog collects anonymous command counts');
+      expect(stripVTControlCharacters(first.stderr)).not.toContain(STAR_PROMPT_LINE);
+
+      const second = await run(['status'], { homeDir, env, isStderrTTY: true });
+      expect(second.code).toBe(0);
+      expect(stripVTControlCharacters(second.stderr)).toContain(STAR_PROMPT_LINE);
+    } finally {
+      fetchSpy.mockRestore();
+      fs.rmSync(homeDir, { recursive: true, force: true });
+    }
   });
 });
