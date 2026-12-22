@@ -40,21 +40,24 @@ describe('loadConfig', () => {
       telemetryEnabled: true,
       updateCheckEnabled: true,
       mcpUpdateNotice: true,
+      starPromptEnabled: true,
       redact: true,
     });
   });
 
-  it('loads updateCheckEnabled and mcpUpdateNotice from ~/.worklogrc without affecting other keys', () => {
+  it('loads updateCheckEnabled, mcpUpdateNotice, and starPromptEnabled from ~/.worklogrc without affecting other keys', () => {
     writeRc(JSON.stringify({
       defaultProject: 'demo',
       updateCheckEnabled: false,
       mcpUpdateNotice: false,
+      starPromptEnabled: false,
     }));
     expect(load()).toMatchObject({
       defaultProject: 'demo',
       telemetryEnabled: true,
       updateCheckEnabled: false,
       mcpUpdateNotice: false,
+      starPromptEnabled: false,
     });
   });
 
@@ -119,6 +122,7 @@ describe('loadConfig', () => {
     ['{"telemetryEnabled": "yes"}', '~/.worklogrc: "telemetryEnabled" must be true or false.'],
     ['{"updateCheckEnabled": "no"}', '~/.worklogrc: "updateCheckEnabled" must be true or false.'],
     ['{"mcpUpdateNotice": 0}', '~/.worklogrc: "mcpUpdateNotice" must be true or false.'],
+    ['{"starPromptEnabled": "no"}', '~/.worklogrc: "starPromptEnabled" must be true or false.'],
     ['{"redact": false}', '~/.worklogrc: "redact" cannot be false; redaction is always on.'],
   ])('rejects %s', (content, message) => {
     writeRc(content);

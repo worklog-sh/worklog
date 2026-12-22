@@ -21,6 +21,7 @@ type Layer = {
   telemetryEnabled?: boolean;
   updateCheckEnabled?: boolean;
   mcpUpdateNotice?: boolean;
+  starPromptEnabled?: boolean;
 };
 
 const MEMORY_DB_PATH = ':memory:';
@@ -161,6 +162,12 @@ const parseRc = (raw: unknown, label: string, homeDir: string): Layer => {
         }
         layer.mcpUpdateNotice = value;
         break;
+      case 'starPromptEnabled':
+        if (typeof value !== 'boolean') {
+          throw new ConfigError(`${label}: "starPromptEnabled" must be true or false.`, label, key);
+        }
+        layer.starPromptEnabled = value;
+        break;
       case 'redact':
         if (value === false) {
           throw new ConfigError(`${label}: "redact" cannot be false; redaction is always on.`, label, key);
@@ -258,6 +265,7 @@ export const loadConfig = (options: LoadConfigOptions): WorkLogConfig => {
     telemetryEnabled: optedOut ? false : (merged.telemetryEnabled ?? true),
     updateCheckEnabled: merged.updateCheckEnabled ?? true,
     mcpUpdateNotice: merged.mcpUpdateNotice ?? true,
+    starPromptEnabled: merged.starPromptEnabled ?? true,
     redact: true,
   };
 };

@@ -12,6 +12,7 @@ The main WorkLog logic.
 - `git-branch.ts` — reads the current Git branch for checkpoint metadata
 - `branch-drift.ts` — offline local Git check for one-time branch-drift hints on `wl add`
 - `archive.ts` — hides completed threads after 14 days
+- `nudges/` — local-first, once-ever CLI nudges (5-day GitHub star prompt)
 - `telemetry/` — anonymous, opt-out CLI telemetry, first-run `stderr` notice, and `~/.worklogrc` preference updates
 - `updates/` — detached background npm update checks, CLI `stderr` notice, and once-per-release MCP update hint
 - `views/` — read-only views for `status`, `daily`, `read`, `handoff`, and `recap`, shared by the CLI and MCP server

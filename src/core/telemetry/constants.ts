@@ -13,6 +13,7 @@ export const TELEMETRY_COMMANDS = [
   'telemetry',
   'feedback',
   'cloud',
+  'star_prompt',
 ] as const;
 
 export const TELEMETRY_FIELDS = [

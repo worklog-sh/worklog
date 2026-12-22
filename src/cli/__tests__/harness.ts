@@ -9,12 +9,13 @@ export const TEST_CONFIG: WorkLogConfig = {
   dbPath: ':memory:',
   archiveAfterDays: 14,
   telemetryEnabled: false,
+  starPromptEnabled: false,
   redact: true,
 };
 
 type HarnessRunOptions = RunCliOptions & Partial<Pick<
   CliEnv,
-  'cwd' | 'env' | 'isStdoutTTY' | 'isStderrTTY' | 'isStdinTTY' | 'columns' | 'pickerIo'
+  'cwd' | 'env' | 'homeDir' | 'isStdoutTTY' | 'isStderrTTY' | 'isStdinTTY' | 'columns' | 'pickerIo'
 >>;
 
 /** Runs the CLI in-process against one shared memory adapter. */
@@ -43,7 +44,7 @@ export const createHarness = (config: WorkLogConfig = TEST_CONFIG) => {
         argv,
         cwd: options.cwd ?? process.cwd(),
         env: options.env ?? {},
-        homeDir: process.cwd(),
+        homeDir: options.homeDir ?? process.cwd(),
         io: { stdout: (line) => stdout.push(line), stderr: (line) => stderr.push(line) },
         ...(options.isStdoutTTY === undefined ? {} : { isStdoutTTY: options.isStdoutTTY }),
         ...(options.isStderrTTY === undefined ? {} : { isStderrTTY: options.isStderrTTY }),

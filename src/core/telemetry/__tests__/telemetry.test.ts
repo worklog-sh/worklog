@@ -54,6 +54,12 @@ describe('telemetry payload & allowlist', () => {
       arch: 'arm64',
       nodeVersion: 'v22.15.0',
     })).toMatchObject({ event: 'cli_command', command: 'cloud' });
+    expect(buildTelemetryPayload('star_prompt', {
+      cliVersion: '0.1.0',
+      os: 'darwin',
+      arch: 'arm64',
+      nodeVersion: 'v22.15.0',
+    })).toMatchObject({ event: 'cli_command', command: 'star_prompt' });
   });
 
   it('rejects unknown commands and free-text notes', () => {
