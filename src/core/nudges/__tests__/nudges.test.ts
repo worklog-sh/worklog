@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   NUDGE_ENV,
   NUDGE_STATE_FILE_NAME,
@@ -27,12 +27,8 @@ const localNoonMs = (year: number, month: number, day: number): number => {
 };
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const dir of tempDirs.splice(0)) {
-    try {
-      fs.chmodSync(dir, 0o700);
-    } catch {
-      // Ignore permission restore errors.
-    }
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
@@ -234,5 +230,34 @@ describe('nudges state & day tracking', () => {
     });
     expect(unwritable).toBe(false);
     expect(lines).toEqual([]);
+  });
+
+  it('does not print when 5 active days exist but persisting starPromptShownAt fails', () => {
+    const homeDir = makeTempDir();
+    const statePath = resolveNudgeStatePath({}, homeDir);
+    writeNudgeStateAtomic(statePath, {
+      activeDays: ['2020-01-01', '2020-01-02', '2020-01-03', '2020-01-04', '2020-01-05'],
+      starPromptShownAt: null,
+    });
+
+    vi.spyOn(fs, 'writeFileSync').mockImplementation(() => {
+      throw new Error('EACCES: read-only filesystem');
+    });
+
+    const lines: string[] = [];
+    const shown = maybeShowStarNudge({
+      command: 'status',
+      isStderrTTY: true,
+      structuredOutput: false,
+      priorNoticeWritten: false,
+      env: {},
+      homeDir,
+      now: () => localNoonMs(2026, 12, 22),
+      writeStderr: (line) => lines.push(line),
+    });
+
+    expect(shown).toBe(false);
+    expect(lines).toEqual([]);
+    expect(readNudgeState(statePath).starPromptShownAt).toBeNull();
   });
 });

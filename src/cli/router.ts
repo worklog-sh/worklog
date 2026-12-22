@@ -8,6 +8,7 @@ import {
   openApp,
   readPackageMeta,
   recordCliTelemetry,
+  type WorkLogConfig,
 } from '../core/index.js';
 import { StorageError, ValidationError } from '../storage/contracts.js';
 import { COMMANDS } from './commands/index.js';
@@ -55,8 +56,17 @@ const stderrNoticeTheme = (
   });
 };
 
+const loadPostCommandConfig = (ctx: CommandContext): WorkLogConfig | undefined => {
+  try {
+    return ctx.loadConfig();
+  } catch {
+    return undefined;
+  }
+};
+
 const emitCliTelemetry = (
   commandName: string,
+  config: WorkLogConfig,
   ctx: CommandContext,
   stderrTheme: Theme,
 ): boolean => {
@@ -66,7 +76,7 @@ const emitCliTelemetry = (
   }
   let wroteNotice = false;
   try {
-    recordCliTelemetry(commandName, ctx.loadConfig(), {
+    recordCliTelemetry(commandName, config, {
       env: ctx.env,
       homeDir: ctx.homeDir,
       cwd: ctx.cwd,
@@ -84,6 +94,7 @@ const emitCliTelemetry = (
 
 const emitCliUpdateNotice = (
   commandName: string,
+  config: WorkLogConfig,
   ctx: CommandContext,
   stderrTheme: Theme,
 ): boolean => {
@@ -92,7 +103,6 @@ const emitCliUpdateNotice = (
   }
   let wroteNotice = false;
   try {
-    const config = ctx.loadConfig();
     const pkg = readPackageMeta();
     checkAndNotifyUpdate({
       command: commandName,
@@ -121,6 +131,7 @@ const emitCliUpdateNotice = (
 
 const emitCliStarNudge = (
   commandName: string,
+  config: WorkLogConfig,
   ctx: CommandContext,
   stderrTheme: Theme,
   structured: { readonly json?: boolean; readonly jsonl?: boolean },
@@ -130,7 +141,6 @@ const emitCliStarNudge = (
     return;
   }
   try {
-    const config = ctx.loadConfig();
     const shown = maybeShowStarNudge({
       command: commandName,
       ...(config.starPromptEnabled === undefined ? {} : { starPromptEnabled: config.starPromptEnabled }),
@@ -188,10 +198,13 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
     json: parsedValues.json === true,
     jsonl: parsedValues.jsonl === true,
   };
-  const stderrTheme = stderrNoticeTheme(entry.name, ctx, structured);
-  const wroteTelemetryNotice = emitCliTelemetry(entry.name, ctx, stderrTheme);
-  const wroteUpdateNotice = emitCliUpdateNotice(entry.name, ctx, stderrTheme);
-  emitCliStarNudge(entry.name, ctx, stderrTheme, structured, wroteTelemetryNotice || wroteUpdateNotice);
+  const postConfig = loadPostCommandConfig(ctx);
+  if (postConfig !== undefined) {
+    const stderrTheme = stderrNoticeTheme(entry.name, ctx, structured);
+    const wroteTelemetryNotice = emitCliTelemetry(entry.name, postConfig, ctx, stderrTheme);
+    const wroteUpdateNotice = emitCliUpdateNotice(entry.name, postConfig, ctx, stderrTheme);
+    emitCliStarNudge(entry.name, postConfig, ctx, stderrTheme, structured, wroteTelemetryNotice || wroteUpdateNotice);
+  }
   return EXIT_OK;
 };
 

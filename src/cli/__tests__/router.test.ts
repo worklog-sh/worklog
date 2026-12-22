@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { ConfigError } from '../../core/config/index.js';
 import { STAR_PROMPT_LINE, writeNudgeStateAtomic } from '../../core/nudges/index.js';
 import { noticeMarkerPath } from '../../core/telemetry/index.js';
+import { UPDATE_CACHE_FILE_NAME } from '../../core/updates/index.js';
 import { ConnectionError } from '../../storage/errors.js';
 import { COMMANDS } from '../commands/index.js';
 import { RESERVED_COMMANDS } from '../router.js';
@@ -195,10 +196,10 @@ describe('router', () => {
       fs.mkdirSync(path.dirname(marker), { recursive: true });
       fs.writeFileSync(marker, '1\n', 'utf8');
 
-      // Seed 4 prior days so today is day 5.
+      // Seed 4 clearly past days so wall-clock today is always day 5.
       const statePath = path.join(homeDir, '.worklog', 'nudge-state.json');
       writeNudgeStateAtomic(statePath, {
-        activeDays: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04'],
+        activeDays: ['2020-01-01', '2020-01-02', '2020-01-03', '2020-01-04'],
         starPromptShownAt: null,
       });
 
@@ -246,7 +247,7 @@ describe('router', () => {
     try {
       const statePath = path.join(homeDir, '.worklog', 'nudge-state.json');
       writeNudgeStateAtomic(statePath, {
-        activeDays: ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05'],
+        activeDays: ['2020-01-01', '2020-01-02', '2020-01-03', '2020-01-04', '2020-01-05'],
         starPromptShownAt: null,
       });
 
@@ -271,6 +272,50 @@ describe('router', () => {
       expect(stripVTControlCharacters(second.stderr)).toContain(STAR_PROMPT_LINE);
     } finally {
       fetchSpy.mockRestore();
+      fs.rmSync(homeDir, { recursive: true, force: true });
+    }
+  });
+
+  it('does not stack the star nudge with an update-available banner on the same invocation', async () => {
+    const homeDir = fs.mkdtempSync(path.join(os.tmpdir(), 'worklog-router-nudge-update-'));
+    try {
+      const worklogDir = path.join(homeDir, '.worklog');
+      fs.mkdirSync(worklogDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(worklogDir, UPDATE_CACHE_FILE_NAME),
+        JSON.stringify({
+          lastCheckedAt: Date.now(),
+          lastAttemptAt: Date.now(),
+          latestVersion: '99.0.0',
+          lastNotifiedAt: null,
+          lastNotifiedVersion: null,
+          lastMcpNotifiedAt: null,
+          lastMcpNotifiedVersion: null,
+        }),
+        'utf8',
+      );
+      writeNudgeStateAtomic(path.join(worklogDir, 'nudge-state.json'), {
+        activeDays: ['2020-01-01', '2020-01-02', '2020-01-03', '2020-01-04', '2020-01-05'],
+        starPromptShownAt: null,
+      });
+
+      const { run } = createHarness({
+        ...TEST_CONFIG,
+        telemetryEnabled: false,
+        updateCheckEnabled: true,
+        starPromptEnabled: true,
+      });
+
+      // Update banner prints on first run, so star nudge defers to the next run.
+      const first = await run(['status'], { homeDir, env: {}, isStderrTTY: true });
+      expect(first.code).toBe(0);
+      expect(stripVTControlCharacters(first.stderr)).toContain('99.0.0');
+      expect(stripVTControlCharacters(first.stderr)).not.toContain(STAR_PROMPT_LINE);
+
+      const second = await run(['status'], { homeDir, env: {}, isStderrTTY: true });
+      expect(second.code).toBe(0);
+      expect(stripVTControlCharacters(second.stderr)).toContain(STAR_PROMPT_LINE);
+    } finally {
       fs.rmSync(homeDir, { recursive: true, force: true });
     }
   });
