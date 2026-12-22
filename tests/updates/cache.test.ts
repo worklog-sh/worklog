@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   CHECK_INTERVAL_MS,
   CLI_NOTIFY_INTERVAL_MS,
@@ -234,5 +234,75 @@ describe('updates/cache', () => {
     }));
     clock3 += MCP_RECHECK_INTERVAL_MS;
     expect(staleNotifier.consumeHintForTool('read_logs')).toMatchObject({ current: '0.1.0', latest: '0.1.2' });
+  });
+
+  it('notifies get_handoff immediately for a newer latestVersion despite the 7d MCP cooldown', () => {
+    const cachePath = path.join(tempDir, 'mcp-handoff-newer.json');
+    const now = 1_700_000_000_000;
+    mergeUpdateCache(cachePath, () => ({
+      lastCheckedAt: now,
+      lastAttemptAt: now,
+      latestVersion: '0.1.2',
+      lastMcpNotifiedAt: now - 60_000,
+      lastMcpNotifiedVersion: '0.1.1',
+    }));
+    const notifier = createMcpUpdateNotifier({
+      currentVersion: '0.1.0',
+      packageName: '@worklog-sh/worklog',
+      env: { WORKLOG_UPDATE_CACHE_PATH: cachePath },
+      homeDir: tempDir,
+      now: () => now,
+    });
+    expect(notifier.consumeHintForTool('get_handoff')).toMatchObject({ current: '0.1.0', latest: '0.1.2' });
+    expect(readUpdateCache(cachePath).lastMcpNotifiedVersion).toBe('0.1.2');
+  });
+
+  it.each(['EPERM', 'EBUSY'])('retries the cache rename on transient %s locks and then succeeds', (code) => {
+    const cachePath = path.join(tempDir, 'retry.json');
+    const realRename = fs.renameSync;
+    let calls = 0;
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
+      calls += 1;
+      if (calls < 3) {
+        throw Object.assign(new Error('locked'), { code });
+      }
+      realRename(from, to);
+    });
+    try {
+      mergeUpdateCache(cachePath, () => ({ latestVersion: '0.1.5' }));
+    } finally {
+      spy.mockRestore();
+    }
+    expect(calls).toBe(3);
+    expect(readUpdateCache(cachePath).latestVersion).toBe('0.1.5');
+    expect(fs.readdirSync(tempDir)).toEqual(['retry.json']);
+  });
+
+  it('gives up after a bounded number of lock retries, stays silent, and removes the .tmp file', () => {
+    const cachePath = path.join(tempDir, 'locked.json');
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+    });
+    try {
+      expect(() => mergeUpdateCache(cachePath, () => ({ latestVersion: '0.1.5' }))).not.toThrow();
+      expect(spy).toHaveBeenCalledTimes(5);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readdirSync(tempDir)).toEqual([]);
+  });
+
+  it('does not retry non-lock rename errors', () => {
+    const cachePath = path.join(tempDir, 'enoent.json');
+    const spy = vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      throw Object.assign(new Error('nope'), { code: 'ENOSPC' });
+    });
+    try {
+      mergeUpdateCache(cachePath, () => ({ latestVersion: '0.1.5' }));
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(fs.readdirSync(tempDir)).toEqual([]);
   });
 });

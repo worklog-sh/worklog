@@ -12,7 +12,7 @@ const ALLOWED_SQLITE_DIR = path.join(SRC_ROOT, 'storage', 'sqlite');
 
 const DRIVER_IMPORT = /\bfrom\s+['"](better-sqlite3|node:sqlite|sqlite3)['"]|import\(\s*['"](better-sqlite3|node:sqlite|sqlite3)['"]\s*\)/;
 const RELATIVE_IMPORT = /\bfrom\s+['"](\.\.?\/[^'"]+)['"]|import\(\s*['"](\.\.?\/[^'"]+)['"]\s*\)/g;
-const IGNORED_DIRS = new Set(['.git', 'node_modules', 'dist']);
+const IGNORED_DIRS = new Set(['.git', '.cursor', 'node_modules', 'dist']);
 const NON_INDEXED_CHILD_DIRS = new Set(['__tests__', 'fixtures']);
 const MAX_FOLDER_README_LINES = 50;
 

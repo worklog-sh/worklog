@@ -398,6 +398,7 @@ export const renderInitStyled = (
     lines.push(
       '',
       theme.dim(`${timing}${sep}Local SQLite${sep}Zero API keys`),
+      `${theme.accent('Next:')} wl start "my task"`,
     );
   }
 

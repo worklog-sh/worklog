@@ -313,6 +313,15 @@ describe('styled TTY renderers', () => {
     expect(plain).toContain('─ Removed legacy WorkLog hook block');
     expect(plain).toContain('! Tracked core.hooksPath (.husky/) — Remove legacy blocks manually');
     expect(plain).toContain('Done in 42ms • Local SQLite • Zero API keys');
+    expect(plain.trimEnd().split('\n').at(-1)).toBe('Next: wl start "my task"');
+
+    const dryRun = stripVTControlCharacters(renderInitStyled({ ...result, dryRun: true }, undefined, TTY_THEME));
+    expect(dryRun).toContain('Dry-run');
+    expect(dryRun).not.toContain('Next:');
+
+    const cancelled = stripVTControlCharacters(renderInitStyled({ ...result, cancelled: true }, undefined, TTY_THEME));
+    expect(cancelled).toContain('Cancelled');
+    expect(cancelled).not.toContain('Next:');
   });
 
   it('renders grouped --help sections in both TTY and plain modes', () => {

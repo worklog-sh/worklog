@@ -15,6 +15,33 @@ import {
 } from './types.js';
 
 const CACHE_FILE_MODE = 0o600;
+const RENAME_RETRY_CODES: ReadonlySet<string> = new Set(['EPERM', 'EBUSY']);
+const RENAME_MAX_ATTEMPTS = 5;
+const RENAME_RETRY_DELAY_MS = 15;
+
+const sleepSync = (ms: number): void => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+};
+
+const isTransientLockError = (error: unknown): boolean => {
+  return error instanceof Error && 'code' in error && typeof error.code === 'string'
+    && RENAME_RETRY_CODES.has(error.code);
+};
+
+/** Renames with a small bounded retry for transient Windows EPERM/EBUSY file locks. */
+const renameWithRetry = (from: string, to: string): void => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      fs.renameSync(from, to);
+      return;
+    } catch (error) {
+      if (attempt >= RENAME_MAX_ATTEMPTS || !isTransientLockError(error)) {
+        throw error;
+      }
+      sleepSync(RENAME_RETRY_DELAY_MS * attempt);
+    }
+  }
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -83,7 +110,7 @@ const writeUpdateCacheAtomic = (cachePath: string, cache: UpdateCache): void => 
     if (process.platform !== 'win32') {
       fs.chmodSync(tempPath, CACHE_FILE_MODE);
     }
-    fs.renameSync(tempPath, cachePath);
+    renameWithRetry(tempPath, cachePath);
   } catch {
     try {
       fs.rmSync(tempPath, { force: true });

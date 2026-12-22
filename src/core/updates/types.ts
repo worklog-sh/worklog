@@ -20,7 +20,7 @@ export const UPDATE_ENV = {
   doNotTrack: 'DO_NOT_TRACK',
 } as const;
 
-export const MCP_ELIGIBLE_TOOLS = ['read_logs', 'start_thread', 'switch_thread'] as const;
+export const MCP_ELIGIBLE_TOOLS = ['read_logs', 'start_thread', 'switch_thread', 'get_handoff'] as const;
 export type McpEligibleTool = (typeof MCP_ELIGIBLE_TOOLS)[number];
 
 export type UpdateEnvRecord = Readonly<Record<string, string | undefined>>;
