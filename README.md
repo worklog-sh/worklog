@@ -7,6 +7,7 @@
 [![Official MCP Registry](https://img.shields.io/badge/MCP%20Registry-io.github.worklog--sh%2Fworklog-6E56CF)](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.worklog-sh/worklog)
 [![Glama MCP Server](https://img.shields.io/badge/Glama-MCP%20Server-0F172A)](https://glama.ai/mcp/servers/worklog-sh/worklog)
 [![mcpservers.org](https://img.shields.io/badge/mcpservers.org-listed-2563EB)](https://mcpservers.org/servers/worklog-sh/worklog)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-worklog-sh-worklog-72b8a9b0/badge.svg)](https://www.tensorblock.co/mcp/servers/github-worklog-sh-worklog-72b8a9b0)
 
 **Shared, local-first memory for you and your AI coding agents—like `git status` across every repo, with instant `<500`-token handoffs.**
 
@@ -178,7 +179,7 @@ WorkLog no longer installs Git hooks. Re-running `worklog init` automatically re
 
 WorkLog's local CLI, SQLite storage, and MCP server are **free and open-source (Apache-2.0)**. For upcoming cross-device sync and team rollups, run `worklog cloud`.
 
-- **Registries & directories:** [npm](https://www.npmjs.com/package/@worklog-sh/worklog) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.worklog-sh/worklog) (`io.github.worklog-sh/worklog`) · [Glama](https://glama.ai/mcp/servers/worklog-sh/worklog) (browse tools or test in MCP Inspector) · [mcpservers.org](https://mcpservers.org/servers/worklog-sh/worklog)
+- **Registries & directories:** [npm](https://www.npmjs.com/package/@worklog-sh/worklog) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.worklog-sh/worklog) (`io.github.worklog-sh/worklog`) · [Glama](https://glama.ai/mcp/servers/worklog-sh/worklog) (browse tools or test in MCP Inspector) · [mcpservers.org](https://mcpservers.org/servers/worklog-sh/worklog) · [TensorBlock](https://www.tensorblock.co/mcp/servers/github-worklog-sh-worklog-72b8a9b0)
 - **Bugs & feature requests:** `worklog feedback --bug` or `worklog feedback --feature`
 - **Discussions:** [GitHub Discussions](https://github.com/worklog-sh/worklog/discussions)
 - **Contributing:** Run `npm install && npm test`. Architecture notes and folder rules live in [AGENTS.md](AGENTS.md), [CODE_STANDARDS.md](CODE_STANDARDS.md), and the folder READMEs under `src/`, `tests/`, `templates/`, `assets/`, and `.github/`.
