@@ -22,9 +22,10 @@ Requires **Node.js `>=22.14.0`**. Install globally (gives you both `worklog` and
 ```sh
 npm install -g @worklog-sh/worklog
 worklog init
+wl start "my task"
 ```
 
-Or try it in one shot:
+Or try it in one shot, then start your first task with `wl start "my task"` (or run `wl` for live status):
 
 ```sh
 npx @worklog-sh/worklog init
@@ -96,7 +97,7 @@ At most once every 24 hours, interactive CLI runs and `worklog mcp` sessions may
 - **Zero WorkLog telemetry sent:** Only a plain GET request—no repo names, project names, paths, or usage data.
 - **How updates appear:**
   - Interactive CLI: one line on `stderr` at most once every 24 hours per newer version (never on piped/non-TTY runs).
-  - MCP (`worklog mcp`): one optional `updateAvailable` metadata object per release on the first eligible tool call (`read_logs`, `start_thread`, or `switch_thread`), with `0` bytes written to `stderr`.
+  - MCP (`worklog mcp`): one optional `updateAvailable` metadata object per release on the first eligible tool call (`read_logs`, `start_thread`, `switch_thread`, or `get_handoff`; on `get_handoff` it is a separate content block so the handoff text stays untouched), with `0` bytes written to `stderr`.
 - **Opt out anytime:** Set `NO_UPDATE_NOTIFIER=1`, `DO_NOT_TRACK=1`, `"updateCheckEnabled": false` (disables both), or `"mcpUpdateNotice": false` (MCP only) in `~/.worklogrc`.
 
 ---

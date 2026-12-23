@@ -2,6 +2,7 @@ import path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { McpUpdateNotifier } from '../../core/updates/index.js';
 import { ConfigError, type WorkLogConfig } from '../../core/config/index.js';
 import { createThreadService } from '../../core/thread-service.js';
 import {
@@ -46,6 +47,7 @@ const openHarness = async (options?: {
   config?: WorkLogConfig;
   cwd?: string;
   readFile?: (filePath: string) => string | null;
+  updateNotifier?: McpUpdateNotifier;
 }): Promise<Harness> => {
   const storage = new InMemoryStorageAdapter();
   await storage.init();
@@ -57,6 +59,7 @@ const openHarness = async (options?: {
     cwd: options?.cwd ?? '/tmp/demo-repo',
     now: () => NOW,
     readFile: options?.readFile ?? (() => null),
+    ...(options?.updateNotifier === undefined ? {} : { updateNotifier: options.updateNotifier }),
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
   const client = new Client({ name: 'test-client', version: '1.0.0' });
@@ -411,6 +414,27 @@ describe('MCP server (in-memory)', () => {
       ),
     ) as { threads: Array<{ id: string }> };
     expect(withArchived.threads.map((t) => t.id)).toEqual([beta.threadId]);
+  });
+
+  it.each(['markdown', 'json'] as const)('get_handoff (%s) attaches the update hint as a separate block and leaves content[0] untouched', async (format) => {
+    const hint = { current: '0.1.0', latest: '0.1.2', command: 'npm install -g @worklog-sh/worklog@latest', note: 'n' };
+    const updateNotifier: McpUpdateNotifier = {
+      triggerBackgroundRefresh: () => undefined,
+      consumeHintForTool: (toolName) => (toolName === 'get_handoff' ? hint : null),
+    };
+    const { client } = await setup({ cwd: '/workspace/alpha', updateNotifier });
+    const started = await startThread(client, { title: 'Hint thread', project: 'alpha' });
+
+    const result = await client.callTool({ name: 'get_handoff', arguments: { threadId: started.threadId, format } });
+    const content = (result.content ?? []) as { type: string; text: string }[];
+    expect(content).toHaveLength(2);
+    expect(JSON.parse(content[1]?.text ?? '{}')).toEqual({ updateAvailable: hint });
+    expect(content[0]?.text).not.toContain('updateAvailable');
+    if (format === 'markdown') {
+      expect(content[0]?.text).toContain('## WorkLog handoff:');
+    } else {
+      expect(JSON.parse(content[0]?.text ?? '{}')).toMatchObject({ kind: 'handoff' });
+    }
   });
 
   it('get_handoff returns <500 token markdown or json with threadId, supports inferred cwd fallback, and rejects threadId+project', async () => {
