@@ -22,6 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.mocked(execFile).mockReset();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -49,7 +50,7 @@ describe('readGitInfo', () => {
     const simulateTimeout = ((...args: unknown[]) => {
       (args.at(-1) as (error: Error, stdout: string, stderr: string) => void)(killed, '', '');
     }) as unknown as typeof execFile;
-    vi.mocked(execFile).mockImplementationOnce(simulateTimeout).mockImplementationOnce(simulateTimeout);
+    vi.mocked(execFile).mockImplementation(simulateTimeout);
     await expect(readGitInfo(dir, process.env)).rejects.toThrow('Could not read Git info in time');
   });
 
