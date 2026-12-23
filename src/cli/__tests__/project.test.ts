@@ -1,9 +1,14 @@
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readGitInfo, resolveProject } from '../project.js';
+
+vi.mock('node:child_process', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, execFile: vi.fn(actual.execFile) };
+});
 
 let dir: string;
 
@@ -17,6 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.mocked(execFile).mockReset();
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -40,8 +46,12 @@ describe('readGitInfo', () => {
   });
 
   it('throws instead of guessing when git times out', async () => {
-    git('init', '-q');
-    await expect(readGitInfo(dir, process.env, 1)).rejects.toThrow('Could not read Git info in time');
+    const killed = Object.assign(new Error('timed out'), { killed: true });
+    const simulateTimeout = ((...args: unknown[]) => {
+      (args.at(-1) as (error: Error, stdout: string, stderr: string) => void)(killed, '', '');
+    }) as unknown as typeof execFile;
+    vi.mocked(execFile).mockImplementation(simulateTimeout);
+    await expect(readGitInfo(dir, process.env)).rejects.toThrow('Could not read Git info in time');
   });
 
   it('returns {} outside a repo and when git is not installed', async () => {
