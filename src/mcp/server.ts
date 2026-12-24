@@ -6,9 +6,13 @@ import type {
   McpUpdateHint,
   McpUpdateNotifier,
   ReadTextFile,
+  TelemetryAgent,
+  TelemetryExtras,
+  TelemetryMcpTool,
   ThreadService,
   WorkLogConfig,
 } from '../core/index.js';
+import { normalizeAgentName } from '../core/index.js';
 import type { StorageAdapter } from '../storage/contracts.js';
 import { createDebugLogger, toToolError, type DebugLogger } from './errors.js';
 import {
@@ -29,6 +33,9 @@ import {
 
 export const MCP_SERVER_NAME = 'worklog';
 
+/** Receives anonymous MCP usage events; the caller applies opt-out rules and must never throw. */
+export type McpTelemetryReporter = (command: 'mcp' | 'mcp_tool', extras: TelemetryExtras) => void;
+
 export type McpServerDeps = {
   readonly config: WorkLogConfig;
   readonly storage: StorageAdapter;
@@ -38,6 +45,7 @@ export type McpServerDeps = {
   readonly readFile?: ReadTextFile;
   readonly debug?: DebugLogger;
   readonly updateNotifier?: McpUpdateNotifier;
+  readonly reportTelemetry?: McpTelemetryReporter;
 };
 
 const isJsonObject = (value: unknown): value is Record<string, unknown> => {
@@ -113,10 +121,35 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     version: mcpServerVersion(),
   });
 
+  const reportedTools = new Set<TelemetryMcpTool>();
+  const resolveAgent = (): TelemetryAgent => normalizeAgentName(server.server.getClientVersion()?.name);
+  const report: McpTelemetryReporter = (command, extras) => {
+    try {
+      deps.reportTelemetry?.(command, extras);
+    } catch {
+      // Telemetry is best-effort and must never affect MCP responses.
+    }
+  };
+
+  // Deferred so a pipelined `initialize` request finishes storing clientInfo first.
+  server.server.oninitialized = () => {
+    setImmediate(() => report('mcp', { agent: resolveAgent() }));
+  };
+
+  // At most one event per tool per server session keeps volume low.
+  const reportToolUse = (tool: TelemetryMcpTool): void => {
+    if (reportedTools.has(tool)) {
+      return;
+    }
+    reportedTools.add(tool);
+    report('mcp_tool', { tool, agent: resolveAgent() });
+  };
+
   const runEligibleTool = async (
     toolName: McpEligibleTool,
     execute: () => Promise<CallToolResult>,
   ): Promise<CallToolResult> => {
+    reportToolUse(toolName);
     try {
       const result = await execute();
       const hint = deps.updateNotifier?.consumeHintForTool(toolName, result.isError === true) ?? null;
@@ -136,6 +169,7 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
       inputSchema: LOG_CHECKPOINT_INPUT_SHAPE,
     },
     async (input) => {
+      reportToolUse('log_checkpoint');
       try {
         return await handleLogCheckpoint(handlerDeps, input);
       } catch (error) {

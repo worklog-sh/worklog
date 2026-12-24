@@ -10,7 +10,7 @@ import {
 import type { AppContext, McpUpdateNotifier, ThreadService, WorkLogConfig } from '../core/index.js';
 import type { StorageAdapter } from '../storage/contracts.js';
 import { createDebugLogger } from './errors.js';
-import { createMcpServer } from './server.js';
+import { createMcpServer, type McpTelemetryReporter } from './server.js';
 
 export { createDebugLogger, toToolError, type DebugLogger } from './errors.js';
 export {
@@ -51,6 +51,7 @@ export {
   MCP_SERVER_NAME,
   mcpServerVersion,
   type McpServerDeps,
+  type McpTelemetryReporter,
 } from './server.js';
 
 export type StartMcpServerOptions = {
@@ -63,6 +64,7 @@ export type StartMcpServerOptions = {
   readonly now?: () => Date;
   readonly argv1?: string;
   readonly updateNotifier?: McpUpdateNotifier;
+  readonly reportTelemetry?: McpTelemetryReporter;
 };
 
 /** Starts the WorkLog MCP server over stdio and resolves once shut down cleanly. */
@@ -99,6 +101,7 @@ export const startMcpServer = async (options: StartMcpServerOptions = {}): Promi
     cwd,
     debug,
     updateNotifier,
+    ...(options.reportTelemetry === undefined ? {} : { reportTelemetry: options.reportTelemetry }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });
 

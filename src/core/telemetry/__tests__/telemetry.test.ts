@@ -4,11 +4,13 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_TELEMETRY_ENDPOINT,
+  TELEMETRY_BASE_FIELDS,
   TELEMETRY_FIELDS,
   TELEMETRY_NOTICE_LINE,
   buildTelemetryPayload,
   evaluateTelemetryStatus,
   maybeShowTelemetryNotice,
+  normalizeAgentName,
   noticeMarkerPath,
   recordCliTelemetry,
   resolveTelemetryEndpoint,
@@ -47,7 +49,7 @@ describe('telemetry payload & allowlist', () => {
       arch: 'arm64',
       nodeVersion: 'v22.15.0',
     });
-    expect(Object.keys(JSON.parse(JSON.stringify(payload))).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+    expect(Object.keys(JSON.parse(JSON.stringify(payload))).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
     expect(buildTelemetryPayload('cloud', {
       cliVersion: '0.1.0',
       os: 'darwin',
@@ -67,6 +69,49 @@ describe('telemetry payload & allowlist', () => {
     expect(buildTelemetryPayload('fixed secret auth bug', env)).toBeNull();
     expect(buildTelemetryPayload('--project=secret-repo', env)).toBeNull();
     expect(buildTelemetryPayload('', env)).toBeNull();
+  });
+
+  it('keeps optional enum extras only on the commands that own them', () => {
+    const env = { cliVersion: '0.1.0', os: 'linux' as const, arch: 'x64', nodeVersion: 'v22.15.0' };
+
+    expect(buildTelemetryPayload('mcp', env, { agent: 'cursor' })).toMatchObject({ command: 'mcp', agent: 'cursor' });
+    expect(buildTelemetryPayload('mcp_tool', env, { tool: 'get_handoff', agent: 'claude-code' })).toMatchObject({
+      command: 'mcp_tool',
+      tool: 'get_handoff',
+      agent: 'claude-code',
+    });
+    expect(buildTelemetryPayload('mcp_tool', env, { agent: 'cursor' })).toBeNull();
+    expect(buildTelemetryPayload('mcp_tool', env, { tool: 'rm -rf' as never })).toBeNull();
+
+    const daily = buildTelemetryPayload('daily', env, { agent: 'cursor', tool: 'read_logs', agents: ['cursor'] });
+    expect(Object.keys(daily ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
+
+    const init = buildTelemetryPayload('init', env, {
+      agents: ['vscode', 'cursor', 'cursor', 'my-secret-repo' as never],
+      agent: 'cursor',
+    });
+    expect(init).toMatchObject({ command: 'init', agents: ['cursor', 'vscode'] });
+    expect(init).not.toHaveProperty('agent');
+
+    for (const payload of [daily, init, buildTelemetryPayload('mcp_tool', env, { tool: 'read_logs', agent: 'other' })]) {
+      for (const key of Object.keys(payload ?? {})) {
+        expect(TELEMETRY_FIELDS).toContain(key);
+      }
+    }
+  });
+
+  it('normalizes MCP client names to a fixed agent enum and never echoes raw names', () => {
+    expect(normalizeAgentName('claude-code')).toBe('claude-code');
+    expect(normalizeAgentName('claude-ai')).toBe('claude-desktop');
+    expect(normalizeAgentName('cursor-vscode')).toBe('cursor');
+    expect(normalizeAgentName('Visual Studio Code')).toBe('vscode');
+    expect(normalizeAgentName('github-copilot-developer')).toBe('copilot-cli');
+    expect(normalizeAgentName('gemini-cli-mcp-client')).toBe('gemini-cli');
+    expect(normalizeAgentName('codex-mcp-client')).toBe('codex');
+    expect(normalizeAgentName('acme-internal-agent')).toBe('other');
+    expect(normalizeAgentName('')).toBe('other');
+    expect(normalizeAgentName(undefined)).toBe('other');
+    expect(normalizeAgentName(42)).toBe('other');
   });
 });
 
@@ -136,6 +181,11 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { CI: 'true', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { CI: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
     recordCliTelemetry('daily', { telemetryEnabled: true }, { ...baseDeps, env: { GITHUB_ACTIONS: 'true', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    const mcpToolExtras = { extras: { tool: 'get_handoff', agent: 'cursor' } as const };
+    recordCliTelemetry('mcp_tool', { telemetryEnabled: false }, { ...baseDeps, ...mcpToolExtras, env: { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('mcp_tool', { telemetryEnabled: true }, { ...baseDeps, ...mcpToolExtras, env: { DO_NOT_TRACK: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('mcp_tool', { telemetryEnabled: true }, { ...baseDeps, ...mcpToolExtras, env: { WORKLOG_NO_TELEMETRY: '1', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
+    recordCliTelemetry('mcp_tool', { telemetryEnabled: true }, { ...baseDeps, ...mcpToolExtras, env: { CI: 'true', WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test' } });
 
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -218,7 +268,7 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     const [, init] = fetchImpl.mock.calls[0]!;
     expect(init.redirect).toBe('error');
     const body = JSON.parse(String(init.body));
-    expect(Object.keys(body).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+    expect(Object.keys(body).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
     expect(body.command).toBe('recap');
     expect(body.cliVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(body.cliVersion).not.toBe('0.0.0');
@@ -249,7 +299,7 @@ describe('telemetry opt-outs & recordCliTelemetry', () => {
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     const [, init] = fetchImpl.mock.calls[0]!;
     const body = JSON.parse(String(init.body));
-    expect(Object.keys(body).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+    expect(Object.keys(body).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
     expect(body.command).toBe('mcp');
   });
 });
@@ -260,6 +310,7 @@ describe('first-run stderr notice & ~/.worklogrc updater', () => {
     const lines: string[] = [];
 
     expect(maybeShowTelemetryNotice({ command: 'mcp', optedOut: false, homeDir, writeStderr: (l) => lines.push(l) })).toBe(false);
+    expect(maybeShowTelemetryNotice({ command: 'mcp_tool', optedOut: false, homeDir, writeStderr: (l) => lines.push(l) })).toBe(false);
     expect(maybeShowTelemetryNotice({ command: 'daily', optedOut: true, homeDir, writeStderr: (l) => lines.push(l) })).toBe(false);
     expect(lines).toEqual([]);
 
