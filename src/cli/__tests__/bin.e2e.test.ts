@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { TELEMETRY_FIELDS, TELEMETRY_NOTICE_LINE, noticeMarkerPath } from '../../core/index.js';
+import { TELEMETRY_BASE_FIELDS, TELEMETRY_NOTICE_LINE, noticeMarkerPath } from '../../core/index.js';
 
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 const BIN = path.join(REPO_ROOT, 'dist', 'bin.js');
@@ -345,7 +345,7 @@ describe('dist/bin.js', () => {
     expect(missingIdFrame?.result?.isError).toBe(true);
   });
 
-  it('emits 1-shot stderr telemetry notice, silent mcp startup ping, and suppresses on opt-out or CI', async () => {
+  it('emits 1-shot stderr telemetry notice, silent mcp handshake event, and suppresses on opt-out or CI', async () => {
     const server = await startMockTelemetryServer();
     const telemetryEnv = { WORKLOG_NO_TELEMETRY: undefined, WORKLOG_TELEMETRY_ENDPOINT: server.url };
     try {
@@ -375,11 +375,11 @@ describe('dist/bin.js', () => {
 
       expect(server.received).toHaveLength(3);
       const [dailyPayload, addPayload, cloudPayload] = server.received;
-      expect(Object.keys(dailyPayload ?? {}).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+      expect(Object.keys(dailyPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
       expect(dailyPayload).toMatchObject({ event: 'cli_command', command: 'daily' });
-      expect(Object.keys(addPayload ?? {}).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+      expect(Object.keys(addPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
       expect(addPayload).toMatchObject({ event: 'cli_command', command: 'add' });
-      expect(Object.keys(cloudPayload ?? {}).sort()).toEqual([...TELEMETRY_FIELDS].sort());
+      expect(Object.keys(cloudPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
       expect(cloudPayload).toMatchObject({ event: 'cli_command', command: 'cloud' });
       expect(JSON.stringify(server.received)).not.toContain('secret note text');
       expect(JSON.stringify(server.received)).not.toContain('private-repo');
@@ -412,7 +412,7 @@ describe('dist/bin.js', () => {
         expect(fs.existsSync(noticeMarkerPath(ciHome))).toBe(false);
       }
 
-      // 4. `worklog mcp` in a fresh HOME: zero notice, zero marker file, emits one silent startup ping.
+      // 4. `worklog mcp` in a fresh HOME: zero notice, zero marker file, one silent `mcp` event after the handshake.
       const mcpHome = makeTempHome();
       const mcpInitFrame = {
         jsonrpc: '2.0',
@@ -424,22 +424,24 @@ describe('dist/bin.js', () => {
           clientInfo: { name: 'mcp-telemetry-check', version: '1.0.0' },
         },
       };
-      const mcpSession = await runMcpSession(mcpHome, [mcpInitFrame], 1, telemetryEnv);
+      const mcpInitializedFrame = { jsonrpc: '2.0', method: 'notifications/initialized' };
+      const mcpSession = await runMcpSession(mcpHome, [mcpInitFrame, mcpInitializedFrame], 1, telemetryEnv);
       expect(mcpSession.code).toBe(0);
       expect(mcpSession.stderr).toBe('');
       expect(fs.existsSync(noticeMarkerPath(mcpHome))).toBe(false);
 
       // `worklog mcp` under CI=true emits zero HTTP requests and zero stderr.
       const mcpCiHome = makeTempHome();
-      const mcpCiSession = await runMcpSession(mcpCiHome, [mcpInitFrame], 1, { ...telemetryEnv, CI: 'true' });
+      const mcpCiSession = await runMcpSession(mcpCiHome, [mcpInitFrame, mcpInitializedFrame], 1, { ...telemetryEnv, CI: 'true' });
       expect(mcpCiSession.code).toBe(0);
       expect(mcpCiSession.stderr).toBe('');
 
-      // Exactly 4 requests total: daily + add + cloud + mcp.
+      // Exactly 4 requests total: daily + add + cloud + mcp. Unknown client names map to `other`.
       expect(server.received).toHaveLength(4);
       const mcpPayload = server.received[3];
-      expect(Object.keys(mcpPayload ?? {}).sort()).toEqual([...TELEMETRY_FIELDS].sort());
-      expect(mcpPayload).toMatchObject({ event: 'cli_command', command: 'mcp' });
+      expect(Object.keys(mcpPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS, 'agent'].sort());
+      expect(mcpPayload).toMatchObject({ event: 'cli_command', command: 'mcp', agent: 'other' });
+      expect(JSON.stringify(mcpPayload)).not.toContain('mcp-telemetry-check');
     } finally {
       await server.close();
     }

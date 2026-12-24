@@ -16,6 +16,7 @@ import {
   createDebugLogger,
   createMcpServer,
   toToolError,
+  type McpTelemetryReporter,
 } from '../index.js';
 
 const NOW = new Date('2026-05-01T12:00:00.000Z');
@@ -48,6 +49,8 @@ const openHarness = async (options?: {
   cwd?: string;
   readFile?: (filePath: string) => string | null;
   updateNotifier?: McpUpdateNotifier;
+  reportTelemetry?: McpTelemetryReporter;
+  clientName?: string;
 }): Promise<Harness> => {
   const storage = new InMemoryStorageAdapter();
   await storage.init();
@@ -60,9 +63,10 @@ const openHarness = async (options?: {
     now: () => NOW,
     readFile: options?.readFile ?? (() => null),
     ...(options?.updateNotifier === undefined ? {} : { updateNotifier: options.updateNotifier }),
+    ...(options?.reportTelemetry === undefined ? {} : { reportTelemetry: options.reportTelemetry }),
   });
   const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: 'test-client', version: '1.0.0' });
+  const client = new Client({ name: options?.clientName ?? 'test-client', version: '1.0.0' });
   await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
 
   return {
@@ -114,6 +118,43 @@ describe('MCP server (in-memory)', () => {
     expect(res.isError).toBeFalsy();
     return JSON.parse(textOf(res));
   };
+
+  it('reports the normalized agent after the handshake and each tool at most once per session', async () => {
+    const events: Array<[string, unknown]> = [];
+    const { client } = await setup({
+      clientName: 'claude-code',
+      reportTelemetry: (command, extras) => {
+        events.push([command, extras]);
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(events).toEqual([['mcp', { agent: 'claude-code' }]]);
+
+    const started = await startThread(client, { title: 'Telemetry cap', project: 'alpha' });
+    await client.callTool({ name: 'read_logs', arguments: {} });
+    await client.callTool({ name: 'read_logs', arguments: { status: 'completed' } });
+    await client.callTool({ name: 'log_checkpoint', arguments: { threadId: started.threadId, summary: 'one' } });
+    await client.callTool({ name: 'log_checkpoint', arguments: { threadId: started.threadId, summary: 'two' } });
+
+    expect(events).toEqual([
+      ['mcp', { agent: 'claude-code' }],
+      ['mcp_tool', { tool: 'start_thread', agent: 'claude-code' }],
+      ['mcp_tool', { tool: 'read_logs', agent: 'claude-code' }],
+      ['mcp_tool', { tool: 'log_checkpoint', agent: 'claude-code' }],
+    ]);
+    expect(JSON.stringify(events)).not.toContain('Telemetry cap');
+  });
+
+  it('keeps serving tools when the telemetry reporter throws', async () => {
+    const { client } = await setup({
+      clientName: 'acme-agent',
+      reportTelemetry: () => {
+        throw new Error('telemetry failure');
+      },
+    });
+    const res = await client.callTool({ name: 'read_logs', arguments: {} });
+    expect(res.isError).toBeFalsy();
+  });
 
   it('lists all 5 WorkLog tools with JSON schemas requiring threadId on log_checkpoint', async () => {
     const { client } = await setup();

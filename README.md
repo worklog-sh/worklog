@@ -87,7 +87,7 @@ Run `worklog <command> --help` for full flags (including `--json` / `--jsonl` ou
 
 - **100% local, zero LLMs:** WorkLog never imports an LLM SDK or calls a model API. Everything is stored locally in `~/.worklog/log.db`.
 - **Always-on secret redaction:** API keys, bearer tokens, private keys, credentials in URLs, private IPs, internal hostnames, and emails are redacted locally before anything is written.
-- **Transparent opt-out telemetry:** Anonymous CLI command counts only (command name, CLI version, OS, arch, Node version—never repo names, paths, branches, notes, or user IDs; `worklog mcp` emits one silent startup ping with zero `stdout`/`stderr` output). Automatically disabled in CI (`CI` / `GITHUB_ACTIONS`); opt out anytime with `worklog telemetry off` or `DO_NOT_TRACK=1`.
+- **Transparent opt-out telemetry:** Anonymous usage counts only (command name, CLI version, OS, arch, Node version, plus fixed-list enums: the MCP client's agent type, which WorkLog MCP tool was used at most once per session, and which agents `init` set up). Never repo names, paths, branches, notes, raw client names, or user IDs; `worklog mcp` sends its events silently with zero `stdout`/`stderr` output. Automatically disabled in CI (`CI` / `GITHUB_ACTIONS`); opt out anytime with `worklog telemetry off` or `DO_NOT_TRACK=1`.
 
 ### Update Checks
 

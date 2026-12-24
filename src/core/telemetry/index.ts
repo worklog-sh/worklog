@@ -3,7 +3,7 @@ import os from 'node:os';
 import type { WorkLogConfig } from '../config/schema.js';
 import { maybeShowTelemetryNotice } from './notice.js';
 import { evaluateTelemetryStatus, resolveTelemetryEndpoint, type EnvRecord } from './opt-out.js';
-import { buildTelemetryPayload } from './payload.js';
+import { buildTelemetryPayload, type TelemetryExtras } from './payload.js';
 import { sendTelemetry, type TelemetryFetch } from './transport.js';
 
 let cachedPackageVersion: string | undefined;
@@ -24,13 +24,18 @@ const defaultCliVersion = (): string => {
 
 export {
   DEFAULT_TELEMETRY_ENDPOINT,
+  TELEMETRY_AGENTS,
+  TELEMETRY_BASE_FIELDS,
   TELEMETRY_COMMANDS,
   TELEMETRY_ENDPOINT_ENV,
   TELEMETRY_FIELDS,
+  TELEMETRY_MCP_TOOLS,
   TELEMETRY_NOTICE_FILE,
   TELEMETRY_NOTICE_LINE,
+  TELEMETRY_OPTIONAL_FIELDS,
   TELEMETRY_TIMEOUT_MS,
 } from './constants.js';
+export { isTelemetryAgent, normalizeAgentName, type TelemetryAgent } from './agents.js';
 export { maybeShowTelemetryNotice, noticeMarkerPath, type TelemetryNoticeOptions } from './notice.js';
 export {
   evaluateTelemetryStatus,
@@ -44,8 +49,11 @@ export {
 export {
   buildTelemetryPayload,
   isAllowedTelemetryCommand,
+  isTelemetryMcpTool,
   type PayloadEnvironment,
   type TelemetryCommand,
+  type TelemetryExtras,
+  type TelemetryMcpTool,
   type TelemetryPayload,
 } from './payload.js';
 export { updateTelemetryPreference, type UpdateRcOptions } from './rc-store.js';
@@ -62,6 +70,7 @@ export type TelemetryDeps = {
   readonly writeStderr?: (line: string) => void;
   readonly fetchImpl?: TelemetryFetch;
   readonly timeoutMs?: number;
+  readonly extras?: TelemetryExtras;
 };
 
 /** Records one anonymous CLI/MCP command event if enabled; fire-and-forget and never throws. */
@@ -91,7 +100,7 @@ export const recordCliTelemetry = (
     os: deps.platform ?? process.platform,
     arch: deps.arch ?? process.arch,
     nodeVersion: deps.nodeVersion ?? process.version,
-  });
+  }, deps.extras);
   if (payload === null) {
     return;
   }

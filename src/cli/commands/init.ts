@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline/promises';
+import type { TelemetryAgent } from '../../core/index.js';
 import {
   runInit,
   type InitOptions,
@@ -160,6 +161,24 @@ export const runInitCommand = async (
   return result;
 };
 
+/** Enum-only list of agents init set up; undefined for dry runs, prompts, cancels, or when wiring was skipped. */
+export const initTelemetryAgents = (result: InitResult, options: InitOptions): TelemetryAgent[] | undefined => {
+  if (result.dryRun || result.cancelled || result.prompt !== undefined
+    || (options.skipMcp === true && options.skipSkills === true)) {
+    return undefined;
+  }
+  const { detected } = result;
+  const candidates: ReadonlyArray<readonly [boolean, TelemetryAgent]> = [
+    [detected.claudeCode.detected, 'claude-code'],
+    [detected.cursor.detected, 'cursor'],
+    [detected.copilot.detected, 'vscode'],
+    [detected.copilotCli.detected, 'copilot-cli'],
+    [detected.gemini.detected && options.skipSkills !== true, 'gemini-cli'],
+    [detected.antigravity.detected, 'antigravity'],
+  ];
+  return candidates.filter(([isDetected]) => isDetected).map(([, agent]) => agent);
+};
+
 export const handler: CommandHandler = {
   help: INIT_HELP,
   options: {
@@ -174,6 +193,8 @@ export const handler: CommandHandler = {
   allowPositionals: false,
 
   async run(ctx, args) {
-    await runInitCommand(ctx, args);
+    const result = await runInitCommand(ctx, args);
+    const agents = initTelemetryAgents(result, toInitOptions(args.values));
+    return agents === undefined ? undefined : { telemetry: { agents } };
   },
 };

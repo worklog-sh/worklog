@@ -13,9 +13,9 @@ export const noticeMarkerPath = (homeDir: string): string => {
   return path.join(homeDir, '.worklog', TELEMETRY_NOTICE_FILE);
 };
 
-/** Prints the one-line telemetry disclosure to stderr once; skipped on opt-out or `mcp`. */
+/** Prints the one-line telemetry disclosure to stderr once; skipped on opt-out or MCP events. */
 export const maybeShowTelemetryNotice = (options: TelemetryNoticeOptions): boolean => {
-  if (options.optedOut || options.command === 'mcp') {
+  if (options.optedOut || options.command === 'mcp' || options.command === 'mcp_tool') {
     return false;
   }
 

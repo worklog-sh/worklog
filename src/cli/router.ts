@@ -8,6 +8,7 @@ import {
   openApp,
   readPackageMeta,
   recordCliTelemetry,
+  type TelemetryExtras,
   type WorkLogConfig,
 } from '../core/index.js';
 import { StorageError, ValidationError } from '../storage/contracts.js';
@@ -69,8 +70,9 @@ const emitCliTelemetry = (
   config: WorkLogConfig,
   ctx: CommandContext,
   stderrTheme: Theme,
+  extras?: TelemetryExtras,
 ): boolean => {
-  // MCP emits startup telemetry in runMcpCommand instead of waiting for server exit.
+  // MCP emits its own telemetry from the server handshake instead of waiting for exit.
   if (commandName === 'mcp') {
     return false;
   }
@@ -81,6 +83,7 @@ const emitCliTelemetry = (
       homeDir: ctx.homeDir,
       cwd: ctx.cwd,
       cliVersion: cliVersion(),
+      ...(extras === undefined ? {} : { extras }),
       writeStderr: (line) => {
         wroteNotice = true;
         ctx.io.stderr(stderrTheme.color ? stderrTheme.dim(line) : line);
@@ -192,7 +195,7 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
     ctx.io.stdout(handler.help);
     return EXIT_OK;
   }
-  await handler.run(ctx, parsed);
+  const runResult = await handler.run(ctx, parsed);
   const parsedValues: ParsedArgs['values'] = parsed.values;
   const structured = {
     json: parsedValues.json === true,
@@ -201,7 +204,7 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
   const postConfig = loadPostCommandConfig(ctx);
   if (postConfig !== undefined) {
     const stderrTheme = stderrNoticeTheme(entry.name, ctx, structured);
-    const wroteTelemetryNotice = emitCliTelemetry(entry.name, postConfig, ctx, stderrTheme);
+    const wroteTelemetryNotice = emitCliTelemetry(entry.name, postConfig, ctx, stderrTheme, runResult?.telemetry);
     const wroteUpdateNotice = emitCliUpdateNotice(entry.name, postConfig, ctx, stderrTheme);
     emitCliStarNudge(entry.name, postConfig, ctx, stderrTheme, structured, wroteTelemetryNotice || wroteUpdateNotice);
   }

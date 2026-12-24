@@ -1,5 +1,5 @@
 import type { ParseArgsConfig } from 'node:util';
-import type { AppContext, ConfigOverrides, WorkLogConfig } from '../core/index.js';
+import type { AppContext, ConfigOverrides, TelemetryExtras, WorkLogConfig } from '../core/index.js';
 import type { CliUiFlags, ThreadPickerIO } from './ui/index.js';
 
 export type CliIO = {
@@ -35,13 +35,18 @@ export type ParsedArgs = {
   readonly positionals: readonly string[];
 };
 
+/** Optional post-run data a command hands back to the router (enum-only telemetry context). */
+export type CommandRunResult = {
+  readonly telemetry?: TelemetryExtras;
+};
+
 export type CommandHandler = {
   /** Full text printed for `<command> --help`. */
   readonly help: string;
   /** `-h/--help` is added by the router. */
   readonly options: NonNullable<ParseArgsConfig['options']>;
   readonly allowPositionals: boolean;
-  run(ctx: CommandContext, args: ParsedArgs): Promise<void>;
+  run(ctx: CommandContext, args: ParsedArgs): Promise<void | CommandRunResult>;
 };
 
 /** Registry row; `load` is lazy so help and version never load storage. */

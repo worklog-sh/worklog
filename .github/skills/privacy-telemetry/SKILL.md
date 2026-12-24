@@ -15,7 +15,7 @@ description: Use when working on WorkLog redaction, telemetry, logging output, e
 ## Telemetry
 
 - Fire-and-forget with a short timeout (`<500ms`). It never blocks and never throws.
-- **Allowed fields only:** `event`, `command`, `cliVersion`, `os`, `arch`, `nodeVersion`.
+- **Allowed fields only:** `event`, `command`, `cliVersion`, `os`, `arch`, `nodeVersion`, plus optional enum-only `agent` (on `mcp`/`mcp_tool`), `tool` (on `mcp_tool`), and `agents` (on `init`). Values come from fixed allowlists in `src/core/telemetry/constants.ts`; unknown client names map to `other` and are never sent raw.
 - **Forbidden:** repo names, project names, file paths, summaries, Git metadata, flag values, and IP addresses.
 - Respect `DO_NOT_TRACK=1`, `WORKLOG_NO_TELEMETRY=1`, `CI` / `GITHUB_ACTIONS`, and `worklog telemetry off`.
 - Show a one-line disclosure on first run to `stderr` (never `stdout` or `mcp`).
