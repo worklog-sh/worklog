@@ -250,6 +250,21 @@ describe('wireMcpConfigs', () => {
     const second = await wireMcpConfigs(detected, {});
     expect(second.map((step) => step.status)).toEqual(['already_configured', 'already_configured']);
   });
+
+  it('tags each target with its telemetry agent and leaves skipped or unwired agents untagged', async () => {
+    const homeDir = await makeTempDir();
+    const detected = baseDetected(homeDir);
+
+    const mcpSteps = await wireMcpConfigs(detected, {});
+    expect(mcpSteps.map((step) => [step.agent, step.status])).toEqual([['cursor', 'wired'], ['claude-code', 'wired']]);
+
+    // With --skip-mcp, Claude Code (MCP-only) and Cursor without a rules path produce no tagged steps.
+    const skipped = [
+      ...await wireMcpConfigs(detected, { skipMcp: true }),
+      ...await wireSkillFiles(detected, { homeDir }, {}),
+    ];
+    expect(skipped.every((step) => step.agent === undefined)).toBe(true);
+  });
 });
 
 describe('wireSkillFiles symlink protection', () => {

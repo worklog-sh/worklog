@@ -373,14 +373,20 @@ describe('dist/bin.js', () => {
         openedInBrowser: false,
       });
 
-      expect(server.received).toHaveLength(3);
-      const [dailyPayload, addPayload, cloudPayload] = server.received;
+      // 2c. `init` hands its enum-only `agents` extra to the router; skipping all wiring reports an empty list.
+      const initRun = await runBinAsync(freshHome, ['init', '--yes', '--skip-mcp', '--skip-skills', '--json'], telemetryEnv);
+      expect(initRun.code).toBe(0);
+
+      expect(server.received).toHaveLength(4);
+      const [dailyPayload, addPayload, cloudPayload, initPayload] = server.received;
       expect(Object.keys(dailyPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
       expect(dailyPayload).toMatchObject({ event: 'cli_command', command: 'daily' });
       expect(Object.keys(addPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
       expect(addPayload).toMatchObject({ event: 'cli_command', command: 'add' });
       expect(Object.keys(cloudPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS].sort());
       expect(cloudPayload).toMatchObject({ event: 'cli_command', command: 'cloud' });
+      expect(Object.keys(initPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS, 'agents'].sort());
+      expect(initPayload).toMatchObject({ event: 'cli_command', command: 'init', agents: [] });
       expect(JSON.stringify(server.received)).not.toContain('secret note text');
       expect(JSON.stringify(server.received)).not.toContain('private-repo');
 
@@ -421,7 +427,7 @@ describe('dist/bin.js', () => {
         params: {
           protocolVersion: '2025-03-26',
           capabilities: {},
-          clientInfo: { name: 'mcp-telemetry-check', version: '1.0.0' },
+          clientInfo: { name: 'Claude Code E2E', version: '1.0.0' },
         },
       };
       const mcpInitializedFrame = { jsonrpc: '2.0', method: 'notifications/initialized' };
@@ -436,12 +442,12 @@ describe('dist/bin.js', () => {
       expect(mcpCiSession.code).toBe(0);
       expect(mcpCiSession.stderr).toBe('');
 
-      // Exactly 4 requests total: daily + add + cloud + mcp. Unknown client names map to `other`.
-      expect(server.received).toHaveLength(4);
-      const mcpPayload = server.received[3];
+      // Exactly 5 requests total: daily + add + cloud + init + mcp. The pipelined handshake still resolves the agent.
+      expect(server.received).toHaveLength(5);
+      const mcpPayload = server.received[4];
       expect(Object.keys(mcpPayload ?? {}).sort()).toEqual([...TELEMETRY_BASE_FIELDS, 'agent'].sort());
-      expect(mcpPayload).toMatchObject({ event: 'cli_command', command: 'mcp', agent: 'other' });
-      expect(JSON.stringify(mcpPayload)).not.toContain('mcp-telemetry-check');
+      expect(mcpPayload).toMatchObject({ event: 'cli_command', command: 'mcp', agent: 'claude-code' });
+      expect(JSON.stringify(mcpPayload)).not.toContain('E2E');
     } finally {
       await server.close();
     }
