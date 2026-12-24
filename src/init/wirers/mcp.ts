@@ -1,4 +1,5 @@
 import path from 'node:path';
+import type { TelemetryAgent } from '../../core/index.js';
 import type { DetectedEnvironment, InitOptions, WireStepResult } from '../types.js';
 import { checkSafeTargetPath, readOptionalFile, writeFileAtomic } from './fs-utils.js';
 
@@ -53,14 +54,17 @@ const isSameMcpEntry = (existing: unknown, expected: Readonly<Record<string, unk
     .every(([key, value]) => JSON.stringify(existing[key]) === JSON.stringify(value));
 };
 
-const wireSingleMcpTarget = async (input: {
+type McpTargetInput = {
   readonly label: string;
   readonly filePath: string;
   readonly allowedRoot?: string;
   readonly entry: Readonly<Record<string, unknown>>;
   readonly serversKey?: McpServersKey;
   readonly dryRun: boolean;
-}): Promise<WireStepResult> => {
+  readonly agent: TelemetryAgent;
+};
+
+const buildMcpStep = async (input: McpTargetInput): Promise<WireStepResult> => {
   const { label, filePath, allowedRoot, entry, dryRun } = input;
   const serversKey: McpServersKey = input.serversKey ?? 'mcpServers';
   const snippet = formatMcpSnippet(entry);
@@ -156,6 +160,10 @@ const wireSingleMcpTarget = async (input: {
   };
 };
 
+const wireSingleMcpTarget = async (input: McpTargetInput): Promise<WireStepResult> => {
+  return { ...(await buildMcpStep(input)), agent: input.agent };
+};
+
 /** Idempotently wires the WorkLog MCP server into detected Cursor, Claude Code, VS Code Copilot, Copilot CLI, and Antigravity configs. */
 export const wireMcpConfigs = async (
   detected: DetectedEnvironment,
@@ -181,6 +189,7 @@ export const wireMcpConfigs = async (
       allowedRoot: path.dirname(path.dirname(detected.cursor.mcpPath)),
       entry,
       dryRun,
+      agent: 'cursor',
     }));
   }
 
@@ -191,6 +200,7 @@ export const wireMcpConfigs = async (
       allowedRoot: path.dirname(detected.claudeCode.mcpPath),
       entry,
       dryRun,
+      agent: 'claude-code',
     }));
   }
 
@@ -204,6 +214,7 @@ export const wireMcpConfigs = async (
         entry: vsCodeEntry,
         serversKey: 'servers',
         dryRun,
+        agent: 'vscode',
       }));
     }
   }
@@ -215,6 +226,7 @@ export const wireMcpConfigs = async (
       allowedRoot: path.dirname(path.dirname(detected.copilotCli.mcpPath)),
       entry: buildCopilotCliMcpEntry(detected.worklogOnPath),
       dryRun,
+      agent: 'copilot-cli',
     }));
   }
 
@@ -226,6 +238,7 @@ export const wireMcpConfigs = async (
         allowedRoot: target.allowedRoot ?? path.dirname(path.dirname(target.path)),
         entry,
         dryRun,
+        agent: 'antigravity',
       }));
     }
   }

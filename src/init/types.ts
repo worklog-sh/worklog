@@ -1,4 +1,4 @@
-import type { AppContext, ConfigOverrides, WorkLogConfig } from '../core/index.js';
+import type { AppContext, ConfigOverrides, TelemetryAgent, WorkLogConfig } from '../core/index.js';
 import type { ResolvedHooksDir } from '../hooks/types.js';
 
 export type GitCommandResult = {
@@ -105,6 +105,8 @@ export type WireStepResult = {
   readonly path?: string;
   readonly status: StepStatus;
   readonly detail: string;
+  /** Agent this step configures; feeds the enum-only init telemetry. */
+  readonly agent?: TelemetryAgent;
 };
 
 export type InitResult = {

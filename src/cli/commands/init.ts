@@ -161,22 +161,16 @@ export const runInitCommand = async (
   return result;
 };
 
-/** Enum-only list of agents init set up; undefined for dry runs, prompts, cancels, or when wiring was skipped. */
-export const initTelemetryAgents = (result: InitResult, options: InitOptions): TelemetryAgent[] | undefined => {
-  if (result.dryRun || result.cancelled || result.prompt !== undefined
-    || (options.skipMcp === true && options.skipSkills === true)) {
+const CONFIGURED_STATUSES: ReadonlySet<string> = new Set(['wired', 'already_configured']);
+
+/** Enum-only list of agents whose MCP or instruction step succeeded; undefined for dry runs, prompts, or cancels. */
+export const initTelemetryAgents = (result: InitResult): TelemetryAgent[] | undefined => {
+  if (result.dryRun || result.cancelled || result.prompt !== undefined) {
     return undefined;
   }
-  const { detected } = result;
-  const candidates: ReadonlyArray<readonly [boolean, TelemetryAgent]> = [
-    [detected.claudeCode.detected, 'claude-code'],
-    [detected.cursor.detected, 'cursor'],
-    [detected.copilot.detected, 'vscode'],
-    [detected.copilotCli.detected, 'copilot-cli'],
-    [detected.gemini.detected && options.skipSkills !== true, 'gemini-cli'],
-    [detected.antigravity.detected, 'antigravity'],
-  ];
-  return candidates.filter(([isDetected]) => isDetected).map(([, agent]) => agent);
+  return result.steps
+    .filter((step) => CONFIGURED_STATUSES.has(step.status))
+    .flatMap((step) => (step.agent === undefined ? [] : [step.agent]));
 };
 
 export const handler: CommandHandler = {
@@ -193,8 +187,7 @@ export const handler: CommandHandler = {
   allowPositionals: false,
 
   async run(ctx, args) {
-    const result = await runInitCommand(ctx, args);
-    const agents = initTelemetryAgents(result, toInitOptions(args.values));
+    const agents = initTelemetryAgents(await runInitCommand(ctx, args));
     return agents === undefined ? undefined : { telemetry: { agents } };
   },
 };

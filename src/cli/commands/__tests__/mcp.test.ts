@@ -128,6 +128,24 @@ describe('worklog mcp command', () => {
     }
   });
 
+  it('re-reads config per event so `telemetry off` silences an already-running server', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const { ctx, loadConfig } = makeContext(
+        { ...BASE_CONFIG, telemetryEnabled: true },
+        { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' },
+      );
+      await runMcpCommand(ctx, { values: {}, positionals: [] }, vi.fn(async (options: StartMcpServerOptions) => {
+        options.reportTelemetry?.('mcp', { agent: 'cursor' });
+        loadConfig.mockReturnValue({ ...BASE_CONFIG, telemetryEnabled: false });
+        options.reportTelemetry?.('mcp_tool', { tool: 'read_logs', agent: 'cursor' });
+      }));
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
   it('does not emit mcp telemetry when openApp fails', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
     try {
