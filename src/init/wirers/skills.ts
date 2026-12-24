@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { TelemetryAgent } from '../../core/index.js';
 import type { DetectedEnvironment, InitOptions, InitRuntime, WireStepResult } from '../types.js';
 import { checkSafeTargetPath, readOptionalFile, writeFileAtomic } from './fs-utils.js';
 
@@ -130,6 +131,7 @@ export const upsertSkillBlock = (
 
 type SkillTarget = {
   readonly label: string;
+  readonly agent: TelemetryAgent;
   readonly filePath: string;
   readonly allowedRoot?: string;
   readonly newFilePrefix?: string;
@@ -216,6 +218,7 @@ export const wireSkillFiles = async (
   if (detected.copilot.detected && detected.copilot.instructionsPath !== undefined) {
     targets.push({
       label: 'Copilot instructions (.github/copilot-instructions.md)',
+      agent: 'vscode',
       filePath: detected.copilot.instructionsPath,
       allowedRoot: detected.git.root ?? path.dirname(path.dirname(detected.copilot.instructionsPath)),
     });
@@ -224,6 +227,7 @@ export const wireSkillFiles = async (
   if (detected.copilotCli.detected) {
     targets.push({
       label: `Copilot CLI skill (${detected.copilotCli.displayDir}/skills/worklog/SKILL.md)`,
+      agent: 'copilot-cli',
       filePath: detected.copilotCli.skillPath,
       allowedRoot: path.dirname(path.dirname(path.dirname(detected.copilotCli.skillPath))),
       newFilePrefix: STANDALONE_SKILL_FRONTMATTER,
@@ -237,6 +241,7 @@ export const wireSkillFiles = async (
       === path.resolve(runtime.homeDir, '.gemini', 'GEMINI.md');
     targets.push({
       label: isHomeFile ? 'Gemini instructions (~/.gemini/GEMINI.md)' : 'Gemini instructions (GEMINI.md)',
+      agent: 'gemini-cli',
       filePath: detected.gemini.instructionsPath,
       allowedRoot: isHomeFile ? runtime.homeDir : detected.git.root,
     });
@@ -245,6 +250,7 @@ export const wireSkillFiles = async (
   if (detected.antigravity.detected) {
     targets.push({
       label: 'Antigravity skill (~/.gemini/config/skills/worklog/SKILL.md)',
+      agent: 'antigravity',
       filePath: detected.antigravity.skillPath,
       allowedRoot: runtime.homeDir,
       newFilePrefix: STANDALONE_SKILL_FRONTMATTER,
@@ -256,6 +262,7 @@ export const wireSkillFiles = async (
   if (detected.cursor.detected && detected.cursor.rulesPath !== undefined) {
     targets.push({
       label: 'Cursor rule (.cursor/rules/worklog.mdc)',
+      agent: 'cursor',
       filePath: detected.cursor.rulesPath,
       ...(detected.git.root === undefined ? {} : { allowedRoot: detected.git.root }),
       newFilePrefix: CURSOR_RULE_FRONTMATTER,
@@ -275,7 +282,7 @@ export const wireSkillFiles = async (
   const dryRun = options.dryRun === true;
   const steps: WireStepResult[] = [];
   for (const target of targets) {
-    steps.push(await wireSingleSkillTarget(target, template, dryRun));
+    steps.push({ ...(await wireSingleSkillTarget(target, template, dryRun)), agent: target.agent });
   }
   return steps;
 };

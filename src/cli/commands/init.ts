@@ -1,4 +1,5 @@
 import { createInterface } from 'node:readline/promises';
+import type { TelemetryAgent } from '../../core/index.js';
 import {
   runInit,
   type InitOptions,
@@ -160,6 +161,18 @@ export const runInitCommand = async (
   return result;
 };
 
+const CONFIGURED_STATUSES: ReadonlySet<string> = new Set(['wired', 'already_configured']);
+
+/** Enum-only list of agents whose MCP or instruction step succeeded; undefined for dry runs, prompts, or cancels. */
+export const initTelemetryAgents = (result: InitResult): TelemetryAgent[] | undefined => {
+  if (result.dryRun || result.cancelled || result.prompt !== undefined) {
+    return undefined;
+  }
+  return result.steps
+    .filter((step) => CONFIGURED_STATUSES.has(step.status))
+    .flatMap((step) => (step.agent === undefined ? [] : [step.agent]));
+};
+
 export const handler: CommandHandler = {
   help: INIT_HELP,
   options: {
@@ -174,6 +187,7 @@ export const handler: CommandHandler = {
   allowPositionals: false,
 
   async run(ctx, args) {
-    await runInitCommand(ctx, args);
+    const agents = initTelemetryAgents(await runInitCommand(ctx, args));
+    return agents === undefined ? undefined : { telemetry: { agents } };
   },
 };

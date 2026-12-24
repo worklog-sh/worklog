@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppContext, WorkLogConfig } from '../../../core/index.js';
 import { createThreadService, noticeMarkerPath } from '../../../core/index.js';
 import { InMemoryStorageAdapter } from '../../../storage/memory-adapter.js';
+import type { StartMcpServerOptions } from '../../../mcp/index.js';
 import type { CommandContext } from '../../types.js';
 import { UsageError } from '../io.js';
 import { runMcpCommand } from '../mcp.js';
@@ -80,6 +81,7 @@ describe('worklog mcp command', () => {
       cwd: ctx.cwd,
       env: ctx.env,
       homeDir: ctx.homeDir,
+      reportTelemetry: expect.any(Function),
     });
     expect(close).toHaveBeenCalledTimes(1);
     expect(stdout).toEqual([]);
@@ -99,27 +101,46 @@ describe('worklog mcp command', () => {
     await expect(runMcpCommand(ctx, { values: { db: '   ' }, positionals: [] }, vi.fn())).rejects.toBeInstanceOf(UsageError);
   });
 
-  it('emits one silent mcp startup telemetry event before startServer when enabled', async () => {
+  it('sends nothing at startup and emits silent mcp/mcp_tool events only through the server reporter', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
     try {
-      const events: string[] = [];
       const { ctx, stdout, stderr } = makeContext(
         { ...BASE_CONFIG, telemetryEnabled: true },
         { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' },
       );
-      const startServer = vi.fn(async () => {
-        events.push(`start:${fetchSpy.mock.calls.length}`);
+      const startServer = vi.fn(async (options: StartMcpServerOptions) => {
+        expect(fetchSpy).not.toHaveBeenCalled();
+        options.reportTelemetry?.('mcp', { agent: 'cursor' });
+        options.reportTelemetry?.('mcp_tool', { tool: 'get_handoff', agent: 'cursor' });
       });
 
       await runMcpCommand(ctx, { values: {}, positionals: [] }, startServer);
 
-      expect(events).toEqual(['start:1']);
-      expect(fetchSpy).toHaveBeenCalledTimes(1);
-      const body = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
-      expect(body.command).toBe('mcp');
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      const bodies = fetchSpy.mock.calls.map((call) => JSON.parse(String(call[1]?.body)));
+      expect(bodies[0]).toMatchObject({ command: 'mcp', agent: 'cursor' });
+      expect(bodies[1]).toMatchObject({ command: 'mcp_tool', tool: 'get_handoff', agent: 'cursor' });
       expect(stdout).toEqual([]);
       expect(stderr).toEqual([]);
       expect(fs.existsSync(noticeMarkerPath(ctx.homeDir))).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('re-reads config per event so `telemetry off` silences an already-running server', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 204 }));
+    try {
+      const { ctx, loadConfig } = makeContext(
+        { ...BASE_CONFIG, telemetryEnabled: true },
+        { WORKLOG_TELEMETRY_ENDPOINT: 'https://telemetry.example.test/events' },
+      );
+      await runMcpCommand(ctx, { values: {}, positionals: [] }, vi.fn(async (options: StartMcpServerOptions) => {
+        options.reportTelemetry?.('mcp', { agent: 'cursor' });
+        loadConfig.mockReturnValue({ ...BASE_CONFIG, telemetryEnabled: false });
+        options.reportTelemetry?.('mcp_tool', { tool: 'read_logs', agent: 'cursor' });
+      }));
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
     } finally {
       fetchSpy.mockRestore();
     }
@@ -155,19 +176,25 @@ describe('worklog mcp command', () => {
 
       for (const [config, env] of optedOutCases) {
         const { ctx, stdout, stderr } = makeContext(config, env);
-        await runMcpCommand(ctx, { values: {}, positionals: [] }, vi.fn(async () => {}));
+        await runMcpCommand(ctx, { values: {}, positionals: [] }, vi.fn(async (options: StartMcpServerOptions) => {
+          options.reportTelemetry?.('mcp', { agent: 'cursor' });
+          options.reportTelemetry?.('mcp_tool', { tool: 'read_logs', agent: 'cursor' });
+        }));
         expect(stdout).toEqual([]);
         expect(stderr).toEqual([]);
       }
       expect(fetchSpy).not.toHaveBeenCalled();
 
       const { ctx } = makeContext({ ...BASE_CONFIG, telemetryEnabled: true });
-      const startServer = vi.fn(async () => {});
+      const startServer = vi.fn(async (options: StartMcpServerOptions) => {
+        expect(() => options.reportTelemetry?.('mcp', { agent: 'other' })).not.toThrow();
+      });
       const throwingRecorder = vi.fn(() => {
         throw new Error('telemetry failure');
       });
       await runMcpCommand(ctx, { values: {}, positionals: [] }, startServer, throwingRecorder);
       expect(startServer).toHaveBeenCalledTimes(1);
+      expect(throwingRecorder).toHaveBeenCalledTimes(1);
     } finally {
       fetchSpy.mockRestore();
     }
