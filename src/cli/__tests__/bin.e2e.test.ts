@@ -225,7 +225,8 @@ afterAll(() => {
   fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-describe('dist/bin.js', () => {
+// Tests spawn many `dist/bin.js` processes in sequence; slow Windows runners need more than the 5s default.
+describe('dist/bin.js', { timeout: 60_000 }, () => {
   it('starts with a node shebang', () => {
     expect(fs.readFileSync(BIN, 'utf8').startsWith('#!/usr/bin/env node\n')).toBe(true);
   });

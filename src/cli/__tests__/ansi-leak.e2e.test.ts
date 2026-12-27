@@ -87,7 +87,8 @@ afterAll(() => {
   fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
-describe('ANSI-leak & non-interactive E2E regression suite', () => {
+// Each test spawns many `dist/bin.js` processes in sequence; slow Windows runners need more than the 5s default.
+describe('ANSI-leak & non-interactive E2E regression suite', { timeout: 60_000 }, () => {
   it('keeps worklog mcp stdio handshake pure JSON-RPC with 0-byte stderr even under FORCE_COLOR=1 and --color', async () => {
     const child = spawn(process.execPath, [BIN, 'mcp', '--color'], {
       cwd: home,
