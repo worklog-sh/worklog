@@ -1,0 +1,10 @@
+.git
+.github
+.cursor
+node_modules
+dist
+coverage
+assets
+tests
+*.mp4
+*.tgz
