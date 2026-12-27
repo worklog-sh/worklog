@@ -32,7 +32,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  # Installs the packed tarball globally and runs the real `worklog`/`wl` commands (shebang, bin shims, native driver).
+  # Installs the packed tarball globally and runs the real `worklog`/`wl` commands; macOS runs in macos-smoke.yml.
   package-smoke:
     name: package smoke / ${{ matrix.os }} / Node ${{ matrix.node }}
     runs-on: ${{ matrix.os }}
@@ -41,30 +41,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
         node: [22, 24]
-        # Hosted macOS runners often go unacquired on PRs, so macOS runs on main, nightly, and manual runs only.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[]' || '[{"os":"macos-latest","node":22}]') }}
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node }}
           cache: npm
-      - run: npm ci --ignore-scripts
-      - run: npm pack
-      - name: Check shebang line ending
-        run: |
-          tar -xzf worklog-sh-worklog-*.tgz package/dist/bin.js
-          if head -n 1 package/dist/bin.js | grep -q $'\r'; then echo "dist/bin.js shebang has CRLF"; exit 1; fi
-      - run: npm install -g ./worklog-sh-worklog-*.tgz
-      - name: Run installed commands
-        env:
-          WORKLOG_DB_PATH: ${{ runner.temp }}/worklog-smoke/log.db
-          WORKLOG_NO_TELEMETRY: '1'
-        run: |
-          worklog --version
-          wl --help
-          wl "ci smoke note" -p smoke
-          worklog add "ci smoke done" -p smoke -s completed
+      - uses: ./.github/actions/package-smoke

@@ -215,7 +215,8 @@ const extractHint = (frame: JsonRpcFrame | undefined): McpUpdateHint | undefined
   return undefined;
 };
 
-describe('updates/mcp-integration (dist/bin.js mcp)', () => {
+// Each test spawns several `worklog mcp` processes; slow Windows runners need more than the 5s default.
+describe('updates/mcp-integration (dist/bin.js mcp)', { timeout: 60_000 }, () => {
   const tempDirs: string[] = [];
 
   beforeAll(() => {
