@@ -78,6 +78,39 @@ const errorCode = (error: unknown): unknown => {
 
 const isMissingFileError = (error: unknown): boolean => errorCode(error) === 'ENOENT';
 
+const LOCK_RETRY_ATTEMPTS = 5;
+const LOCK_RETRY_DELAY_MS = 15;
+
+/** Windows reports files another process is deleting or scanning as EPERM/EBUSY rather than ENOENT; elsewhere EPERM is a real permission error. */
+const isTransientLockError = (error: unknown): boolean => {
+  const code = errorCode(error);
+  return code === 'EBUSY' || (code === 'EPERM' && process.platform === 'win32');
+};
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Runs a file operation, retrying briefly on transient locks; returns false if the file stayed locked. */
+const settleFileOperation = async (operation: () => Promise<void>): Promise<boolean> => {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await operation();
+      return true;
+    } catch (error) {
+      if (isMissingFileError(error)) {
+        return true;
+      }
+      if (!isTransientLockError(error)) {
+        throw error;
+      }
+      if (attempt >= LOCK_RETRY_ATTEMPTS) {
+        // Leave the file; the next replay sees it again (an applied record then counts as a duplicate).
+        return false;
+      }
+      await sleep(LOCK_RETRY_DELAY_MS * attempt);
+    }
+  }
+};
+
 const fileNameFor = (checkpointId: string): string => {
   return `${createHash('sha256').update(checkpointId).digest('hex')}${SPOOL_EXTENSION}`;
 };
@@ -379,25 +412,12 @@ export const createCheckpointSpool = (directory: string): CheckpointSpool => {
     }
   };
 
-  const remove = async (file: string): Promise<void> => {
-    try {
-      await fs.unlink(path.join(directory, file));
-    } catch (error) {
-      if (!isMissingFileError(error)) {
-        throw error;
-      }
-    }
-  };
+  const remove = (file: string): Promise<boolean> =>
+    settleFileOperation(() => fs.unlink(path.join(directory, file)));
 
-  const quarantine = async (file: string): Promise<void> => {
+  const quarantine = async (file: string): Promise<boolean> => {
     await fs.mkdir(failedDirectory, { recursive: true, mode: 0o700 });
-    try {
-      await fs.rename(path.join(directory, file), path.join(failedDirectory, file));
-    } catch (error) {
-      if (!isMissingFileError(error)) {
-        throw error;
-      }
-    }
+    return settleFileOperation(() => fs.rename(path.join(directory, file), path.join(failedDirectory, file)));
   };
 
   const readEntries = async (
@@ -416,7 +436,8 @@ export const createCheckpointSpool = (directory: string): CheckpointSpool => {
         }
         content = await fs.readFile(filePath, 'utf8');
       } catch (error) {
-        if (isMissingFileError(error)) {
+        // Another replaying process is removing it, or it is briefly locked; a later replay picks it up.
+        if (isMissingFileError(error) || isTransientLockError(error)) {
           continue;
         }
         throw error;
@@ -474,27 +495,30 @@ export const createCheckpointSpool = (directory: string): CheckpointSpool => {
       try {
         const { entries, invalid } = await readEntries(await listFiles());
         for (const file of invalid) {
-          await quarantine(file);
-          result.quarantined += 1;
+          if (await quarantine(file)) {
+            result.quarantined += 1;
+          }
         }
 
         for (const { file, record } of entries.slice(0, maxRecords)) {
           try {
             await applyRecord(storage, record, options.sanitizeText);
-            await remove(file);
-            result.applied += 1;
           } catch (error) {
             if (error instanceof ConnectionError) {
               break;
             }
             if (error instanceof ConflictError) {
-              await remove(file);
-              result.duplicates += 1;
-            } else {
-              await quarantine(file);
+              if (await remove(file)) {
+                result.duplicates += 1;
+              }
+            } else if (await quarantine(file)) {
               result.quarantined += 1;
             }
+            continue;
           }
+          // Outside the apply try: a failed cleanup must never quarantine an already-applied record.
+          await remove(file);
+          result.applied += 1;
         }
 
         result.remaining = (await listFiles()).length;

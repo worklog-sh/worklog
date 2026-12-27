@@ -1,11 +1,16 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import fsPromises from 'node:fs/promises';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { StorageError } from '../errors.js';
 import { InMemoryStorageAdapter } from '../memory-adapter.js';
 import { openStorage, spoolForConfig } from '../open.js';
 import { createCheckpointSpool, MAX_SPOOL_FILES, parseSpoolRecord, spoolDirectoryFor, type SpoolRecord } from '../spool.js';
 import { checkpointCommand, makeTempDir, removeDir, seedThread } from './sqlite-helpers.js';
+
+const spoolFileName = (checkpointId: string): string =>
+  `${createHash('sha256').update(checkpointId).digest('hex')}.json`;
 
 /** A Git hook record that resolves the active thread for worklog. */
 const record = (id: string, createdAt: string): SpoolRecord => ({
@@ -115,6 +120,96 @@ describe('checkpoint spool', () => {
     expect(fs.readdirSync(path.join(spoolDir, 'failed'))).toHaveLength(2);
     expect(fs.readdirSync(path.join(spoolDir, 'failed'))).toContain('broken.json');
     expect(await spool.replay(storage)).toEqual({ applied: 1, duplicates: 0, quarantined: 0, remaining: 0 });
+  });
+
+  it('skips files another process holds locked and retries cleanup without quarantining applied records', async () => {
+    const spool = createCheckpointSpool(spoolDir);
+    await spool.enqueue(record('first', '2025-01-02T00:00:00.000Z'));
+    await spool.enqueue(record('second', '2025-01-03T00:00:00.000Z'));
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    const lockError = (): Error => Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    const realReadFile = fsPromises.readFile;
+    const readFile = vi.spyOn(fsPromises, 'readFile').mockImplementation(async (file, options) => {
+      if (String(file).endsWith(spoolFileName('second'))) {
+        throw lockError();
+      }
+      return realReadFile(file, options);
+    });
+    const unlink = vi.spyOn(fsPromises, 'unlink').mockRejectedValue(lockError());
+    try {
+      expect(await spool.replay(storage)).toEqual({ applied: 1, duplicates: 0, quarantined: 0, remaining: 2 });
+      expect(unlink).toHaveBeenCalledTimes(5);
+    } finally {
+      readFile.mockRestore();
+      unlink.mockRestore();
+    }
+
+    expect(fs.existsSync(path.join(spoolDir, 'failed'))).toBe(false);
+    expect(await spool.replay(storage)).toEqual({ applied: 1, duplicates: 1, quarantined: 0, remaining: 0 });
+  });
+
+  it('surfaces a cleanup permission error without quarantining the applied record', async () => {
+    const spool = createCheckpointSpool(spoolDir);
+    await spool.enqueue(record('applied', '2025-01-02T00:00:00.000Z'));
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    const unlink = vi.spyOn(fsPromises, 'unlink')
+      .mockRejectedValue(Object.assign(new Error('permission denied'), { code: 'EACCES' }));
+    try {
+      await expect(spool.replay(storage)).rejects.toBeInstanceOf(StorageError);
+    } finally {
+      unlink.mockRestore();
+    }
+
+    expect(fs.existsSync(path.join(spoolDir, 'failed'))).toBe(false);
+    await expect(storage.getCheckpointById('applied')).resolves.toMatchObject({ id: 'applied' });
+  });
+
+  it('treats EPERM as a transient lock on Windows and a fatal error elsewhere', async () => {
+    const spool = createCheckpointSpool(spoolDir);
+    await spool.enqueue(record('eperm-rec', '2025-01-02T00:00:00.000Z'));
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    const unlink = vi.spyOn(fsPromises, 'unlink')
+      .mockRejectedValue(Object.assign(new Error('operation not permitted'), { code: 'EPERM' }));
+    try {
+      if (process.platform === 'win32') {
+        expect(await spool.replay(storage)).toEqual({ applied: 1, duplicates: 0, quarantined: 0, remaining: 1 });
+        expect(unlink).toHaveBeenCalledTimes(5);
+      } else {
+        await expect(spool.replay(storage)).rejects.toBeInstanceOf(StorageError);
+        expect(unlink).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      unlink.mockRestore();
+    }
+
+    expect(fs.existsSync(path.join(spoolDir, 'failed'))).toBe(false);
+    await expect(storage.getCheckpointById('eperm-rec')).resolves.toMatchObject({ id: 'eperm-rec' });
+  });
+
+  it('does not count quarantined or duplicate records when cleanup stays locked', async () => {
+    const spool = createCheckpointSpool(spoolDir);
+    await spool.enqueue(record('dup-locked', '2025-01-02T00:00:00.000Z'));
+    fs.writeFileSync(path.join(spoolDir, 'broken-locked.json'), '{not json');
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    await seedThread(storage, 'other');
+    await storage.recordCheckpoint(checkpointCommand('dup-locked', 'other'));
+    const busyError = (): Error => Object.assign(new Error('resource busy'), { code: 'EBUSY' });
+    const unlink = vi.spyOn(fsPromises, 'unlink').mockRejectedValue(busyError());
+    const rename = vi.spyOn(fsPromises, 'rename').mockRejectedValue(busyError());
+    try {
+      expect(await spool.replay(storage)).toEqual({ applied: 0, duplicates: 0, quarantined: 0, remaining: 2 });
+      expect(unlink).toHaveBeenCalledTimes(5);
+      expect(rename).toHaveBeenCalledTimes(5);
+    } finally {
+      unlink.mockRestore();
+      rename.mockRestore();
+    }
+
+    expect(await spool.replay(storage)).toEqual({ applied: 0, duplicates: 1, quarantined: 1, remaining: 0 });
   });
 
   it('keeps records when storage is unavailable', async () => {

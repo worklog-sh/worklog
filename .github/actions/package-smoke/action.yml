@@ -1,0 +1,38 @@
+name: Package smoke
+description: Packs the CLI, installs the tarball globally, and runs the real `worklog`/`wl` commands (shebang, bin shims, native driver).
+
+inputs:
+  install-dependencies:
+    description: Run `npm ci` first; set to 'false' when the caller already installed dependencies.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - if: inputs.install-dependencies == 'true'
+      shell: bash
+      run: npm ci --ignore-scripts
+    - shell: bash
+      run: npm pack
+    - name: Check shebang line ending
+      shell: bash
+      run: |
+        tar -xzf worklog-sh-worklog-*.tgz package/dist/bin.js
+        if head -n 1 package/dist/bin.js | grep -q $'\r'; then echo "dist/bin.js shebang has CRLF"; exit 1; fi
+    - shell: bash
+      run: npm install -g ./worklog-sh-worklog-*.tgz
+    - name: Run installed commands
+      shell: bash
+      env:
+        WORKLOG_DB_PATH: ${{ runner.temp }}/worklog-smoke/log.db
+        WORKLOG_NO_TELEMETRY: '1'
+      run: |
+        worklog --version
+        wl --help
+        wl "ci smoke note" -p smoke
+        worklog add "ci smoke done" -p smoke -s completed
+    - name: Clean up smoke artifacts
+      if: always()
+      shell: bash
+      run: rm -rf package worklog-sh-worklog-*.tgz

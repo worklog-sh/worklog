@@ -67,27 +67,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run typecheck
       - run: npm test
-      - run: npm pack
 
-      - name: Verify packed CLI shebang and smoke test
-        env:
-          WORKLOG_DB_PATH: ${{ runner.temp }}/worklog-release-smoke/log.db
-          WORKLOG_NO_TELEMETRY: '1'
-        run: |
-          TARBALL="$(ls -1 worklog-sh-worklog-*.tgz | head -n 1)"
-          tar -xzf "$TARBALL" package/dist/bin.js
-          FIRST_LINE="$(head -n 1 package/dist/bin.js)"
-          if [[ "$FIRST_LINE" == *$'\r'* ]]; then
-            echo "Error: dist/bin.js shebang has CRLF line endings."
-            exit 1
-          fi
-          rm -rf package
-          npm install -g "./$TARBALL"
-          worklog --version
-          wl --help >/dev/null
-          wl "release smoke note" -p smoke
-          worklog add "release smoke done" -p smoke -s completed
-          rm -f "$TARBALL"
+      - name: Package smoke test
+        uses: ./.github/actions/package-smoke
+        with:
+          install-dependencies: 'false'
 
       - name: Dry-run npm publish
         if: steps.mode.outputs.dry_run == 'true'
