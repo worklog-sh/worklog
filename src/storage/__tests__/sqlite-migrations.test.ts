@@ -53,6 +53,8 @@ describe('SQLite migrations', () => {
       'project_aliases',
       'project_aliases_project_idx',
       'projects',
+      'sync_pushed_checkpoints',
+      'sync_state',
       'threads',
       'threads_archive_due_idx',
       'threads_open_project_idx',

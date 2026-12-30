@@ -15,6 +15,8 @@ For each setting, the first one found wins: CLI flag, then environment variable,
 | Background update checks | `updateCheckEnabled` | `NO_UPDATE_NOTIFIER` / `WORKLOG_NO_UPDATE_NOTIFIER` | | `true` |
 | MCP update metadata hint | `mcpUpdateNotice` | | | `true` |
 | One-time GitHub star prompt | `starPromptEnabled` | `WORKLOG_NO_STAR_PROMPT` | | `true` |
+| Sync server URL | `syncUrl` | `WORKLOG_SYNC_URL` | | *(unset)* |
+| Sync bearer token | `syncToken` | `WORKLOG_SYNC_TOKEN` | | *(unset)* |
 | Hide secrets | `redact` (only `true`) | | | `true` |
 
 - `DO_NOT_TRACK=1` or `WORKLOG_NO_TELEMETRY=1` always turns telemetry off.

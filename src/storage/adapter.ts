@@ -3,9 +3,13 @@ import type {
   CheckpointFilter,
   NewThread,
   Project,
+  ProjectAlias,
   ProjectRef,
   RecordCheckpointCommand,
   RecordCheckpointResult,
+  SyncCursorState,
+  SyncPullApplyInput,
+  SyncPullApplyResult,
   Thread,
   ThreadFilter,
 } from './types.js';
@@ -22,6 +26,8 @@ export type StorageAdapter = {
   /** Looks up a normalized key by alias, then by ID; never creates. */
   findProject(key: string): Promise<Project | null>;
   listProjects(): Promise<Project[]>;
+  /** Lists all project aliases sorted by alias. */
+  listProjectAliases(): Promise<ProjectAlias[]>;
   /** Maps a normalized alias to a project; throws NotFoundError or ConflictError. */
   addProjectAlias(alias: string, projectId: string, createdAt: string): Promise<void>;
   /** Atomically creates an in_progress thread (and activates it when activate is true); throws ConflictError on duplicate ID. */
@@ -42,4 +48,12 @@ export type StorageAdapter = {
   getCheckpointById(id: string): Promise<Checkpoint | null>;
   /** Newest first by default, then by ID. */
   listCheckpoints(filter?: CheckpointFilter): Promise<Checkpoint[]>;
+  /** Returns the stored sync pull cursor for a normalized server URL. */
+  getSyncCursor(serverUrl: string): Promise<SyncCursorState>;
+  /** Lists checkpoints not yet recorded as synced with serverUrl, oldest first. */
+  listUnsyncedCheckpoints(serverUrl: string, limit: number): Promise<Checkpoint[]>;
+  /** Records checkpoint IDs as synced with serverUrl. */
+  markCheckpointsSynced(serverUrl: string, checkpointIds: readonly string[], syncedAt: string): Promise<void>;
+  /** Atomically merges pulled server entities without overriding local activeThreadId for open threads. */
+  applySyncPull(serverUrl: string, payload: SyncPullApplyInput, syncedAt: string): Promise<SyncPullApplyResult>;
 };

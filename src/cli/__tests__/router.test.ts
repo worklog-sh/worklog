@@ -77,7 +77,7 @@ describe('router', () => {
   it('dispatches registered commands before the note fallback', async () => {
     const { run, storage } = createHarness();
     const handler = vi.fn(async () => {});
-    const result = await run(['sync'], { commands: [...COMMANDS, stubEntry('sync', handler)] });
+    const result = await run(['customcmd'], { commands: [...COMMANDS, stubEntry('customcmd', handler)] });
     expect(result.code).toBe(0);
     expect(handler).toHaveBeenCalledOnce();
     expect(await storage.listCheckpoints()).toEqual([]);

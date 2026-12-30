@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import {
   ConfigError,
+  SyncError,
   checkAndNotifyUpdate,
   closestMatch,
   loadConfig,
@@ -288,7 +289,7 @@ const reportError = (error: unknown, env: CliEnv): number => {
     write(error.message);
     return EXIT_USAGE;
   }
-  if (error instanceof CliError || error instanceof ConfigError || error instanceof StorageError) {
+  if (error instanceof CliError || error instanceof ConfigError || error instanceof StorageError || error instanceof SyncError) {
     write(error.message);
     return EXIT_RUNTIME;
   }

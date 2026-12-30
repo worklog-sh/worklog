@@ -14,6 +14,7 @@ The main WorkLog logic.
 - `archive.ts` — hides completed threads after 14 days
 - `nudges/` — local-first, once-ever CLI nudges (5-day GitHub star prompt)
 - `telemetry/` — anonymous, opt-out CLI telemetry, first-run `stderr` notice, and `~/.worklogrc` preference updates
+- `sync/` — zero-dependency HTTP sync client and engine for `worklog-sync` (`wl sync`)
 - `updates/` — detached background npm update checks, CLI `stderr` notice, and once-per-release MCP update hint
 - `views/` — read-only views for `status`, `daily`, `read`, `handoff`, and `recap`, shared by the CLI and MCP server
 

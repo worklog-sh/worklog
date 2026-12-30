@@ -67,3 +67,80 @@ export const applyCheckpoint = (
 export const isOpenThread = (thread: Thread): boolean => {
   return thread.archivedAt === undefined && thread.status !== 'completed';
 };
+
+const compareLex = (left: string, right: string): number => {
+  if (left < right) {
+    return -1;
+  }
+  return left > right ? 1 : 0;
+};
+
+/** Folds all stored checkpoints for a thread chronologically, clearing sticky nextStep on completion. */
+export const foldThreadCheckpoints = (
+  base: {
+    readonly id: string;
+    readonly projectId: string;
+    readonly title: string;
+    readonly createdAt: string;
+    readonly latestBranch?: string;
+  },
+  checkpoints: readonly Checkpoint[],
+  options: {
+    readonly remoteLatestCheckpointId?: string;
+    readonly remoteStatus?: ThreadStatus;
+    readonly remoteCompletedAt?: string;
+    readonly archivedAt?: string;
+  } = {},
+): Thread => {
+  const ordered = [...checkpoints].sort(
+    (left, right) => compareLex(left.createdAt, right.createdAt) || compareLex(left.id, right.id),
+  );
+
+  let status: ThreadStatus = 'in_progress';
+  let latestBranch = base.latestBranch;
+  let latestCheckpointId: string | undefined;
+  let latestSummary: string | undefined;
+  let latestNextStep: string | undefined;
+  let updatedAt = base.createdAt;
+  let completedAt: string | undefined;
+
+  for (const checkpoint of ordered) {
+    if (checkpoint.createdAt < updatedAt) {
+      continue;
+    }
+    const implied = statusForType(checkpoint.type);
+    const nextStatus: ThreadStatus =
+      checkpoint.id === options.remoteLatestCheckpointId && options.remoteStatus !== undefined
+        ? options.remoteStatus
+        : (implied ?? status);
+    completedAt = nextStatus !== 'completed'
+      ? undefined
+      : status === 'completed'
+        ? completedAt
+        : (checkpoint.id === options.remoteLatestCheckpointId && options.remoteCompletedAt !== undefined
+            ? options.remoteCompletedAt
+            : checkpoint.createdAt);
+    latestNextStep = nextStatus === 'completed' ? undefined : (checkpoint.nextStep ?? latestNextStep);
+    latestBranch = checkpoint.branch ?? latestBranch;
+    latestCheckpointId = checkpoint.id;
+    latestSummary = checkpoint.summary;
+    status = nextStatus;
+    updatedAt = checkpoint.createdAt;
+  }
+
+  const archivedAt = status === 'completed' ? options.archivedAt : undefined;
+  return {
+    id: base.id,
+    projectId: base.projectId,
+    title: base.title,
+    status,
+    ...(latestBranch === undefined ? {} : { latestBranch }),
+    ...(latestCheckpointId === undefined ? {} : { latestCheckpointId }),
+    ...(latestSummary === undefined ? {} : { latestSummary }),
+    ...(latestNextStep === undefined ? {} : { latestNextStep }),
+    createdAt: base.createdAt,
+    updatedAt,
+    ...(completedAt === undefined ? {} : { completedAt }),
+    ...(archivedAt === undefined ? {} : { archivedAt }),
+  };
+};

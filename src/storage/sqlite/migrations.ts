@@ -300,10 +300,26 @@ CREATE TRIGGER checkpoints_no_delete BEFORE DELETE ON checkpoints
 BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
 `;
 
+const V4_SYNC_SQL = `
+CREATE TABLE sync_state (
+  server_url        TEXT NOT NULL PRIMARY KEY,
+  last_pull_cursor  INTEGER NOT NULL DEFAULT 0,
+  last_synced_at    TEXT
+) STRICT;
+
+CREATE TABLE sync_pushed_checkpoints (
+  server_url     TEXT NOT NULL,
+  checkpoint_id  TEXT NOT NULL,
+  pushed_at      TEXT NOT NULL,
+  PRIMARY KEY (server_url, checkpoint_id)
+) STRICT;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial_schema', up: (db) => db.exec(INITIAL_SCHEMA_SQL) },
   { version: 2, name: 'thread_checkpoint_model', foreignKeysOff: true, up: migrateToThreadModel },
   { version: 3, name: 'active_thread_and_checkpoint_branch', foreignKeysOff: true, up: (db) => db.exec(V3_MIGRATION_SQL) },
+  { version: 4, name: 'sync_state_tables', up: (db) => db.exec(V4_SYNC_SQL) },
 ];
 
 export const readIntegerPragma = (db: Database, name: string): number => {

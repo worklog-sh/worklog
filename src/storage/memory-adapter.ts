@@ -6,15 +6,25 @@ import {
   NotFoundError,
   ValidationError,
 } from './errors.js';
-import { applyCheckpoint, assertNotArchived, initialThread, isOpenThread } from './lifecycle.js';
+import {
+  applyCheckpoint,
+  assertNotArchived,
+  foldThreadCheckpoints,
+  initialThread,
+  isOpenThread,
+} from './lifecycle.js';
 import type {
   Checkpoint,
   CheckpointFilter,
   NewThread,
   Project,
+  ProjectAlias,
   ProjectRef,
   RecordCheckpointCommand,
   RecordCheckpointResult,
+  SyncCursorState,
+  SyncPullApplyInput,
+  SyncPullApplyResult,
   Thread,
   ThreadFilter,
 } from './types.js';
@@ -66,6 +76,12 @@ export class InMemoryStorageAdapter implements StorageAdapter {
 
   private checkpoints = new Map<string, Checkpoint>();
 
+  private aliasCreatedAt = new Map<string, string>();
+
+  private syncCursors = new Map<string, SyncCursorState>();
+
+  private syncedCheckpoints = new Map<string, Set<string>>();
+
   private initialized = false;
 
   async init(): Promise<void> {
@@ -96,6 +112,17 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       .map((project) => clone(project));
   }
 
+  async listProjectAliases(): Promise<ProjectAlias[]> {
+    this.assertInitialized();
+    return [...this.aliases.entries()]
+      .sort(([left], [right]) => compareIds(left, right))
+      .map(([alias, projectId]) => ({
+        alias,
+        projectId,
+        createdAt: this.aliasCreatedAt.get(alias) ?? '1970-01-01T00:00:00.000Z',
+      }));
+  }
+
   async addProjectAlias(alias: string, projectId: string, createdAt: string): Promise<void> {
     this.assertInitialized();
     validateProjectKey(alias, 'alias');
@@ -111,6 +138,7 @@ export class InMemoryStorageAdapter implements StorageAdapter {
       throw new ConflictError('The alias is already used by another project.');
     }
     this.aliases.set(alias, projectId);
+    this.aliasCreatedAt.set(alias, createdAt);
   }
 
   async createThread(thread: NewThread): Promise<Thread> {
@@ -336,6 +364,176 @@ export class InMemoryStorageAdapter implements StorageAdapter {
     });
 
     return matching.slice(offset, offset + limit).map((checkpoint) => clone(checkpoint));
+  }
+
+  async getSyncCursor(serverUrl: string): Promise<SyncCursorState> {
+    this.assertInitialized();
+    return clone(this.syncCursors.get(serverUrl) ?? { lastPullCursor: 0 });
+  }
+
+  async listUnsyncedCheckpoints(serverUrl: string, limit: number): Promise<Checkpoint[]> {
+    this.assertInitialized();
+    if (!Number.isInteger(limit) || limit < 1) {
+      throw new ValidationError('Unsynced checkpoint limit must be a positive integer.');
+    }
+    const synced = this.syncedCheckpoints.get(serverUrl) ?? new Set<string>();
+    return [...this.checkpoints.values()]
+      .filter((cp) => !synced.has(cp.id))
+      .sort((left, right) => compareIds(left.createdAt, right.createdAt) || compareIds(left.id, right.id))
+      .slice(0, limit)
+      .map((cp) => clone(cp));
+  }
+
+  async markCheckpointsSynced(
+    serverUrl: string,
+    checkpointIds: readonly string[],
+    syncedAt: string,
+  ): Promise<void> {
+    this.assertInitialized();
+    timestampValue(syncedAt, 'syncedAt');
+    const synced = this.syncedCheckpoints.get(serverUrl) ?? new Set<string>();
+    for (const id of checkpointIds) {
+      synced.add(id);
+    }
+    this.syncedCheckpoints.set(serverUrl, synced);
+  }
+
+  async applySyncPull(
+    serverUrl: string,
+    payload: SyncPullApplyInput,
+    syncedAt: string,
+  ): Promise<SyncPullApplyResult> {
+    this.assertInitialized();
+    timestampValue(syncedAt, 'syncedAt');
+    let projectsUpserted = 0;
+    let aliasesUpserted = 0;
+    let threadsUpserted = 0;
+    let checkpointsInserted = 0;
+
+    for (const project of payload.projects) {
+      const existing = this.projects.get(project.id);
+      if (existing === undefined) {
+        this.projects.set(project.id, {
+          id: project.id,
+          displayName: project.displayName,
+          ...(project.remoteUrl === undefined ? {} : { remoteUrl: project.remoteUrl }),
+          activeThreadId: null,
+          createdAt: project.createdAt,
+        });
+        projectsUpserted += 1;
+      } else if (existing.remoteUrl === undefined && project.remoteUrl !== undefined) {
+        this.projects.set(project.id, { ...existing, remoteUrl: project.remoteUrl });
+        projectsUpserted += 1;
+      }
+    }
+
+    for (const alias of payload.projectAliases) {
+      if (!this.projects.has(alias.projectId)) {
+        continue;
+      }
+      if (!this.aliases.has(alias.alias) && !this.projects.has(alias.alias)) {
+        this.aliases.set(alias.alias, alias.projectId);
+        this.aliasCreatedAt.set(alias.alias, alias.createdAt);
+        aliasesUpserted += 1;
+      }
+    }
+
+    const remoteThreads = new Map(payload.threads.map((t) => [t.id, t]));
+    const insertedThreadIds = new Set<string>();
+    const touchedThreadIds = new Set<string>();
+
+    for (const thread of payload.threads) {
+      if (!this.projects.has(thread.projectId)) {
+        continue;
+      }
+      if (!this.threads.has(thread.id)) {
+        this.threads.set(thread.id, {
+          id: thread.id,
+          projectId: thread.projectId,
+          title: thread.title,
+          status: thread.status,
+          ...(thread.latestBranch === undefined ? {} : { latestBranch: thread.latestBranch }),
+          ...(thread.latestCheckpointId === undefined ? {} : { latestCheckpointId: thread.latestCheckpointId }),
+          ...(thread.latestSummary === undefined ? {} : { latestSummary: thread.latestSummary }),
+          ...(thread.latestNextStep === undefined ? {} : { latestNextStep: thread.latestNextStep }),
+          createdAt: thread.createdAt,
+          updatedAt: thread.updatedAt,
+          ...(thread.completedAt === undefined ? {} : { completedAt: thread.completedAt }),
+          ...(thread.archivedAt === undefined ? {} : { archivedAt: thread.archivedAt }),
+        });
+        threadsUpserted += 1;
+        insertedThreadIds.add(thread.id);
+      }
+      touchedThreadIds.add(thread.id);
+    }
+
+    const synced = this.syncedCheckpoints.get(serverUrl) ?? new Set<string>();
+    for (const cp of payload.checkpoints) {
+      if (!this.threads.has(cp.threadId)) {
+        continue;
+      }
+      if (!this.checkpoints.has(cp.id)) {
+        this.checkpoints.set(cp.id, clone(cp));
+        checkpointsInserted += 1;
+      }
+      synced.add(cp.id);
+      touchedThreadIds.add(cp.threadId);
+    }
+    this.syncedCheckpoints.set(serverUrl, synced);
+
+    for (const threadId of touchedThreadIds) {
+      const existing = this.threads.get(threadId);
+      if (existing === undefined) {
+        continue;
+      }
+      const remote = remoteThreads.get(threadId);
+      const title = remote !== undefined && remote.titleUpdatedAt >= existing.updatedAt
+        ? remote.title
+        : existing.title;
+      const archivedAt =
+        remote?.archivedAt !== undefined && existing.archivedAt !== undefined
+          ? (remote.archivedAt >= existing.archivedAt ? remote.archivedAt : existing.archivedAt)
+          : (remote?.archivedAt ?? existing.archivedAt);
+      const storedCheckpoints = [...this.checkpoints.values()].filter((cp) => cp.threadId === threadId);
+      const initialBranch = existing.latestBranch ?? remote?.latestBranch;
+      const folded = foldThreadCheckpoints(
+        {
+          id: existing.id,
+          projectId: existing.projectId,
+          title,
+          createdAt: existing.createdAt,
+          ...(initialBranch === undefined ? {} : { latestBranch: initialBranch }),
+        },
+        storedCheckpoints,
+        {
+          ...(remote?.latestCheckpointId === undefined ? {} : { remoteLatestCheckpointId: remote.latestCheckpointId }),
+          ...(remote === undefined ? {} : { remoteStatus: remote.status }),
+          ...(remote?.completedAt === undefined ? {} : { remoteCompletedAt: remote.completedAt }),
+          ...(archivedAt === undefined ? {} : { archivedAt }),
+        },
+      );
+      if (JSON.stringify(folded) !== JSON.stringify(existing)) {
+        this.threads.set(threadId, folded);
+        if (!insertedThreadIds.has(threadId)) {
+          threadsUpserted += 1;
+        }
+      }
+      if (folded.status === 'completed' || folded.archivedAt !== undefined) {
+        const project = this.projects.get(folded.projectId);
+        if (project !== undefined && project.activeThreadId === folded.id) {
+          this.projects.set(project.id, { ...project, activeThreadId: null });
+        }
+      }
+    }
+
+    this.syncCursors.set(serverUrl, { lastPullCursor: payload.cursor, lastSyncedAt: syncedAt });
+    return {
+      projectsUpserted,
+      aliasesUpserted,
+      threadsUpserted,
+      checkpointsInserted,
+      cursor: payload.cursor,
+    };
   }
 
   private lookupProject(key: string): Project | undefined {

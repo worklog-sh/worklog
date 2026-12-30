@@ -136,3 +136,53 @@ export type MemoryStorageConfig = {
 };
 
 export type StorageConfig = SqliteStorageConfig | MemoryStorageConfig;
+
+export type ProjectAlias = {
+  readonly alias: string;
+  readonly projectId: string;
+  readonly createdAt: string;
+};
+
+export type SyncCursorState = {
+  readonly lastPullCursor: number;
+  readonly lastSyncedAt?: string;
+};
+
+export type SyncPullProject = {
+  readonly id: string;
+  readonly displayName: string;
+  readonly remoteUrl?: string;
+  readonly createdAt: string;
+};
+
+export type SyncPullThread = {
+  readonly id: string;
+  readonly projectId: string;
+  readonly title: string;
+  readonly titleUpdatedAt: string;
+  readonly status: ThreadStatus;
+  readonly latestBranch?: string;
+  readonly latestCheckpointId?: string;
+  readonly latestSummary?: string;
+  readonly latestNextStep?: string;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly completedAt?: string;
+  readonly archivedAt?: string;
+};
+
+export type SyncPullApplyInput = {
+  readonly projects: readonly SyncPullProject[];
+  readonly projectAliases: readonly ProjectAlias[];
+  readonly threads: readonly SyncPullThread[];
+  readonly checkpoints: readonly Checkpoint[];
+  readonly cursor: number;
+};
+
+export type SyncPullApplyResult = {
+  readonly projectsUpserted: number;
+  readonly aliasesUpserted: number;
+  readonly threadsUpserted: number;
+  readonly checkpointsInserted: number;
+  readonly cursor: number;
+};

@@ -36,6 +36,23 @@ export {
   type StarPromptEligibleCommand,
 } from './nudges/index.js';
 export {
+  DEFAULT_MAX_BATCH_ITEMS,
+  DEFAULT_PULL_LIMIT,
+  SYNC_REQUEST_TIMEOUT_MS,
+  SyncError,
+  createSyncClient,
+  runSync,
+  type RunSyncOptions,
+  type SyncClient,
+  type SyncErrorCode,
+  type SyncFetch,
+  type SyncMode,
+  type SyncPullResponse,
+  type SyncPushPayload,
+  type SyncPushResponse,
+  type SyncResult,
+} from './sync/index.js';
+export {
   DEFAULT_TELEMETRY_ENDPOINT,
   TELEMETRY_AGENTS,
   TELEMETRY_BASE_FIELDS,

@@ -1,0 +1,12 @@
+# sync
+
+Zero-dependency HTTP sync client and engine for syncing local WorkLog state with a `worklog-sync` server.
+
+- `types.ts` — Zod wire schemas, `SyncError`, and public sync result types
+- `client.ts` — bounded Node `fetch` wrapper for `POST /v1/sync/push` and `GET /v1/sync/pull`
+- `sync-engine.ts` — batched push and paginated, redaction-safe pull orchestration
+
+**Rules**
+- Never import SQLite directly; persist strictly through `StorageAdapter` (`storage/contracts.ts`).
+- Never include `syncToken`, credentials, or raw server response bodies in errors.
+- Always omit `activeThreadId` from pushed projects and sanitize pulled text before storing.

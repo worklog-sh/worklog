@@ -15,6 +15,7 @@ One file per CLI command, registered lazily in `index.ts`.
 - `feedback.ts`: `worklog feedback [--title <text>] [--bug | --feature] [--no-open]`
 - `init.ts`: `worklog init [-y|--yes] [--dry-run] [--prompt] [--skip-mcp] [--skip-skills] [--json] [--db <path>]`
 - `mcp.ts`: `worklog mcp [--db <path>]` (MCP stdio server; emits one silent startup telemetry ping when enabled)
+- `sync.ts`: `worklog sync [--push-only | --pull-only] [--db <path>] [--json]` (syncs with `worklog-sync`)
 - `cloud.ts`: `worklog cloud [--open] [--json]` (Phase 2 Cloud & Team waitlist)
 - `io.ts`: shared option helpers, storage lifecycle runner, and direct test I/O
 

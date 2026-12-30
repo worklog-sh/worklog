@@ -22,6 +22,8 @@ type Layer = {
   updateCheckEnabled?: boolean;
   mcpUpdateNotice?: boolean;
   starPromptEnabled?: boolean;
+  syncUrl?: string;
+  syncToken?: string;
 };
 
 const MEMORY_DB_PATH = ':memory:';
@@ -80,6 +82,41 @@ const checkArchiveDays = (value: unknown, source: string): number => {
     );
   }
   return value;
+};
+
+const checkSyncUrl = (value: unknown, source: string): string => {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ConfigError(`${source}: "syncUrl" must be a non-empty http(s) URL.`, source, 'syncUrl');
+  }
+  const raw = value.trim();
+  if (/[\u0000-\u001F\u007F\s]/.test(raw)) {
+    throw new ConfigError(`${source}: "syncUrl" must not contain whitespace or control characters.`, source, 'syncUrl');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch (cause) {
+    throw new ConfigError(`${source}: "syncUrl" must be a valid http(s) URL.`, source, 'syncUrl', { cause });
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new ConfigError(`${source}: "syncUrl" must use http or https.`, source, 'syncUrl');
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new ConfigError(`${source}: "syncUrl" must not include embedded credentials.`, source, 'syncUrl');
+  }
+  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
+  return `${parsed.origin}${normalizedPath}`;
+};
+
+const checkSyncToken = (value: unknown, source: string): string => {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ConfigError(`${source}: "syncToken" must be a non-empty string.`, source, 'syncToken');
+  }
+  const trimmed = value.trim();
+  if (/[\u0000-\u001F\u007F\s]/.test(trimmed)) {
+    throw new ConfigError(`${source}: "syncToken" must not contain whitespace or control characters.`, source, 'syncToken');
+  }
+  return trimmed;
 };
 
 const jsonErrorLocation = (error: unknown, text: string): string => {
@@ -168,6 +205,12 @@ const parseRc = (raw: unknown, label: string, homeDir: string): Layer => {
         }
         layer.starPromptEnabled = value;
         break;
+      case 'syncUrl':
+        layer.syncUrl = checkSyncUrl(value, label);
+        break;
+      case 'syncToken':
+        layer.syncToken = checkSyncToken(value, label);
+        break;
       case 'redact':
         if (value === false) {
           throw new ConfigError(`${label}: "redact" cannot be false; redaction is always on.`, label, key);
@@ -224,6 +267,16 @@ const parseEnv = (env: LoadConfigOptions['env'], homeDir: string): Layer => {
       throw new ConfigError(`${ENV.telemetry} must be 1, 0, true, or false.`, ENV.telemetry, 'telemetryEnabled');
     }
   }
+
+  const syncUrl = envValue(env, ENV.syncUrl);
+  if (syncUrl !== undefined) {
+    layer.syncUrl = checkSyncUrl(syncUrl, ENV.syncUrl);
+  }
+
+  const syncToken = envValue(env, ENV.syncToken);
+  if (syncToken !== undefined) {
+    layer.syncToken = checkSyncToken(syncToken, ENV.syncToken);
+  }
   return layer;
 };
 
@@ -258,6 +311,8 @@ export const loadConfig = (options: LoadConfigOptions): WorkLogConfig => {
   const optedOut = isTruthyFlag(envValue(options.env, ENV.doNotTrack))
     || isTruthyFlag(envValue(options.env, ENV.noTelemetry));
 
+  const syncTokenFromRc = env.syncToken === undefined && rc.syncToken !== undefined;
+
   return {
     dbPath: merged.dbPath ?? path.join(options.homeDir, '.worklog', 'log.db'),
     ...(merged.defaultProject === undefined ? {} : { defaultProject: merged.defaultProject }),
@@ -266,6 +321,9 @@ export const loadConfig = (options: LoadConfigOptions): WorkLogConfig => {
     updateCheckEnabled: merged.updateCheckEnabled ?? true,
     mcpUpdateNotice: merged.mcpUpdateNotice ?? true,
     starPromptEnabled: merged.starPromptEnabled ?? true,
+    ...(merged.syncUrl === undefined ? {} : { syncUrl: merged.syncUrl }),
+    ...(merged.syncToken === undefined ? {} : { syncToken: merged.syncToken }),
+    ...(syncTokenFromRc ? { syncTokenFromRc: true } : {}),
     redact: true,
   };
 };

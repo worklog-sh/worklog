@@ -574,5 +574,64 @@ export const runStorageAdapterContractTests = (
           .not.toBe('mutated externally');
       });
     });
+
+    describe('sync state and pull merge', () => {
+      const SERVER = 'https://sync.example.test';
+
+      it('tracks cursors and unsynced checkpoints, and preserves local activeThreadId on pull', async () => {
+        const local = await seedThread({ id: 'local-t', activate: true });
+        await recordOn(local.id, { id: 'local-cp', summary: 'Local work', nextStep: 'Local next', createdAt: at(1) });
+        await adapter.addProjectAlias('wl-alias', 'worklog', T0);
+
+        expect(await adapter.listProjectAliases()).toEqual([
+          { alias: 'wl-alias', projectId: 'worklog', createdAt: T0 },
+        ]);
+        expect(await adapter.getSyncCursor(SERVER)).toEqual({ lastPullCursor: 0 });
+        expect((await adapter.listUnsyncedCheckpoints(SERVER, 10)).map((c) => c.id)).toEqual(['local-cp']);
+
+        await adapter.markCheckpointsSynced(SERVER, ['local-cp'], at(2));
+        expect(await adapter.listUnsyncedCheckpoints(SERVER, 10)).toEqual([]);
+
+        const applied = await adapter.applySyncPull(SERVER, {
+          projects: [{ id: 'worklog', displayName: 'WorkLog', createdAt: T0 }],
+          projectAliases: [{ alias: 'wl-remote', projectId: 'worklog', createdAt: T0 }],
+          threads: [{
+            id: 'remote-t',
+            projectId: 'worklog',
+            title: 'Phone task',
+            titleUpdatedAt: at(3),
+            status: 'blocked',
+            latestCheckpointId: 'remote-cp',
+            latestSummary: 'From phone',
+            latestNextStep: 'Reply',
+            createdAt: at(3),
+            updatedAt: at(3),
+          }],
+          checkpoints: [{
+            id: 'remote-cp',
+            threadId: 'remote-t',
+            source: 'agent',
+            type: 'blocked',
+            summary: 'From phone',
+            nextStep: 'Reply',
+            createdAt: at(3),
+          }],
+          cursor: 42,
+        }, at(4));
+
+        expect(applied.checkpointsInserted).toBe(1);
+        expect(applied.cursor).toBe(42);
+        expect(await adapter.getSyncCursor(SERVER)).toEqual({ lastPullCursor: 42, lastSyncedAt: at(4) });
+        // Pulled checkpoint is marked synced so it is not pushed back.
+        expect(await adapter.listUnsyncedCheckpoints(SERVER, 10)).toEqual([]);
+        // Local active thread pointer stays untouched.
+        expect((await adapter.getActiveThread('worklog'))?.id).toBe('local-t');
+        expect((await adapter.getThreadById('remote-t'))).toMatchObject({
+          status: 'blocked',
+          latestNextStep: 'Reply',
+        });
+        expect((await adapter.findProject('wl-remote'))?.id).toBe('worklog');
+      });
+    });
   });
 };

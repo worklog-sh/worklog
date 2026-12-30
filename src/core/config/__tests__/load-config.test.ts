@@ -138,7 +138,32 @@ describe('loadConfig', () => {
     [{ WORKLOG_ARCHIVE_AFTER_DAYS: 'ten' }, 'WORKLOG_ARCHIVE_AFTER_DAYS: "archiveAfterDays" must be an integer from 1 to 3650.'],
     [{ WORKLOG_TELEMETRY: 'maybe' }, 'WORKLOG_TELEMETRY must be 1, 0, true, or false.'],
     [{ WORKLOG_DB_PATH: 'relative.db' }, 'WORKLOG_DB_PATH: "dbPath" must be an absolute path or start with "~/".'],
+    [{ WORKLOG_SYNC_URL: 'ftp://example.com' }, 'WORKLOG_SYNC_URL: "syncUrl" must use http or https.'],
+    [{ WORKLOG_SYNC_URL: 'https://user:pass@example.com' }, 'WORKLOG_SYNC_URL: "syncUrl" must not include embedded credentials.'],
+    [{ WORKLOG_SYNC_TOKEN: 'bad token' }, 'WORKLOG_SYNC_TOKEN: "syncToken" must not contain whitespace or control characters.'],
   ])('rejects invalid env %o', (env, message) => {
     expect(configError(() => load({ env })).message).toBe(message);
+  });
+
+  it('loads and normalizes syncUrl and syncToken with env overriding rc', () => {
+    writeRc(JSON.stringify({
+      syncUrl: 'https://sync.example.com///',
+      syncToken: 'wl_sync_rc_token_123456',
+    }));
+    expect(load()).toMatchObject({
+      syncUrl: 'https://sync.example.com',
+      syncToken: 'wl_sync_rc_token_123456',
+      syncTokenFromRc: true,
+    });
+
+    const overridden = load({
+      env: {
+        WORKLOG_SYNC_URL: 'http://127.0.0.1:8787/',
+        WORKLOG_SYNC_TOKEN: 'wl_sync_env_token_123456',
+      },
+    });
+    expect(overridden.syncUrl).toBe('http://127.0.0.1:8787');
+    expect(overridden.syncToken).toBe('wl_sync_env_token_123456');
+    expect(overridden.syncTokenFromRc).toBeUndefined();
   });
 });

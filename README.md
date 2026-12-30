@@ -78,6 +78,7 @@ In `wl` / `wl status`, blockers sort to the top, tasks untouched for more than 3
 | `wl use [query]` | List open threads or switch the active task in this repo |
 | `wl done "Shipped retry backoff"` | Mark the active task complete (or `--thread <id>` for a specific thread) |
 | `wl recap --week` | Summarize completed and active work over the last 7 days |
+| `wl sync [--push-only \| --pull-only] [--json]` | Optional cross-device sync with a self-hosted `worklog-sync` server |
 
 Run `worklog <command> --help` for full flags (including `--json` / `--jsonl` output).
 
@@ -172,6 +173,8 @@ WorkLog no longer installs Git hooks. Re-running `worklog init` automatically re
 | `updateCheckEnabled` | `NO_UPDATE_NOTIFIER` / `WORKLOG_NO_UPDATE_NOTIFIER` | `true` (`DO_NOT_TRACK=1` / `CI` disable) |
 | `mcpUpdateNotice` | — | `true` (disables MCP update hint & startup check when `false`) |
 | `starPromptEnabled` | `WORKLOG_NO_STAR_PROMPT` | `true` (one-time GitHub star note after 5 active days; `DO_NOT_TRACK=1` / `CI` disable) |
+| `syncUrl` | `WORKLOG_SYNC_URL` | *(unset)* (optional `worklog-sync` server URL) |
+| `syncToken` | `WORKLOG_SYNC_TOKEN` | *(unset)* (optional bearer token; prefer env var or `chmod 600 ~/.worklogrc`) |
 
 </details>
 
