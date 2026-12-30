@@ -29,6 +29,7 @@ export const CHECKPOINT_COLUMNS = 'id, thread_id, source, type, summary, next_st
 export const SELECT_PROJECT_BY_KEY_SQL = `
 SELECT ${PROJECT_COLUMNS} FROM projects
 WHERE id = coalesce((SELECT project_id FROM project_aliases WHERE alias = ?), ?)`;
+export const SELECT_PROJECT_BY_ID_SQL = `SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`;
 export const INSERT_PROJECT_SQL = `
 INSERT INTO projects (${PROJECT_COLUMNS}) VALUES (?, ?, ?, NULL, ?)
 RETURNING ${PROJECT_COLUMNS}`;

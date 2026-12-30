@@ -1,6 +1,5 @@
 import fs from 'node:fs';
-import path from 'node:path';
-import { runSync, type SyncMode, type SyncResult } from '../../core/index.js';
+import { resolveRcPath, runSync, type SyncMode, type SyncResult } from '../../core/index.js';
 import type { CommandContext, CommandHandler, ParsedArgs } from '../types.js';
 import { booleanOption, optionalDbPath, UsageError } from './io.js';
 
@@ -46,9 +45,7 @@ const warnLooseRcPermissions = (ctx: CommandContext): void => {
   if (process.platform === 'win32') {
     return;
   }
-  const rcPath = ctx.env.WORKLOG_CONFIG?.trim()
-    ? path.resolve(ctx.cwd, ctx.env.WORKLOG_CONFIG.trim())
-    : path.join(ctx.homeDir, '.worklogrc');
+  const rcPath = resolveRcPath(ctx.env, ctx.homeDir, ctx.cwd);
   try {
     const mode = fs.statSync(rcPath).mode;
     if ((mode & 0o077) !== 0) {

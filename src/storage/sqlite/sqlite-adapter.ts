@@ -4,14 +4,17 @@ import {
   ConnectionError,
   InvalidTransitionError,
   NotFoundError,
+  StorageError,
   ValidationError,
 } from '../errors.js';
 import {
   applyCheckpoint,
   assertNotArchived,
-  foldThreadCheckpoints,
   initialThread,
   isOpenThread,
+  reconcileSyncedThread,
+  threadFromPull,
+  threadsEqual,
 } from '../lifecycle.js';
 import type {
   Checkpoint,
@@ -62,6 +65,7 @@ import {
   SELECT_ALIAS_SQL,
   SELECT_CHECKPOINT_SQL,
   SELECT_NEWER_THREAD_SQL,
+  SELECT_PROJECT_BY_ID_SQL,
   SELECT_PROJECT_BY_KEY_SQL,
   SELECT_SYNC_STATE_SQL,
   SELECT_THREAD_SQL,
@@ -160,7 +164,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
           !('project_id' in row) || typeof row.project_id !== 'string' ||
           !('created_at' in row) || typeof row.created_at !== 'string'
         ) {
-          throw new ValidationError('Stored project alias row is malformed.');
+          throw new StorageError('Stored project alias row is malformed.');
         }
         return { alias: row.alias, projectId: row.project_id, createdAt: row.created_at };
       }),
@@ -405,7 +409,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         typeof row !== 'object' || row === null ||
         !('last_pull_cursor' in row) || typeof row.last_pull_cursor !== 'number'
       ) {
-        throw new ValidationError('Stored sync state row is malformed.');
+        throw new StorageError('Stored sync state row is malformed.');
       }
       const lastSyncedAt =
         'last_synced_at' in row && typeof row.last_synced_at === 'string' ? row.last_synced_at : undefined;
@@ -453,13 +457,22 @@ export class SqliteStorageAdapter implements StorageAdapter {
     return this.run((db) => {
       timestampValue(syncedAt, 'syncedAt');
       const apply = db.transaction((): SyncPullApplyResult => {
+        const currentRow: unknown = this.statement(SELECT_SYNC_STATE_SQL).get(serverUrl);
+        const currentCursor =
+          typeof currentRow === 'object' && currentRow !== null && 'last_pull_cursor' in currentRow && typeof currentRow.last_pull_cursor === 'number'
+            ? currentRow.last_pull_cursor
+            : 0;
+        if (!Number.isSafeInteger(payload.cursor) || payload.cursor < currentCursor) {
+          throw new ValidationError('Pulled sync cursor must not move backward.');
+        }
+
         let projectsUpserted = 0;
         let aliasesUpserted = 0;
         let threadsUpserted = 0;
         let checkpointsInserted = 0;
 
         for (const project of payload.projects) {
-          const existingRow: unknown = this.statement(SELECT_PROJECT_BY_KEY_SQL).get(project.id, project.id);
+          const existingRow: unknown = this.statement(SELECT_PROJECT_BY_ID_SQL).get(project.id);
           if (existingRow === undefined) {
             this.statement(INSERT_PROJECT_SQL).get(
               project.id,
@@ -478,7 +491,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
 
         for (const alias of payload.projectAliases) {
           if (this.statement(PROJECT_EXISTS_SQL).get(alias.projectId) === undefined) {
-            continue;
+            throw new ValidationError('Pulled project alias references a missing project.');
           }
           const existingAlias = aliasTarget(this.statement(SELECT_ALIAS_SQL).get(alias.alias));
           if (existingAlias === undefined && this.statement(PROJECT_EXISTS_SQL).get(alias.alias) === undefined) {
@@ -493,24 +506,11 @@ export class SqliteStorageAdapter implements StorageAdapter {
 
         for (const thread of payload.threads) {
           if (this.statement(PROJECT_EXISTS_SQL).get(thread.projectId) === undefined) {
-            continue;
+            throw new ValidationError('Pulled thread references a missing project.');
           }
           const existing = this.readThread(thread.id);
           if (existing === null) {
-            const initial: Thread = {
-              id: thread.id,
-              projectId: thread.projectId,
-              title: thread.title,
-              status: thread.status,
-              ...(thread.latestBranch === undefined ? {} : { latestBranch: thread.latestBranch }),
-              ...(thread.latestCheckpointId === undefined ? {} : { latestCheckpointId: thread.latestCheckpointId }),
-              ...(thread.latestSummary === undefined ? {} : { latestSummary: thread.latestSummary }),
-              ...(thread.latestNextStep === undefined ? {} : { latestNextStep: thread.latestNextStep }),
-              createdAt: thread.createdAt,
-              updatedAt: thread.updatedAt,
-              ...(thread.completedAt === undefined ? {} : { completedAt: thread.completedAt }),
-              ...(thread.archivedAt === undefined ? {} : { archivedAt: thread.archivedAt }),
-            };
+            const initial = threadFromPull(thread);
             this.statement(INSERT_THREAD_SQL).run(...threadParams(initial));
             threadsUpserted += 1;
             insertedThreadIds.add(thread.id);
@@ -521,7 +521,7 @@ export class SqliteStorageAdapter implements StorageAdapter {
         const markStmt = this.statement(MARK_CHECKPOINT_SYNCED_SQL);
         for (const cp of payload.checkpoints) {
           if (this.readThread(cp.threadId) === null) {
-            continue;
+            throw new ValidationError('Pulled checkpoint references a missing thread.');
           }
           const changes = this.statement(INSERT_CHECKPOINT_OR_IGNORE_SQL).run(
             cp.id,
@@ -546,39 +546,20 @@ export class SqliteStorageAdapter implements StorageAdapter {
             continue;
           }
           const remote = remoteThreads.get(threadId);
-          const title = remote !== undefined && remote.titleUpdatedAt >= existing.updatedAt
-            ? remote.title
-            : existing.title;
-          const archivedAt =
-            remote?.archivedAt !== undefined && existing.archivedAt !== undefined
-              ? (remote.archivedAt >= existing.archivedAt ? remote.archivedAt : existing.archivedAt)
-              : (remote?.archivedAt ?? existing.archivedAt);
           const storedCheckpoints = this.statement(LIST_THREAD_CHECKPOINTS_ASC_SQL).all(threadId).map(checkpointFromRow);
-          const initialBranch = existing.latestBranch ?? remote?.latestBranch;
-          const folded = foldThreadCheckpoints(
-            {
-              id: existing.id,
-              projectId: existing.projectId,
-              title,
-              createdAt: existing.createdAt,
-              ...(initialBranch === undefined ? {} : { latestBranch: initialBranch }),
-            },
+          const reconciled = reconcileSyncedThread({
+            existing,
+            ...(remote === undefined ? {} : { remote }),
             storedCheckpoints,
-            {
-              ...(remote?.latestCheckpointId === undefined ? {} : { remoteLatestCheckpointId: remote.latestCheckpointId }),
-              ...(remote === undefined ? {} : { remoteStatus: remote.status }),
-              ...(remote?.completedAt === undefined ? {} : { remoteCompletedAt: remote.completedAt }),
-              ...(archivedAt === undefined ? {} : { archivedAt }),
-            },
-          );
-          if (JSON.stringify(folded) !== JSON.stringify(existing)) {
-            this.statement(UPDATE_THREAD_SQL).run(...threadUpdateParams(folded));
+          });
+          if (!threadsEqual(reconciled, existing)) {
+            this.statement(UPDATE_THREAD_SQL).run(...threadUpdateParams(reconciled));
             if (!insertedThreadIds.has(threadId)) {
               threadsUpserted += 1;
             }
           }
-          if (folded.status === 'completed' || folded.archivedAt !== undefined) {
-            this.statement(CLEAR_PROJECT_ACTIVE_THREAD_IF_MATCH_SQL).run(folded.projectId, folded.id);
+          if (reconciled.status === 'completed' || reconciled.archivedAt !== undefined) {
+            this.statement(CLEAR_PROJECT_ACTIVE_THREAD_IF_MATCH_SQL).run(reconciled.projectId, reconciled.id);
           }
         }
 

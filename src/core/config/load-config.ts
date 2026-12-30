@@ -104,6 +104,9 @@ const checkSyncUrl = (value: unknown, source: string): string => {
   if (parsed.username !== '' || parsed.password !== '') {
     throw new ConfigError(`${source}: "syncUrl" must not include embedded credentials.`, source, 'syncUrl');
   }
+  if (parsed.search !== '' || parsed.hash !== '') {
+    throw new ConfigError(`${source}: "syncUrl" must not include query parameters or fragments.`, source, 'syncUrl');
+  }
   const normalizedPath = parsed.pathname.replace(/\/+$/, '');
   return `${parsed.origin}${normalizedPath}`;
 };

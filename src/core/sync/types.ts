@@ -1,4 +1,13 @@
 import { z } from 'zod';
+import {
+  MAX_BRANCH_LENGTH,
+  MAX_DISPLAY_NAME_LENGTH,
+  MAX_NEXT_STEP_LENGTH,
+  MAX_REMOTE_URL_LENGTH,
+  MAX_SUMMARY_LENGTH,
+  MAX_TITLE_LENGTH,
+  timestampValue,
+} from '../../storage/contracts.js';
 
 export type SyncMode = 'both' | 'push' | 'pull';
 
@@ -21,6 +30,22 @@ export class SyncError extends Error {
   }
 }
 
+const isCanonicalIso = (value: string): boolean => {
+  try {
+    timestampValue(value, 'timestamp');
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const ID_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
+const PROJECT_KEY_PATTERN = /^[a-z0-9](?:[a-z0-9._-]{0,126}[a-z0-9])?$/;
+
+const IdSchema = z.string().regex(ID_PATTERN);
+const ProjectKeySchema = z.string().regex(PROJECT_KEY_PATTERN);
+const IsoTimestampSchema = z.string().refine(isCanonicalIso, { message: 'Invalid ISO-8601 UTC timestamp.' });
+
 export const SyncPushResponseSchema = z.object({
   cursor: z.number().int().min(0),
   accepted: z.object({
@@ -40,43 +65,52 @@ const ThreadStatusSchema = z.enum(['in_progress', 'blocked', 'completed']);
 const CheckpointSourceSchema = z.enum(['git', 'agent', 'manual']);
 const CheckpointTypeSchema = z.enum(['start', 'progress', 'blocked', 'decision', 'handoff', 'completed']);
 
+const PullThreadSchema = z.object({
+  id: IdSchema,
+  projectId: ProjectKeySchema,
+  title: z.string().min(1).max(MAX_TITLE_LENGTH),
+  titleUpdatedAt: IsoTimestampSchema,
+  status: ThreadStatusSchema,
+  latestBranch: z.string().max(MAX_BRANCH_LENGTH).optional(),
+  latestCheckpointId: IdSchema.optional(),
+  latestSummary: z.string().max(MAX_SUMMARY_LENGTH).optional(),
+  latestNextStep: z.string().max(MAX_NEXT_STEP_LENGTH).optional(),
+  createdAt: IsoTimestampSchema,
+  updatedAt: IsoTimestampSchema,
+  completedAt: IsoTimestampSchema.optional(),
+  archivedAt: IsoTimestampSchema.optional(),
+}).superRefine((thread, ctx) => {
+  if ((thread.status === 'completed') !== (thread.completedAt !== undefined)) {
+    ctx.addIssue({ code: 'custom', message: 'Pulled thread status and completedAt disagree.' });
+  }
+  if (thread.archivedAt !== undefined && thread.status !== 'completed') {
+    ctx.addIssue({ code: 'custom', message: 'Only completed threads can be archived.' });
+  }
+});
+
 export const SyncPullResponseSchema = z.object({
   projects: z.array(z.object({
-    id: z.string().min(1),
-    displayName: z.string().min(1),
-    remoteUrl: z.string().optional(),
-    createdAt: z.string().min(1),
+    id: ProjectKeySchema,
+    displayName: z.string().min(1).max(MAX_DISPLAY_NAME_LENGTH),
+    remoteUrl: z.string().max(MAX_REMOTE_URL_LENGTH).optional(),
+    createdAt: IsoTimestampSchema,
   })),
   projectAliases: z.array(z.object({
-    alias: z.string().min(1),
-    projectId: z.string().min(1),
-    createdAt: z.string().min(1),
+    alias: ProjectKeySchema,
+    projectId: ProjectKeySchema,
+    createdAt: IsoTimestampSchema,
   })),
-  threads: z.array(z.object({
-    id: z.string().min(1),
-    projectId: z.string().min(1),
-    title: z.string().min(1),
-    titleUpdatedAt: z.string().min(1),
-    status: ThreadStatusSchema,
-    latestBranch: z.string().optional(),
-    latestCheckpointId: z.string().optional(),
-    latestSummary: z.string().optional(),
-    latestNextStep: z.string().optional(),
-    createdAt: z.string().min(1),
-    updatedAt: z.string().min(1),
-    completedAt: z.string().optional(),
-    archivedAt: z.string().optional(),
-  })),
+  threads: z.array(PullThreadSchema),
   checkpoints: z.array(z.object({
-    id: z.string().min(1),
-    threadId: z.string().min(1),
+    id: IdSchema,
+    threadId: IdSchema,
     source: CheckpointSourceSchema,
     type: CheckpointTypeSchema,
     status: ThreadStatusSchema.optional(),
-    summary: z.string().min(1),
-    nextStep: z.string().optional(),
-    branch: z.string().optional(),
-    createdAt: z.string().min(1),
+    summary: z.string().min(1).max(MAX_SUMMARY_LENGTH),
+    nextStep: z.string().max(MAX_NEXT_STEP_LENGTH).optional(),
+    branch: z.string().max(MAX_BRANCH_LENGTH).optional(),
+    createdAt: IsoTimestampSchema,
   })),
   cursor: z.number().int().min(0),
   hasMore: z.boolean(),

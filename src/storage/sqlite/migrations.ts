@@ -303,7 +303,7 @@ BEGIN SELECT RAISE(ABORT, 'checkpoints are append-only'); END;
 const V4_SYNC_SQL = `
 CREATE TABLE sync_state (
   server_url        TEXT NOT NULL PRIMARY KEY,
-  last_pull_cursor  INTEGER NOT NULL DEFAULT 0,
+  last_pull_cursor  INTEGER NOT NULL DEFAULT 0 CHECK (last_pull_cursor >= 0),
   last_synced_at    TEXT
 ) STRICT;
 

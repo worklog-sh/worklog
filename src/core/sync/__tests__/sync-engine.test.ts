@@ -7,11 +7,27 @@ const TOKEN = 'wl_sync_secret_token_do_not_leak';
 const T1 = '2026-12-30T10:00:00.000Z';
 const T2 = '2026-12-30T10:05:00.000Z';
 
+const captureSyncError = async (fn: () => Promise<unknown>): Promise<SyncError> => {
+  try {
+    await fn();
+  } catch (error) {
+    if (error instanceof SyncError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('Expected SyncError to be thrown.');
+};
+
 describe('runSync', () => {
   it('batches pushes within maxBatchItems, omits activeThreadId, and pulls across multiple pages', async () => {
     const storage = new InMemoryStorageAdapter();
     await storage.init();
-    await storage.ensureProject({ key: 'worklog', displayName: 'WorkLog' }, T1);
+    await storage.ensureProject({
+      key: 'worklog',
+      displayName: 'WorkLog',
+      remoteUrl: 'https://user:secret@github.com/worklog-sh/worklog.git',
+    }, T1);
     await storage.createThread({ id: 't1', projectId: 'worklog', title: 'Sync test', activate: true, createdAt: T1 });
     for (let i = 1; i <= 3; i += 1) {
       await storage.recordCheckpoint({
@@ -29,11 +45,13 @@ describe('runSync', () => {
     const pushedPayloads: SyncPushPayload[] = [];
     let pullCalls = 0;
     const fetchImpl: SyncFetch = async (url, init) => {
+      expect(init?.redirect).toBe('error');
       const target = String(url);
       if (target.endsWith('/v1/sync/push')) {
         const body = JSON.parse(String(init?.body ?? '{}')) as SyncPushPayload;
         pushedPayloads.push(body);
         expect(JSON.stringify(body)).not.toContain('activeThreadId');
+        expect(JSON.stringify(body)).not.toContain('user:secret');
         return new Response(JSON.stringify({
           cursor: pushedPayloads.length,
           accepted: {
@@ -109,32 +127,117 @@ describe('runSync', () => {
     expect(result.pulled.pages).toBe(2);
     expect(result.pulled.checkpoints).toBe(1);
     expect(result.cursor).toBe(11);
-    // All local checkpoints are marked synced after push.
     expect(await storage.listUnsyncedCheckpoints(SERVER_URL, 10)).toEqual([]);
-    // Local active thread stayed 't1'.
     expect((await storage.getActiveThread('worklog'))?.id).toBe('t1');
     expect((await storage.getThreadById('phone-t'))?.status).toBe('blocked');
     await storage.close();
   });
 
-  it('maps 401 and 429 to safe SyncError without leaking token', async () => {
+  it('maps HTTP, timeout, protocol, acceptance mismatch, cursor regression, and truncation errors safely', async () => {
     const storage = new InMemoryStorageAdapter();
     await storage.init();
 
-    const unauthFetch: SyncFetch = async () => new Response(`bad ${TOKEN}`, { status: 401 });
-    try {
-      await runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'pull', fetchImpl: unauthFetch });
-      throw new Error('Expected SyncError');
-    } catch (error) {
-      expect(error).toBeInstanceOf(SyncError);
-      expect((error as SyncError).code).toBe('SYNC_AUTH');
-      expect((error as Error).message).not.toContain(TOKEN);
-    }
+    const authErr = await captureSyncError(() =>
+      runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'pull', fetchImpl: async () => new Response(`bad ${TOKEN}`, { status: 401 }) }),
+    );
+    expect(authErr.code).toBe('SYNC_AUTH');
+    expect(authErr.message).not.toContain(TOKEN);
 
-    const quotaFetch: SyncFetch = async () => new Response('quota', { status: 429 });
-    await expect(
-      runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'pull', fetchImpl: quotaFetch }),
-    ).rejects.toMatchObject({ code: 'SYNC_QUOTA' });
+    expect((await captureSyncError(() =>
+      runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'pull', fetchImpl: async () => new Response('', { status: 403 }) }),
+    )).code).toBe('SYNC_AUTH');
+
+    expect((await captureSyncError(() =>
+      runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'pull', fetchImpl: async () => new Response('', { status: 413 }) }),
+    )).code).toBe('SYNC_PAYLOAD_TOO_LARGE');
+
+    expect((await captureSyncError(() =>
+      runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'pull', fetchImpl: async () => new Response('', { status: 429 }) }),
+    )).code).toBe('SYNC_QUOTA');
+
+    expect((await captureSyncError(() =>
+      runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'pull', fetchImpl: async () => new Response('', { status: 500 }) }),
+    )).code).toBe('SYNC_HTTP');
+
+    expect((await captureSyncError(() =>
+      runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'pull', fetchImpl: async () => new Response('{bad', { status: 200 }) }),
+    )).code).toBe('SYNC_PROTOCOL');
+
+    const timeoutErr = await captureSyncError(() =>
+      runSync({
+        storage,
+        syncUrl: SERVER_URL,
+        syncToken: TOKEN,
+        mode: 'pull',
+        fetchImpl: async () => {
+          const error = new Error('timed out');
+          error.name = 'TimeoutError';
+          throw error;
+        },
+      }),
+    );
+    expect(timeoutErr.code).toBe('SYNC_NETWORK');
+    expect(timeoutErr.message).toBe('Sync request timed out.');
+
+    // Rejects pull page truncation when maxPullPages is hit while hasMore is still true.
+    expect((await captureSyncError(() =>
+      runSync({
+        storage,
+        syncUrl: SERVER_URL,
+        syncToken: TOKEN,
+        mode: 'pull',
+        maxPullPages: 1,
+        fetchImpl: async () => new Response(JSON.stringify({
+          projects: [],
+          projectAliases: [],
+          threads: [],
+          checkpoints: [],
+          cursor: 5,
+          hasMore: true,
+        }), { status: 200, headers: { 'content-type': 'application/json' } }),
+      }),
+    )).code).toBe('SYNC_PROTOCOL');
+
+    // Rejects cursor regression even when hasMore is false.
+    expect((await captureSyncError(() =>
+      runSync({
+        storage,
+        syncUrl: SERVER_URL,
+        syncToken: TOKEN,
+        mode: 'pull',
+        fetchImpl: async () => new Response(JSON.stringify({
+          projects: [],
+          projectAliases: [],
+          threads: [],
+          checkpoints: [],
+          cursor: 4,
+          hasMore: false,
+        }), { status: 200, headers: { 'content-type': 'application/json' } }),
+      }),
+    )).code).toBe('SYNC_PROTOCOL');
+
+    // Rejects push acceptance count mismatch without marking checkpoint synced.
+    await storage.ensureProject({ key: 'p1', displayName: 'P1' }, T1);
+    await storage.createThread({ id: 't1', projectId: 'p1', title: 'T1', createdAt: T1 });
+    await storage.recordCheckpoint({
+      checkpoint: { id: 'cp-1', source: 'manual', type: 'progress', summary: 'One', createdAt: T1 },
+      target: { kind: 'thread', threadId: 't1' },
+    });
+    expect((await captureSyncError(() =>
+      runSync({
+        storage,
+        syncUrl: SERVER_URL,
+        syncToken: TOKEN,
+        mode: 'push',
+        fetchImpl: async () => new Response(JSON.stringify({
+          cursor: 1,
+          accepted: { projects: 0, projectAliases: 0, threads: 0, checkpoints: 0 },
+          duplicates: { checkpoints: 0 },
+        }), { status: 200, headers: { 'content-type': 'application/json' } }),
+      }),
+    )).code).toBe('SYNC_PROTOCOL');
+    expect((await storage.listUnsyncedCheckpoints(SERVER_URL, 10)).map((c) => c.id)).toEqual(['cp-1']);
+
     await storage.close();
   });
 });

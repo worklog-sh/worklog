@@ -261,4 +261,42 @@ describe('SQLite migrations', () => {
     expect((await reopened.findProject('alpha'))?.activeThreadId).toBe('t-new');
     await reopened.close();
   });
+
+  it('migrates a v3 database forward to v4 with STRICT sync tables and preserved data', async () => {
+    const Driver = await loadDriver();
+    const v3 = openDatabase(Driver, { type: 'sqlite', dbPath }, MIGRATIONS.slice(0, 3));
+    v3.prepare('INSERT INTO projects (id, display_name, remote_url, active_thread_id, created_at) VALUES (?, ?, NULL, NULL, ?)').run('alpha', 'Alpha', at(1));
+    v3.prepare(
+      'INSERT INTO threads (id, project_id, title, latest_branch, status, latest_checkpoint_id, latest_summary, latest_next_step, created_at, updated_at, completed_at, archived_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    ).run('t-1', 'alpha', 'Existing', 'main', 'in_progress', 'c-1', 'kept', null, at(1), at(2), null, null);
+    v3.prepare('INSERT INTO checkpoints VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run('c-1', 't-1', 'manual', 'progress', 'kept', null, 'main', at(2));
+    v3.close();
+
+    const adapter = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
+    await adapter.init();
+    try {
+      expect((await adapter.getThreadById('t-1'))?.title).toBe('Existing');
+      expect(await adapter.getSyncCursor('https://sync.example.test')).toEqual({ lastPullCursor: 0 });
+      expect((await adapter.listUnsyncedCheckpoints('https://sync.example.test', 10)).map((c) => c.id)).toEqual(['c-1']);
+    } finally {
+      await adapter.close();
+    }
+
+    const raw = openRaw(dbPath, { readonly: true });
+    try {
+      const strictRows = raw
+        .prepare("SELECT name, sql FROM sqlite_schema WHERE name IN ('sync_state', 'sync_pushed_checkpoints') ORDER BY name")
+        .all() as Array<{ name: string; sql: string }>;
+      expect(strictRows).toHaveLength(2);
+      for (const row of strictRows) {
+        expect(row.sql).toContain('STRICT');
+      }
+    } finally {
+      raw.close();
+    }
+
+    const reopened = new SqliteStorageAdapter({ type: 'sqlite', dbPath });
+    await reopened.init();
+    await reopened.close();
+  });
 });

@@ -156,6 +156,10 @@ describe('loadConfig', () => {
       syncTokenFromRc: true,
     });
 
+    const partialOverride = load({ env: { WORKLOG_SYNC_URL: 'http://127.0.0.1:8787/' } });
+    expect(partialOverride.syncUrl).toBe('http://127.0.0.1:8787');
+    expect(partialOverride.syncTokenFromRc).toBe(true);
+
     const overridden = load({
       env: {
         WORKLOG_SYNC_URL: 'http://127.0.0.1:8787/',
@@ -165,5 +169,18 @@ describe('loadConfig', () => {
     expect(overridden.syncUrl).toBe('http://127.0.0.1:8787');
     expect(overridden.syncToken).toBe('wl_sync_env_token_123456');
     expect(overridden.syncTokenFromRc).toBeUndefined();
+  });
+
+  it('rejects syncUrl query/fragment and rc secrets without echoing values', () => {
+    const secretUrl = 'https://sync.example.com?token=SUPERSECRET';
+    const queryErr = configError(() => load({ env: { WORKLOG_SYNC_URL: secretUrl } }));
+    expect(queryErr.message).not.toContain('SUPERSECRET');
+    expect(queryErr.message).toContain('query parameters');
+
+    writeRc(JSON.stringify({ syncUrl: 'https://user:hiddenpw@sync.example.com' }));
+    expect(configError(() => load()).message).not.toContain('hiddenpw');
+
+    writeRc(JSON.stringify({ syncToken: 'bad secret token' }));
+    expect(configError(() => load()).message).not.toContain('bad secret token');
   });
 });

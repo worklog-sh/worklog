@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { EXIT_USAGE } from '../errors.js';
+import { EXIT_RUNTIME, EXIT_USAGE } from '../errors.js';
+import { SyncError } from '../../core/index.js';
 import { runCli } from '../router.js';
 
 let tempDir: string;
@@ -49,5 +50,23 @@ describe('wl sync', () => {
     const help = await invoke(['sync', '--help']);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain('Usage: worklog sync');
+  });
+
+  it('returns exit 1 when SyncError is thrown and forwards --db/--json/--push-only cleanly', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () => new Response('unauthorized', { status: 401 });
+    try {
+      const dbPath = path.join(tempDir, 'sync-test.db');
+      const result = await invoke(['sync', '--pull-only', '--json', '--db', dbPath], {
+        WORKLOG_SYNC_URL: 'http://127.0.0.1:8787',
+        WORKLOG_SYNC_TOKEN: 'wl_sync_secret_cli_token',
+      });
+      expect(result.code).toBe(EXIT_RUNTIME);
+      expect(result.stderr).toContain('authentication failed');
+      expect(result.stderr).not.toContain('wl_sync_secret_cli_token');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(new SyncError('x', 'SYNC_AUTH').code).toBe('SYNC_AUTH');
   });
 });

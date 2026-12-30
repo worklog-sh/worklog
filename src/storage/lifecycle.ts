@@ -1,5 +1,5 @@
-import { InvalidTransitionError } from './errors.js';
-import type { Checkpoint, NewThread, Thread, ThreadStatus } from './types.js';
+import { InvalidTransitionError, ValidationError } from './errors.js';
+import type { Checkpoint, NewThread, SyncPullThread, Thread, ThreadStatus } from './types.js';
 import { statusForType } from './validation.js';
 
 /** Thread row for a newly created thread, before any checkpoint is applied. */
@@ -143,4 +143,124 @@ export const foldThreadCheckpoints = (
     ...(completedAt === undefined ? {} : { completedAt }),
     ...(archivedAt === undefined ? {} : { archivedAt }),
   };
+};
+
+/** Validates and converts a pulled remote thread into a local Thread row. */
+export const threadFromPull = (thread: SyncPullThread): Thread => {
+  if ((thread.status === 'completed') !== (thread.completedAt !== undefined)) {
+    throw new ValidationError('Pulled thread status and completedAt disagree.');
+  }
+  if (thread.archivedAt !== undefined && thread.status !== 'completed') {
+    throw new ValidationError('Only completed threads can be archived.');
+  }
+  return {
+    id: thread.id,
+    projectId: thread.projectId,
+    title: thread.title,
+    status: thread.status,
+    ...(thread.latestBranch === undefined ? {} : { latestBranch: thread.latestBranch }),
+    ...(thread.latestCheckpointId === undefined ? {} : { latestCheckpointId: thread.latestCheckpointId }),
+    ...(thread.latestSummary === undefined ? {} : { latestSummary: thread.latestSummary }),
+    ...(thread.latestNextStep === undefined ? {} : { latestNextStep: thread.latestNextStep }),
+    createdAt: thread.createdAt,
+    updatedAt: thread.updatedAt,
+    ...(thread.completedAt === undefined ? {} : { completedAt: thread.completedAt }),
+    ...(thread.archivedAt === undefined ? {} : { archivedAt: thread.archivedAt }),
+  };
+};
+
+/** Property-order-independent Thread equality check. */
+export const threadsEqual = (left: Thread, right: Thread): boolean => {
+  return (
+    left.id === right.id &&
+    left.projectId === right.projectId &&
+    left.title === right.title &&
+    left.status === right.status &&
+    left.latestBranch === right.latestBranch &&
+    left.latestCheckpointId === right.latestCheckpointId &&
+    left.latestSummary === right.latestSummary &&
+    left.latestNextStep === right.latestNextStep &&
+    left.createdAt === right.createdAt &&
+    left.updatedAt === right.updatedAt &&
+    left.completedAt === right.completedAt &&
+    left.archivedAt === right.archivedAt
+  );
+};
+
+/** Reconciles a local thread with an optional pulled remote snapshot and all stored checkpoints. */
+export const reconcileSyncedThread = (input: {
+  readonly existing: Thread;
+  readonly remote?: SyncPullThread;
+  readonly storedCheckpoints: readonly Checkpoint[];
+}): Thread => {
+  const { existing, remote, storedCheckpoints } = input;
+  const title = remote !== undefined && remote.titleUpdatedAt >= existing.updatedAt
+    ? remote.title
+    : existing.title;
+  const mergedArchivedAt =
+    remote?.archivedAt !== undefined && existing.archivedAt !== undefined
+      ? (remote.archivedAt >= existing.archivedAt ? remote.archivedAt : existing.archivedAt)
+      : (remote?.archivedAt ?? existing.archivedAt);
+
+  // Preserve remote snapshot when its latest checkpoint has not arrived yet (paginated pull).
+  const remoteLatestMissing =
+    remote?.latestCheckpointId !== undefined &&
+    !storedCheckpoints.some((cp) => cp.id === remote.latestCheckpointId);
+  const existingLatestMissing =
+    existing.latestCheckpointId !== undefined &&
+    !storedCheckpoints.some((cp) => cp.id === existing.latestCheckpointId) &&
+    !storedCheckpoints.some((cp) => cp.createdAt > existing.updatedAt);
+  if (storedCheckpoints.length === 0 || remoteLatestMissing || (remote === undefined && existingLatestMissing)) {
+    if (remote !== undefined && remote.updatedAt >= existing.updatedAt) {
+      const snapshot = threadFromPull({
+        ...remote,
+        title,
+        ...(mergedArchivedAt === undefined || remote.status !== 'completed' ? {} : { archivedAt: mergedArchivedAt }),
+      });
+      return snapshot;
+    }
+    const archivedAt = existing.status === 'completed' ? mergedArchivedAt : undefined;
+    const { archivedAt: _ignored, ...rest } = existing;
+    return {
+      ...rest,
+      title,
+      ...(archivedAt === undefined ? {} : { archivedAt }),
+    };
+  }
+
+  const initialBranch = existing.latestBranch ?? remote?.latestBranch;
+  const folded = foldThreadCheckpoints(
+    {
+      id: existing.id,
+      projectId: existing.projectId,
+      title,
+      createdAt: existing.createdAt,
+      ...(initialBranch === undefined ? {} : { latestBranch: initialBranch }),
+    },
+    storedCheckpoints,
+    {
+      ...(remote?.latestCheckpointId === undefined ? {} : { remoteLatestCheckpointId: remote.latestCheckpointId }),
+      ...(remote === undefined ? {} : { remoteStatus: remote.status }),
+      ...(remote?.completedAt === undefined ? {} : { remoteCompletedAt: remote.completedAt }),
+      ...(mergedArchivedAt === undefined ? {} : { archivedAt: mergedArchivedAt }),
+    },
+  );
+  // Keep explicit status from existing thread when fold ended on the exact same checkpoint with no remote override.
+  if (
+    remote === undefined &&
+    folded.latestCheckpointId !== undefined &&
+    folded.latestCheckpointId === existing.latestCheckpointId &&
+    folded.status !== existing.status
+  ) {
+    const { completedAt: _c, archivedAt: _a, latestNextStep: _n, ...rest } = folded;
+    const archivedAt = existing.status === 'completed' ? existing.archivedAt : undefined;
+    return {
+      ...rest,
+      status: existing.status,
+      ...(existing.latestNextStep === undefined ? {} : { latestNextStep: existing.latestNextStep }),
+      ...(existing.completedAt === undefined ? {} : { completedAt: existing.completedAt }),
+      ...(archivedAt === undefined ? {} : { archivedAt }),
+    };
+  }
+  return folded;
 };
