@@ -113,6 +113,28 @@ describe('router', () => {
     const cloud = await run(['cloud', '--json']);
     expect(cloud.code).toBe(0);
     expect(JSON.parse(cloud.stdout)).toMatchObject({ tier: 'cloud', status: 'waitlist' });
+    const cloudConfigured = await run(['cloud', '--json'], {
+      services: {
+        loadConfig: () => ({
+          ...TEST_CONFIG,
+          syncUrl: 'https://sync.example.test',
+          syncToken: 'wl_sync_router_secret_1234',
+        }),
+      },
+    });
+    expect(cloudConfigured.code).toBe(0);
+    expect(cloudConfigured.stdout).not.toContain('wl_sync_router_secret_1234');
+    expect(JSON.parse(cloudConfigured.stdout)).toMatchObject({
+      tier: 'cloud',
+      status: 'waitlist',
+      sync: {
+        configured: true,
+        state: 'configured',
+        command: 'wl sync',
+        syncUrl: 'https://sync.example.test',
+        tokenSource: 'env',
+      },
+    });
     expect(await run(['cloud', 'unexpected'])).toMatchObject({
       code: 2,
       stderr: 'worklog: "cloud" does not take positional arguments.',

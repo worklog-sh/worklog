@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ConfigError, type WorkLogConfig } from '../../../core/index.js';
 import {
   CLOUD_FEATURES,
   LOCAL_TIER_NOTE,
@@ -9,6 +10,17 @@ import {
   runCloudCommand,
 } from '../cloud.js';
 import { UsageError } from '../io.js';
+
+const baseConfig = (overrides: Partial<WorkLogConfig> = {}): WorkLogConfig => ({
+  dbPath: '/tmp/worklog.db',
+  archiveAfterDays: 14,
+  telemetryEnabled: false,
+  updateCheckEnabled: false,
+  mcpUpdateNotice: false,
+  starPromptEnabled: false,
+  redact: true,
+  ...overrides,
+});
 
 describe('worklog cloud', () => {
   it('prints Phase 2 Cloud overview, local free-tier note, and default waitlist URL', () => {
@@ -27,6 +39,7 @@ describe('worklog cloud', () => {
       waitlistUrl: WORKLOG_CLOUD_WAITLIST_URL,
       localTier: LOCAL_TIER_NOTE,
       features: CLOUD_FEATURES,
+      sync: { configured: false, state: 'not_configured', command: 'wl sync' },
       openedInBrowser: false,
     });
     expect(openBrowser).not.toHaveBeenCalled();
@@ -34,6 +47,7 @@ describe('worklog cloud', () => {
     const output = out.join('\n');
     expect(output).toContain('WorkLog Cloud & Team');
     expect(output).toContain('Cross-device sync');
+    expect(output).toContain('wl sync');
     expect(output).toContain('Shared team memory');
     expect(output).toContain('Slack, Linear, and GitHub rollups');
     expect(output).toContain('100% free, open-source');
@@ -55,8 +69,131 @@ describe('worklog cloud', () => {
       waitlistUrl: customUrl,
       localTier: LOCAL_TIER_NOTE,
       features: CLOUD_FEATURES,
+      sync: { configured: false, state: 'not_configured', command: 'wl sync' },
       openedInBrowser: false,
     });
+  });
+
+  it('reports live sync configuration states without exposing syncToken', () => {
+    const secret = 'wl_sync_super_secret_token_value';
+    const syncUrl = 'https://sync.example.test';
+
+    const envOut: string[] = [];
+    const envInfo = runCloudCommand(
+      {
+        env: {},
+        io: { stdout: (line) => envOut.push(line), stderr: () => {} },
+        loadConfig: () => baseConfig({ syncUrl, syncToken: secret }),
+      },
+      {},
+    );
+    expect(envInfo.sync).toEqual({
+      configured: true,
+      state: 'configured',
+      command: 'wl sync',
+      syncUrl,
+      tokenSource: 'env',
+    });
+    expect(envOut.join('\n')).toContain(`Configured (${syncUrl}, token via env)`);
+    expect(envOut.join('\n')).toContain('Run "wl sync"');
+    expect(envOut.join('\n')).not.toContain(secret);
+
+    const rcOut: string[] = [];
+    const rcInfo = runCloudCommand(
+      {
+        env: {},
+        io: { stdout: (line) => rcOut.push(line), stderr: () => {} },
+        loadConfig: () => baseConfig({ syncUrl, syncToken: secret, syncTokenFromRc: true }),
+      },
+      {},
+    );
+    expect(rcInfo.sync).toEqual({
+      configured: true,
+      state: 'configured',
+      command: 'wl sync',
+      syncUrl,
+      tokenSource: 'config',
+    });
+    expect(rcOut.join('\n')).toContain(`Configured (${syncUrl}, token via ~/.worklogrc)`);
+    expect(rcOut.join('\n')).not.toContain(secret);
+
+    const customRcOut: string[] = [];
+    runCloudCommand(
+      {
+        env: { WORKLOG_CONFIG: '/tmp/custom.worklogrc' },
+        io: { stdout: (line) => customRcOut.push(line), stderr: () => {} },
+        loadConfig: () => baseConfig({ syncUrl, syncToken: secret, syncTokenFromRc: true }),
+      },
+      {},
+    );
+    expect(customRcOut.join('\n')).toContain(`Configured (${syncUrl}, token via config file)`);
+    expect(customRcOut.join('\n')).not.toContain(secret);
+
+    const missingTokenOut: string[] = [];
+    const missingTokenInfo = runCloudCommand(
+      {
+        env: {},
+        io: { stdout: (line) => missingTokenOut.push(line), stderr: () => {} },
+        loadConfig: () => baseConfig({ syncUrl }),
+      },
+      { json: true },
+    );
+    expect(missingTokenInfo.sync).toEqual({
+      configured: false,
+      state: 'missing_token',
+      command: 'wl sync',
+      syncUrl,
+    });
+    expect(JSON.parse(missingTokenOut.join('\n')).sync).toEqual(missingTokenInfo.sync);
+
+    const missingTokenText: string[] = [];
+    runCloudCommand(
+      {
+        env: {},
+        io: { stdout: (line) => missingTokenText.push(line), stderr: () => {} },
+        loadConfig: () => baseConfig({ syncUrl }),
+      },
+      {},
+    );
+    expect(missingTokenText.join('\n')).toContain(`Incomplete (${syncUrl} is set, but syncToken is missing)`);
+
+    const missingUrlOut: string[] = [];
+    const missingUrlInfo = runCloudCommand(
+      {
+        env: {},
+        io: { stdout: (line) => missingUrlOut.push(line), stderr: () => {} },
+        loadConfig: () => baseConfig({ syncToken: secret, syncTokenFromRc: true }),
+      },
+      {},
+    );
+    expect(missingUrlInfo.sync).toEqual({
+      configured: false,
+      state: 'missing_url',
+      command: 'wl sync',
+      tokenSource: 'config',
+    });
+    expect(missingUrlOut.join('\n')).toContain('Incomplete (token is set via ~/.worklogrc, but syncUrl is missing)');
+    expect(missingUrlOut.join('\n')).not.toContain(secret);
+
+    const invalidOut: string[] = [];
+    const invalidInfo = runCloudCommand(
+      {
+        env: {},
+        io: { stdout: (line) => invalidOut.push(line), stderr: () => {} },
+        loadConfig: () => {
+          throw new ConfigError('WORKLOG_SYNC_URL: "syncUrl" must use http or https.', 'WORKLOG_SYNC_URL', 'syncUrl');
+        },
+      },
+      {},
+    );
+    expect(invalidInfo.sync).toEqual({
+      configured: false,
+      state: 'invalid_config',
+      command: 'wl sync',
+      error: 'WORKLOG_SYNC_URL: "syncUrl" must use http or https.',
+    });
+    expect(invalidOut.join('\n')).toContain('Invalid config (WORKLOG_SYNC_URL: "syncUrl" must use http or https.)');
+    expect(invalidOut.join('\n')).toContain('Fix your sync settings, then run "wl sync".');
   });
 
   it('opens the waitlist URL with --open and falls back cleanly when headless or spawn fails', () => {

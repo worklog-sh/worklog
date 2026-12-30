@@ -16,7 +16,7 @@ One file per CLI command, registered lazily in `index.ts`.
 - `init.ts`: `worklog init [-y|--yes] [--dry-run] [--prompt] [--skip-mcp] [--skip-skills] [--json] [--db <path>]`
 - `mcp.ts`: `worklog mcp [--db <path>]` (MCP stdio server; emits one silent startup telemetry ping when enabled)
 - `sync.ts`: `worklog sync [--push-only | --pull-only] [--db <path>] [--json]` (syncs with `worklog-sync`)
-- `cloud.ts`: `worklog cloud [--open] [--json]` (Phase 2 Cloud & Team waitlist)
+- `cloud.ts`: `worklog cloud [--open] [--json]` (sync configuration status and Phase 2 Cloud & Team waitlist)
 - `io.ts`: shared option helpers, storage lifecycle runner, and direct test I/O
 
 **Exit codes:** `0` success (including "nothing found"), `1` unknown project, missing thread, or storage/config error, `2` bad flags.

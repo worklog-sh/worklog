@@ -182,7 +182,7 @@ WorkLog no longer installs Git hooks. Re-running `worklog init` automatically re
 
 ## Open Source, Cloud & Contributing
 
-WorkLog's local CLI, SQLite storage, and MCP server are **free and open-source (Apache-2.0)**. For upcoming cross-device sync and team rollups, run `worklog cloud`.
+WorkLog's local CLI, SQLite storage, and MCP server are **free and open-source (Apache-2.0)**. Use `worklog sync` to sync with a `worklog-sync` server today, and run `worklog cloud` to check sync status or join the managed Cloud & Team waitlist.
 
 - **Registries & directories:** [npm](https://www.npmjs.com/package/@worklog-sh/worklog) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.worklog-sh/worklog) (`io.github.worklog-sh/worklog`) · [Glama](https://glama.ai/mcp/servers/worklog-sh/worklog) (browse tools or test in MCP Inspector) · [mcpservers.org](https://mcpservers.org/servers/worklog-sh/worklog) · [TensorBlock](https://www.tensorblock.co/mcp/servers/github-worklog-sh-worklog-72b8a9b0)
 - **Bugs & feature requests:** `worklog feedback --bug` or `worklog feedback --feature`
