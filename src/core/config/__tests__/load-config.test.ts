@@ -183,4 +183,16 @@ describe('loadConfig', () => {
     writeRc(JSON.stringify({ syncToken: 'bad secret token' }));
     expect(configError(() => load()).message).not.toContain('bad secret token');
   });
+
+  it('parses autoSync from ~/.worklogrc and WORKLOG_AUTO_SYNC override', () => {
+    writeRc(JSON.stringify({ autoSync: false }));
+    expect(load().autoSync).toBe(false);
+    expect(load({ env: { WORKLOG_AUTO_SYNC: '1' } }).autoSync).toBe(true);
+    expect(load({ env: { WORKLOG_AUTO_SYNC: '0' } }).autoSync).toBe(false);
+    expect(load({ env: { WORKLOG_AUTO_SYNC: 'false' } }).autoSync).toBe(false);
+    expect(configError(() => load({ env: { WORKLOG_AUTO_SYNC: 'maybe' } })).key).toBe('autoSync');
+
+    writeRc(JSON.stringify({ autoSync: 'yes' }));
+    expect(configError(() => load()).key).toBe('autoSync');
+  });
 });

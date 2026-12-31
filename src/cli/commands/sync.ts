@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import { resolveRcPath, runSync, type SyncMode, type SyncResult } from '../../core/index.js';
+import { recordManualSyncSuccess, resolveRcPath, runSync, type SyncMode, type SyncResult } from '../../core/index.js';
 import type { CommandContext, CommandHandler, ParsedArgs } from '../types.js';
 import { booleanOption, optionalDbPath, UsageError } from './io.js';
 
@@ -93,6 +93,7 @@ export const handler: CommandHandler = {
     }
 
     const app = await ctx.openApp(config);
+    const startedIso = new Date().toISOString();
     let result: SyncResult;
     try {
       result = await runSync({
@@ -103,6 +104,17 @@ export const handler: CommandHandler = {
       });
     } finally {
       await app.close();
+    }
+    try {
+      recordManualSyncSuccess({
+        homeDir: ctx.homeDir,
+        syncUrl: config.syncUrl,
+        dbPath: config.dbPath,
+        mode,
+        startedIso,
+      });
+    } catch {
+      // Auto-sync watermark updates are best-effort only.
     }
 
     if (booleanOption(values, 'json') === true) {

@@ -1,13 +1,14 @@
 import os from 'node:os';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
+  createMcpAutoSync,
   createMcpUpdateNotifier,
   createThreadService,
   loadConfig,
   openApp,
   readPackageMeta,
 } from '../core/index.js';
-import type { AppContext, McpUpdateNotifier, ThreadService, WorkLogConfig } from '../core/index.js';
+import type { AppContext, McpAutoSync, McpUpdateNotifier, ThreadService, WorkLogConfig } from '../core/index.js';
 import type { StorageAdapter } from '../storage/contracts.js';
 import { createDebugLogger } from './errors.js';
 import { createMcpServer, type McpTelemetryReporter } from './server.js';
@@ -64,6 +65,7 @@ export type StartMcpServerOptions = {
   readonly now?: () => Date;
   readonly argv1?: string;
   readonly updateNotifier?: McpUpdateNotifier;
+  readonly autoSync?: McpAutoSync;
   readonly reportTelemetry?: McpTelemetryReporter;
 };
 
@@ -93,6 +95,15 @@ export const startMcpServer = async (options: StartMcpServerOptions = {}): Promi
     ...(options.argv1 === undefined ? {} : { argv1: options.argv1 }),
   });
   updateNotifier.triggerBackgroundRefresh();
+  const autoSync = options.autoSync ?? createMcpAutoSync({
+    config,
+    storage,
+    env,
+    homeDir,
+    cwd,
+    ...(nowFn === undefined ? {} : { now: () => nowFn().getTime() }),
+  });
+  autoSync.triggerStartupPull();
 
   const server = createMcpServer({
     config,
@@ -101,6 +112,7 @@ export const startMcpServer = async (options: StartMcpServerOptions = {}): Promi
     cwd,
     debug,
     updateNotifier,
+    autoSync,
     ...(options.reportTelemetry === undefined ? {} : { reportTelemetry: options.reportTelemetry }),
     ...(options.now === undefined ? {} : { now: options.now }),
   });
@@ -128,6 +140,11 @@ export const startMcpServer = async (options: StartMcpServerOptions = {}): Promi
         await server.close();
       } catch (error) {
         debug(`server close error: ${error instanceof Error ? error.message : 'unknown'}`);
+      }
+      try {
+        await autoSync.close();
+      } catch {
+        // Best-effort auto-sync flush on shutdown.
       }
       if (ownedApp !== undefined) {
         try {
@@ -162,7 +179,12 @@ export const startMcpServer = async (options: StartMcpServerOptions = {}): Promi
       },
       async (error: unknown) => {
         cleanupListeners();
-        if (ownedApp !== undefined) {
+        try {
+        await autoSync.close();
+      } catch {
+        // Best-effort auto-sync flush on shutdown.
+      }
+      if (ownedApp !== undefined) {
           try {
             await ownedApp.close();
           } catch {

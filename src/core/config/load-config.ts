@@ -24,6 +24,7 @@ type Layer = {
   starPromptEnabled?: boolean;
   syncUrl?: string;
   syncToken?: string;
+  autoSync?: boolean;
 };
 
 const MEMORY_DB_PATH = ':memory:';
@@ -214,6 +215,12 @@ const parseRc = (raw: unknown, label: string, homeDir: string): Layer => {
       case 'syncToken':
         layer.syncToken = checkSyncToken(value, label);
         break;
+      case 'autoSync':
+        if (typeof value !== 'boolean') {
+          throw new ConfigError(`${label}: "autoSync" must be true or false.`, label, key);
+        }
+        layer.autoSync = value;
+        break;
       case 'redact':
         if (value === false) {
           throw new ConfigError(`${label}: "redact" cannot be false; redaction is always on.`, label, key);
@@ -280,6 +287,17 @@ const parseEnv = (env: LoadConfigOptions['env'], homeDir: string): Layer => {
   if (syncToken !== undefined) {
     layer.syncToken = checkSyncToken(syncToken, ENV.syncToken);
   }
+
+  const autoSync = envValue(env, ENV.autoSync)?.toLowerCase();
+  if (autoSync !== undefined) {
+    if (TRUE_VALUES.includes(autoSync)) {
+      layer.autoSync = true;
+    } else if (FALSE_VALUES.includes(autoSync)) {
+      layer.autoSync = false;
+    } else {
+      throw new ConfigError(`${ENV.autoSync} must be 1, 0, true, or false.`, ENV.autoSync, 'autoSync');
+    }
+  }
   return layer;
 };
 
@@ -327,6 +345,7 @@ export const loadConfig = (options: LoadConfigOptions): WorkLogConfig => {
     ...(merged.syncUrl === undefined ? {} : { syncUrl: merged.syncUrl }),
     ...(merged.syncToken === undefined ? {} : { syncToken: merged.syncToken }),
     ...(syncTokenFromRc ? { syncTokenFromRc: true } : {}),
+    ...(merged.autoSync === undefined ? {} : { autoSync: merged.autoSync }),
     redact: true,
   };
 };

@@ -240,4 +240,53 @@ describe('runSync', () => {
 
     await storage.close();
   });
+
+  it('coalesces small pushes into 1 request and filters unchanged parents when sinceIso is set', async () => {
+    const storage = new InMemoryStorageAdapter();
+    await storage.init();
+    await storage.ensureProject({ key: 'old-proj', displayName: 'Old' }, T1);
+    await storage.createThread({ id: 'old-t', projectId: 'old-proj', title: 'Old task', createdAt: T1 });
+    await storage.recordCheckpoint({
+      checkpoint: { id: 'old-cp', source: 'manual', type: 'progress', summary: 'Old note', createdAt: T1 },
+      target: { kind: 'thread', threadId: 'old-t' },
+    });
+    await storage.markCheckpointsSynced(SERVER_URL, ['old-cp'], T1);
+
+    let pushCalls = 0;
+    const payloads: SyncPushPayload[] = [];
+    const fetchImpl: SyncFetch = async (_url, init) => {
+      pushCalls += 1;
+      const body = JSON.parse(String(init?.body ?? '{}')) as SyncPushPayload;
+      payloads.push(body);
+      return new Response(JSON.stringify({
+        cursor: pushCalls,
+        accepted: {
+          projects: body.projects?.length ?? 0,
+          projectAliases: body.projectAliases?.length ?? 0,
+          threads: body.threads?.length ?? 0,
+          checkpoints: body.checkpoints?.length ?? 0,
+        },
+        duplicates: { checkpoints: 0 },
+      }), { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+
+    const empty = await runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'push', sinceIso: T2, fetchImpl });
+    expect(pushCalls).toBe(0);
+    expect(empty.pushed).toEqual({ projects: 0, projectAliases: 0, threads: 0, checkpoints: 0, duplicateCheckpoints: 0 });
+
+    const t3 = '2026-12-30T10:10:00.000Z';
+    await storage.ensureProject({ key: 'new-proj', displayName: 'New' }, t3);
+    await storage.createThread({ id: 'new-t', projectId: 'new-proj', title: 'New task', createdAt: t3 });
+    await storage.recordCheckpoint({
+      checkpoint: { id: 'new-cp', source: 'manual', type: 'progress', summary: 'New note', createdAt: t3 },
+      target: { kind: 'thread', threadId: 'new-t' },
+    });
+    const delta = await runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'push', sinceIso: T2, fetchImpl });
+    expect(pushCalls).toBe(1);
+    expect(delta.pushed.checkpoints).toBe(1);
+    expect(payloads[0]?.projects?.map((p) => p.id)).toEqual(['new-proj']);
+    expect(payloads[0]?.threads?.map((t) => t.id)).toEqual(['new-t']);
+    expect(payloads[0]?.checkpoints?.map((c) => c.id)).toEqual(['new-cp']);
+    await storage.close();
+  });
 });

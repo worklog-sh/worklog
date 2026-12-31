@@ -28,6 +28,7 @@ export type CloudSyncStatus = {
   readonly command: 'wl sync';
   readonly syncUrl?: string;
   readonly tokenSource?: 'env' | 'config';
+  readonly autoSync?: boolean;
   readonly error?: string;
 };
 
@@ -132,6 +133,7 @@ const inspectSyncStatus = (
       command: 'wl sync',
       syncUrl: config.syncUrl,
       tokenSource,
+      autoSync: config.autoSync !== false,
     };
   }
   if (hasUrl) {
@@ -164,6 +166,9 @@ const formatSyncLines = (
     case 'configured':
       return [
         `  Status: Configured (${sync.syncUrl}, token via ${tokenLabel})`,
+        sync.autoSync === false
+          ? '  Auto-sync: Off (manual wl sync only)'
+          : '  Auto-sync: On (push on writes, pull every 5m)',
         '  Run "wl sync" to push and pull with your worklog-sync server.',
       ];
     case 'missing_token':

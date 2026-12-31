@@ -175,6 +175,7 @@ WorkLog no longer installs Git hooks. Re-running `worklog init` automatically re
 | `starPromptEnabled` | `WORKLOG_NO_STAR_PROMPT` | `true` (one-time GitHub star note after 5 active days; `DO_NOT_TRACK=1` / `CI` disable) |
 | `syncUrl` | `WORKLOG_SYNC_URL` | *(unset)* (optional `worklog-sync` server URL) |
 | `syncToken` | `WORKLOG_SYNC_TOKEN` | *(unset)* (optional bearer token; prefer env var or `chmod 600 ~/.worklogrc`) |
+| `autoSync` | `WORKLOG_AUTO_SYNC` | `true` (background push on writes & 5m pull when sync is configured) |
 
 </details>
 

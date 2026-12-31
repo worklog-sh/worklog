@@ -93,8 +93,10 @@ describe('worklog cloud', () => {
       command: 'wl sync',
       syncUrl,
       tokenSource: 'env',
+      autoSync: true,
     });
     expect(envOut.join('\n')).toContain(`Configured (${syncUrl}, token via env)`);
+    expect(envOut.join('\n')).toContain('Auto-sync: On (push on writes, pull every 5m)');
     expect(envOut.join('\n')).toContain('Run "wl sync"');
     expect(envOut.join('\n')).not.toContain(secret);
 
@@ -103,7 +105,7 @@ describe('worklog cloud', () => {
       {
         env: {},
         io: { stdout: (line) => rcOut.push(line), stderr: () => {} },
-        loadConfig: () => baseConfig({ syncUrl, syncToken: secret, syncTokenFromRc: true }),
+        loadConfig: () => baseConfig({ syncUrl, syncToken: secret, syncTokenFromRc: true, autoSync: false }),
       },
       {},
     );
@@ -113,8 +115,10 @@ describe('worklog cloud', () => {
       command: 'wl sync',
       syncUrl,
       tokenSource: 'config',
+      autoSync: false,
     });
     expect(rcOut.join('\n')).toContain(`Configured (${syncUrl}, token via ~/.worklogrc)`);
+    expect(rcOut.join('\n')).toContain('Auto-sync: Off (manual wl sync only)');
     expect(rcOut.join('\n')).not.toContain(secret);
 
     const customRcOut: string[] = [];

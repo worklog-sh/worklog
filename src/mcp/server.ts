@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import type {
+  McpAutoSync,
   McpEligibleTool,
   McpUpdateHint,
   McpUpdateNotifier,
@@ -45,6 +46,7 @@ export type McpServerDeps = {
   readonly readFile?: ReadTextFile;
   readonly debug?: DebugLogger;
   readonly updateNotifier?: McpUpdateNotifier;
+  readonly autoSync?: McpAutoSync;
   readonly reportTelemetry?: McpTelemetryReporter;
 };
 
@@ -150,8 +152,14 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     execute: () => Promise<CallToolResult>,
   ): Promise<CallToolResult> => {
     reportToolUse(toolName);
+    if (toolName === 'read_logs' || toolName === 'get_handoff') {
+      deps.autoSync?.triggerReadPull();
+    }
     try {
       const result = await execute();
+      if (toolName === 'start_thread' && result.isError !== true) {
+        deps.autoSync?.schedulePush();
+      }
       const hint = deps.updateNotifier?.consumeHintForTool(toolName, result.isError === true) ?? null;
       return hint === null
         ? result
@@ -171,7 +179,11 @@ export const createMcpServer = (deps: McpServerDeps): McpServer => {
     async (input) => {
       reportToolUse('log_checkpoint');
       try {
-        return await handleLogCheckpoint(handlerDeps, input);
+        const result = await handleLogCheckpoint(handlerDeps, input);
+        if (result.isError !== true) {
+          deps.autoSync?.schedulePush();
+        }
+        return result;
       } catch (error) {
         return toToolError(error, debug);
       }

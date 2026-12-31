@@ -34,6 +34,8 @@ export type RunSyncOptions = {
   readonly maxBatchItems?: number;
   readonly pullLimit?: number;
   readonly maxPullPages?: number;
+  readonly sinceIso?: string;
+  readonly timeoutMs?: number;
 };
 
 const cleanText = (text: string): string => redactText(stripUnsafeChars(text));
@@ -175,6 +177,7 @@ const pushAll = async (
   normalizedUrl: string,
   maxBatchItems: number,
   nowFn: () => Date,
+  sinceIso?: string,
 ): Promise<SyncResult['pushed']> => {
   const pushed = { projects: 0, projectAliases: 0, threads: 0, checkpoints: 0, duplicateCheckpoints: 0 };
 
@@ -207,21 +210,60 @@ const pushAll = async (
     }
   }
 
-  const projects = (await storage.listProjects()).map(toPushProject);
-  const aliases = (await storage.listProjectAliases()).map(toPushAlias);
-  const threads = (await listAllThreads(storage)).map(toPushThread);
+  const allProjects = await storage.listProjects();
+  const allAliases = await storage.listProjectAliases();
+  const allThreads = await listAllThreads(storage);
 
-  for (const part of chunk(projects, maxBatchItems)) {
-    await pushBatch({ projects: part });
+  let projects: ReturnType<typeof toPushProject>[];
+  let aliases: ReturnType<typeof toPushAlias>[];
+  let threads: ReturnType<typeof toPushThread>[];
+  if (sinceIso === undefined) {
+    projects = allProjects.map(toPushProject);
+    aliases = allAliases.map(toPushAlias);
+    threads = allThreads.map(toPushThread);
+  } else {
+    const unsyncedThreadIds = new Set(unsyncedAll.map((cp) => cp.threadId));
+    const filteredThreads = allThreads.filter(
+      (t) => unsyncedThreadIds.has(t.id) || t.updatedAt >= sinceIso || (t.archivedAt !== undefined && t.archivedAt >= sinceIso),
+    );
+    const filteredAliases = allAliases.filter((a) => a.createdAt >= sinceIso);
+    const neededProjectIds = new Set([
+      ...filteredThreads.map((t) => t.projectId),
+      ...filteredAliases.map((a) => a.projectId),
+    ]);
+    projects = allProjects.filter((p) => neededProjectIds.has(p.id) || p.createdAt >= sinceIso).map(toPushProject);
+    aliases = filteredAliases.map(toPushAlias);
+    threads = filteredThreads.map(toPushThread);
   }
-  for (const part of chunk(aliases, maxBatchItems)) {
-    await pushBatch({ projectAliases: part });
+
+  const totalItems = projects.length + aliases.length + threads.length + unsyncedAll.length;
+  if (totalItems === 0) {
+    return pushed;
   }
-  for (const part of chunk(threads, maxBatchItems)) {
-    await pushBatch({ threads: part });
-  }
-  for (const part of chunk(unsyncedAll, maxBatchItems)) {
-    await pushBatch({ checkpoints: part.map(toPushCheckpoint) }, part.map((cp) => cp.id));
+
+  if (totalItems <= maxBatchItems) {
+    await pushBatch(
+      {
+        ...(projects.length > 0 ? { projects } : {}),
+        ...(aliases.length > 0 ? { projectAliases: aliases } : {}),
+        ...(threads.length > 0 ? { threads } : {}),
+        ...(unsyncedAll.length > 0 ? { checkpoints: unsyncedAll.map(toPushCheckpoint) } : {}),
+      },
+      unsyncedAll.map((cp) => cp.id),
+    );
+  } else {
+    for (const part of chunk(projects, maxBatchItems)) {
+      await pushBatch({ projects: part });
+    }
+    for (const part of chunk(aliases, maxBatchItems)) {
+      await pushBatch({ projectAliases: part });
+    }
+    for (const part of chunk(threads, maxBatchItems)) {
+      await pushBatch({ threads: part });
+    }
+    for (const part of chunk(unsyncedAll, maxBatchItems)) {
+      await pushBatch({ checkpoints: part.map(toPushCheckpoint) }, part.map((cp) => cp.id));
+    }
   }
 
   if (firstUnsynced.length === maxBatchItems) {
@@ -311,10 +353,11 @@ export const runSync = async (options: RunSyncOptions): Promise<SyncResult> => {
     syncUrl: normalizedUrl,
     syncToken: options.syncToken,
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
   });
 
   const pushed = mode === 'both' || mode === 'push'
-    ? await pushAll(options.storage, client, normalizedUrl, maxBatchItems, nowFn)
+    ? await pushAll(options.storage, client, normalizedUrl, maxBatchItems, nowFn, options.sinceIso)
     : { projects: 0, projectAliases: 0, threads: 0, checkpoints: 0, duplicateCheckpoints: 0 };
 
   const initialCursor = (await options.storage.getSyncCursor(normalizedUrl)).lastPullCursor;

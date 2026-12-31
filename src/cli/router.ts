@@ -9,6 +9,7 @@ import {
   openApp,
   readPackageMeta,
   recordCliTelemetry,
+  triggerCliAutoSync,
   type TelemetryExtras,
   type WorkLogConfig,
 } from '../core/index.js';
@@ -208,6 +209,13 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
     const wroteTelemetryNotice = emitCliTelemetry(entry.name, postConfig, ctx, stderrTheme, runResult?.telemetry);
     const wroteUpdateNotice = emitCliUpdateNotice(entry.name, postConfig, ctx, stderrTheme);
     emitCliStarNudge(entry.name, postConfig, ctx, stderrTheme, structured, wroteTelemetryNotice || wroteUpdateNotice);
+    if (entry.name !== 'mcp' && entry.name !== 'sync') {
+      try {
+        triggerCliAutoSync(entry.name, postConfig, ctx);
+      } catch {
+        // Auto-sync is best-effort and must never fail a CLI command.
+      }
+    }
   }
   return EXIT_OK;
 };
