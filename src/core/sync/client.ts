@@ -59,7 +59,12 @@ const readBoundedJson = async (response: Response, maxBytes: number): Promise<un
     if (cause instanceof SyncError) {
       throw cause;
     }
-    throw new SyncError('Unable to read response from the sync server.', 'SYNC_NETWORK', { cause });
+    const timedOut = cause instanceof Error && cause.name === 'TimeoutError';
+    throw new SyncError(
+      timedOut ? 'Sync request timed out.' : 'Unable to read response from the sync server.',
+      'SYNC_NETWORK',
+      { cause },
+    );
   } finally {
     reader.releaseLock();
   }

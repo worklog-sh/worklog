@@ -1,4 +1,4 @@
-import { ConfigError } from '../../core/index.js';
+import { ConfigError, isAutoSyncEnabled } from '../../core/index.js';
 import { openUrlInBrowser, type OpenBrowserOptions } from '../browser.js';
 import type { CommandContext, CommandHandler, ParsedArgs } from '../types.js';
 import { booleanOption, UsageError } from './io.js';
@@ -133,7 +133,7 @@ const inspectSyncStatus = (
       command: 'wl sync',
       syncUrl: config.syncUrl,
       tokenSource,
-      autoSync: config.autoSync !== false,
+      autoSync: isAutoSyncEnabled(config, ctx.env),
     };
   }
   if (hasUrl) {

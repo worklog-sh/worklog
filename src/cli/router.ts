@@ -59,9 +59,9 @@ const stderrNoticeTheme = (
   });
 };
 
-const loadPostCommandConfig = (ctx: CommandContext): WorkLogConfig | undefined => {
+const loadPostCommandConfig = (ctx: CommandContext, dbPath?: string): WorkLogConfig | undefined => {
   try {
-    return ctx.loadConfig();
+    return ctx.loadConfig(dbPath === undefined ? undefined : { dbPath });
   } catch {
     return undefined;
   }
@@ -203,7 +203,10 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
     json: parsedValues.json === true,
     jsonl: parsedValues.jsonl === true,
   };
-  const postConfig = loadPostCommandConfig(ctx);
+  const explicitDb = typeof parsedValues.db === 'string' && parsedValues.db.trim() !== ''
+    ? parsedValues.db.trim()
+    : undefined;
+  const postConfig = loadPostCommandConfig(ctx, explicitDb);
   if (postConfig !== undefined) {
     const stderrTheme = stderrNoticeTheme(entry.name, ctx, structured);
     const wroteTelemetryNotice = emitCliTelemetry(entry.name, postConfig, ctx, stderrTheme, runResult?.telemetry);

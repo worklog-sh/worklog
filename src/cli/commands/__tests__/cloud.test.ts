@@ -121,6 +121,26 @@ describe('worklog cloud', () => {
     expect(rcOut.join('\n')).toContain('Auto-sync: Off (manual wl sync only)');
     expect(rcOut.join('\n')).not.toContain(secret);
 
+    const ciInfo = runCloudCommand(
+      {
+        env: { CI: 'true' },
+        io: { stdout: () => {}, stderr: () => {} },
+        loadConfig: () => baseConfig({ syncUrl, syncToken: secret }),
+      },
+      {},
+    );
+    expect(ciInfo.sync.autoSync).toBe(false);
+
+    const memoryInfo = runCloudCommand(
+      {
+        env: {},
+        io: { stdout: () => {}, stderr: () => {} },
+        loadConfig: () => baseConfig({ dbPath: ':memory:', syncUrl, syncToken: secret }),
+      },
+      {},
+    );
+    expect(memoryInfo.sync.autoSync).toBe(false);
+
     const customRcOut: string[] = [];
     runCloudCommand(
       {

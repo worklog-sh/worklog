@@ -287,6 +287,10 @@ describe('runSync', () => {
     expect(payloads[0]?.projects?.map((p) => p.id)).toEqual(['new-proj']);
     expect(payloads[0]?.threads?.map((t) => t.id)).toEqual(['new-t']);
     expect(payloads[0]?.checkpoints?.map((c) => c.id)).toEqual(['new-cp']);
+
+    expect((await captureSyncError(() =>
+      runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'push', sinceIso: 'not-a-timestamp', fetchImpl }),
+    )).code).toBe('SYNC_PROTOCOL');
     await storage.close();
   });
 });

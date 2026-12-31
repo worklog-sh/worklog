@@ -133,7 +133,7 @@ describe('router', () => {
         command: 'wl sync',
         syncUrl: 'https://sync.example.test',
         tokenSource: 'env',
-        autoSync: true,
+        autoSync: false,
       },
     });
     expect(await run(['cloud', 'unexpected'])).toMatchObject({

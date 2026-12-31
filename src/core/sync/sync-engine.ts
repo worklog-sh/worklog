@@ -20,6 +20,16 @@ import {
   type SyncResult,
 } from './types.js';
 
+const ISO_UTC_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+
+const isCanonicalIsoTimestamp = (value: string): boolean => {
+  if (!ISO_UTC_TIMESTAMP.test(value)) {
+    return false;
+  }
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && new Date(parsed).toISOString() === value;
+};
+
 export const DEFAULT_MAX_BATCH_ITEMS = 500;
 export const DEFAULT_PULL_LIMIT = 500;
 export const MAX_PULL_PAGES = 200;
@@ -345,6 +355,9 @@ export const runSync = async (options: RunSyncOptions): Promise<SyncResult> => {
   }
   if (!Number.isSafeInteger(maxPullPages) || maxPullPages < 1) {
     throw new SyncError('maxPullPages must be a positive integer.', 'SYNC_PROTOCOL');
+  }
+  if (options.sinceIso !== undefined && !isCanonicalIsoTimestamp(options.sinceIso)) {
+    throw new SyncError('sinceIso must be a valid canonical ISO-8601 UTC timestamp.', 'SYNC_PROTOCOL');
   }
 
   const nowFn = options.now ?? (() => new Date());
