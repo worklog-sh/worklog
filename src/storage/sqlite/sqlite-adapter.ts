@@ -4,18 +4,31 @@ import {
   ConnectionError,
   InvalidTransitionError,
   NotFoundError,
+  StorageError,
   ValidationError,
 } from '../errors.js';
-import { applyCheckpoint, assertNotArchived, initialThread, isOpenThread } from '../lifecycle.js';
+import {
+  applyCheckpoint,
+  assertNotArchived,
+  initialThread,
+  isOpenThread,
+  reconcileSyncedThread,
+  threadFromPull,
+  threadsEqual,
+} from '../lifecycle.js';
 import type {
   Checkpoint,
   CheckpointFilter,
   NewThread,
   Project,
+  ProjectAlias,
   ProjectRef,
   RecordCheckpointCommand,
   RecordCheckpointResult,
   SqliteStorageConfig,
+  SyncCursorState,
+  SyncPullApplyInput,
+  SyncPullApplyResult,
   Thread,
   ThreadFilter,
 } from '../types.js';
@@ -38,19 +51,28 @@ import {
   CHECKPOINT_EXISTS_SQL,
   CLEAR_PROJECT_ACTIVE_THREAD_IF_MATCH_SQL,
   INSERT_ALIAS_SQL,
+  INSERT_CHECKPOINT_OR_IGNORE_SQL,
   INSERT_CHECKPOINT_SQL,
   INSERT_PROJECT_SQL,
   INSERT_THREAD_SQL,
+  LIST_ALIASES_SQL,
   LIST_PROJECTS_SQL,
+  LIST_THREAD_CHECKPOINTS_ASC_SQL,
+  LIST_UNSYNCED_CHECKPOINTS_SQL,
+  MARK_CHECKPOINT_SYNCED_SQL,
   PROJECT_EXISTS_SQL,
   SELECT_ACTIVE_THREAD_SQL,
   SELECT_ALIAS_SQL,
   SELECT_CHECKPOINT_SQL,
   SELECT_NEWER_THREAD_SQL,
+  SELECT_PROJECT_BY_ID_SQL,
   SELECT_PROJECT_BY_KEY_SQL,
+  SELECT_SYNC_STATE_SQL,
   SELECT_THREAD_SQL,
   UPDATE_PROJECT_ACTIVE_THREAD_SQL,
+  UPDATE_PROJECT_REMOTE_SQL,
   UPDATE_THREAD_SQL,
+  UPSERT_SYNC_STATE_SQL,
 } from './queries.js';
 import {
   checkpointFromRow,
@@ -131,6 +153,22 @@ export class SqliteStorageAdapter implements StorageAdapter {
 
   async listProjects(): Promise<Project[]> {
     return this.run(() => this.statement(LIST_PROJECTS_SQL).all().map(projectFromRow));
+  }
+
+  async listProjectAliases(): Promise<ProjectAlias[]> {
+    return this.run(() =>
+      this.statement(LIST_ALIASES_SQL).all().map((row: unknown) => {
+        if (
+          typeof row !== 'object' || row === null ||
+          !('alias' in row) || typeof row.alias !== 'string' ||
+          !('project_id' in row) || typeof row.project_id !== 'string' ||
+          !('created_at' in row) || typeof row.created_at !== 'string'
+        ) {
+          throw new StorageError('Stored project alias row is malformed.');
+        }
+        return { alias: row.alias, projectId: row.project_id, createdAt: row.created_at };
+      }),
+    );
   }
 
   async addProjectAlias(alias: string, projectId: string, createdAt: string): Promise<void> {
@@ -358,6 +396,183 @@ export class SqliteStorageAdapter implements StorageAdapter {
         return [];
       }
       return this.statement(query.sql).all(...query.params).map(checkpointFromRow);
+    });
+  }
+
+  async getSyncCursor(serverUrl: string): Promise<SyncCursorState> {
+    return this.run(() => {
+      const row: unknown = this.statement(SELECT_SYNC_STATE_SQL).get(serverUrl);
+      if (row === undefined) {
+        return { lastPullCursor: 0 };
+      }
+      if (
+        typeof row !== 'object' || row === null ||
+        !('last_pull_cursor' in row) || typeof row.last_pull_cursor !== 'number'
+      ) {
+        throw new StorageError('Stored sync state row is malformed.');
+      }
+      const lastSyncedAt =
+        'last_synced_at' in row && typeof row.last_synced_at === 'string' ? row.last_synced_at : undefined;
+      return {
+        lastPullCursor: row.last_pull_cursor,
+        ...(lastSyncedAt === undefined ? {} : { lastSyncedAt }),
+      };
+    });
+  }
+
+  async listUnsyncedCheckpoints(serverUrl: string, limit: number): Promise<Checkpoint[]> {
+    return this.run(() => {
+      if (!Number.isInteger(limit) || limit < 1) {
+        throw new ValidationError('Unsynced checkpoint limit must be a positive integer.');
+      }
+      return this.statement(LIST_UNSYNCED_CHECKPOINTS_SQL).all(serverUrl, limit).map(checkpointFromRow);
+    });
+  }
+
+  async markCheckpointsSynced(
+    serverUrl: string,
+    checkpointIds: readonly string[],
+    syncedAt: string,
+  ): Promise<void> {
+    this.run((db) => {
+      timestampValue(syncedAt, 'syncedAt');
+      if (checkpointIds.length === 0) {
+        return;
+      }
+      const mark = db.transaction(() => {
+        const stmt = this.statement(MARK_CHECKPOINT_SYNCED_SQL);
+        for (const id of checkpointIds) {
+          stmt.run(serverUrl, id, syncedAt);
+        }
+      });
+      mark.immediate();
+    });
+  }
+
+  async applySyncPull(
+    serverUrl: string,
+    payload: SyncPullApplyInput,
+    syncedAt: string,
+  ): Promise<SyncPullApplyResult> {
+    return this.run((db) => {
+      timestampValue(syncedAt, 'syncedAt');
+      const apply = db.transaction((): SyncPullApplyResult => {
+        const currentRow: unknown = this.statement(SELECT_SYNC_STATE_SQL).get(serverUrl);
+        const currentCursor =
+          typeof currentRow === 'object' && currentRow !== null && 'last_pull_cursor' in currentRow && typeof currentRow.last_pull_cursor === 'number'
+            ? currentRow.last_pull_cursor
+            : 0;
+        if (!Number.isSafeInteger(payload.cursor) || payload.cursor < currentCursor) {
+          throw new ValidationError('Pulled sync cursor must not move backward.');
+        }
+
+        let projectsUpserted = 0;
+        let aliasesUpserted = 0;
+        let threadsUpserted = 0;
+        let checkpointsInserted = 0;
+
+        for (const project of payload.projects) {
+          const existingRow: unknown = this.statement(SELECT_PROJECT_BY_ID_SQL).get(project.id);
+          if (existingRow === undefined) {
+            this.statement(INSERT_PROJECT_SQL).get(
+              project.id,
+              project.displayName,
+              project.remoteUrl ?? null,
+              project.createdAt,
+            );
+            projectsUpserted += 1;
+          } else if (project.remoteUrl !== undefined) {
+            const changed = this.statement(UPDATE_PROJECT_REMOTE_SQL).run(project.remoteUrl, project.id).changes;
+            if (changed > 0) {
+              projectsUpserted += 1;
+            }
+          }
+        }
+
+        for (const alias of payload.projectAliases) {
+          if (this.statement(PROJECT_EXISTS_SQL).get(alias.projectId) === undefined) {
+            throw new ValidationError('Pulled project alias references a missing project.');
+          }
+          const existingAlias = aliasTarget(this.statement(SELECT_ALIAS_SQL).get(alias.alias));
+          if (existingAlias === undefined && this.statement(PROJECT_EXISTS_SQL).get(alias.alias) === undefined) {
+            this.statement(INSERT_ALIAS_SQL).run(alias.alias, alias.projectId, alias.createdAt);
+            aliasesUpserted += 1;
+          }
+        }
+
+        const remoteThreads = new Map(payload.threads.map((t) => [t.id, t]));
+        const insertedThreadIds = new Set<string>();
+        const touchedThreadIds = new Set<string>();
+
+        for (const thread of payload.threads) {
+          if (this.statement(PROJECT_EXISTS_SQL).get(thread.projectId) === undefined) {
+            throw new ValidationError('Pulled thread references a missing project.');
+          }
+          const existing = this.readThread(thread.id);
+          if (existing === null) {
+            const initial = threadFromPull(thread);
+            this.statement(INSERT_THREAD_SQL).run(...threadParams(initial));
+            threadsUpserted += 1;
+            insertedThreadIds.add(thread.id);
+          }
+          touchedThreadIds.add(thread.id);
+        }
+
+        const markStmt = this.statement(MARK_CHECKPOINT_SYNCED_SQL);
+        for (const cp of payload.checkpoints) {
+          if (this.readThread(cp.threadId) === null) {
+            throw new ValidationError('Pulled checkpoint references a missing thread.');
+          }
+          const changes = this.statement(INSERT_CHECKPOINT_OR_IGNORE_SQL).run(
+            cp.id,
+            cp.threadId,
+            cp.source,
+            cp.type,
+            cp.summary,
+            cp.nextStep ?? null,
+            cp.branch ?? null,
+            cp.createdAt,
+          ).changes;
+          if (changes > 0) {
+            checkpointsInserted += 1;
+          }
+          markStmt.run(serverUrl, cp.id, syncedAt);
+          touchedThreadIds.add(cp.threadId);
+        }
+
+        for (const threadId of touchedThreadIds) {
+          const existing = this.readThread(threadId);
+          if (existing === null) {
+            continue;
+          }
+          const remote = remoteThreads.get(threadId);
+          const storedCheckpoints = this.statement(LIST_THREAD_CHECKPOINTS_ASC_SQL).all(threadId).map(checkpointFromRow);
+          const reconciled = reconcileSyncedThread({
+            existing,
+            ...(remote === undefined ? {} : { remote }),
+            storedCheckpoints,
+          });
+          if (!threadsEqual(reconciled, existing)) {
+            this.statement(UPDATE_THREAD_SQL).run(...threadUpdateParams(reconciled));
+            if (!insertedThreadIds.has(threadId)) {
+              threadsUpserted += 1;
+            }
+          }
+          if (reconciled.status === 'completed' || reconciled.archivedAt !== undefined) {
+            this.statement(CLEAR_PROJECT_ACTIVE_THREAD_IF_MATCH_SQL).run(reconciled.projectId, reconciled.id);
+          }
+        }
+
+        this.statement(UPSERT_SYNC_STATE_SQL).run(serverUrl, payload.cursor, syncedAt);
+        return {
+          projectsUpserted,
+          aliasesUpserted,
+          threadsUpserted,
+          checkpointsInserted,
+          cursor: payload.cursor,
+        };
+      });
+      return apply.immediate();
     });
   }
 

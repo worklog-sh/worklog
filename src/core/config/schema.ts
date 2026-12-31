@@ -10,6 +10,10 @@ export type WorkLogConfig = {
   readonly updateCheckEnabled?: boolean;
   readonly mcpUpdateNotice?: boolean;
   readonly starPromptEnabled?: boolean;
+  readonly syncUrl?: string;
+  readonly syncToken?: string;
+  readonly syncTokenFromRc?: boolean;
+  readonly autoSync?: boolean;
   /** Redaction cannot be turned off in Phase 1 (AGENTS.md rule 5). */
   readonly redact: true;
 };
@@ -53,6 +57,9 @@ export const ENV = {
   telemetry: 'WORKLOG_TELEMETRY',
   noTelemetry: 'WORKLOG_NO_TELEMETRY',
   doNotTrack: 'DO_NOT_TRACK',
+  syncUrl: 'WORKLOG_SYNC_URL',
+  syncToken: 'WORKLOG_SYNC_TOKEN',
+  autoSync: 'WORKLOG_AUTO_SYNC',
 } as const;
 
 export const RC_KEYS = [
@@ -63,5 +70,8 @@ export const RC_KEYS = [
   'updateCheckEnabled',
   'mcpUpdateNotice',
   'starPromptEnabled',
+  'syncUrl',
+  'syncToken',
+  'autoSync',
   'redact',
 ] as const;

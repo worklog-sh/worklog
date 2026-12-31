@@ -30,3 +30,4 @@ The spool is a folder of checkpoints that a `source: 'git'` write couldn't save 
 **Rules**
 - Both storage versions must pass the same tests (`__tests__/contract.ts`).
 - Storage only throws WorkLog's own error types.
+- Migration v4 adds `sync_state` and `sync_pushed_checkpoints` for optional `wl sync` (never overwriting local `activeThreadId` for open threads).

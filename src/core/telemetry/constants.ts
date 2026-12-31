@@ -10,6 +10,7 @@ export const TELEMETRY_COMMANDS = [
   'handoff',
   'recap',
   'mcp',
+  'sync',
   'telemetry',
   'feedback',
   'cloud',

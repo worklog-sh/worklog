@@ -29,6 +29,7 @@ export const CHECKPOINT_COLUMNS = 'id, thread_id, source, type, summary, next_st
 export const SELECT_PROJECT_BY_KEY_SQL = `
 SELECT ${PROJECT_COLUMNS} FROM projects
 WHERE id = coalesce((SELECT project_id FROM project_aliases WHERE alias = ?), ?)`;
+export const SELECT_PROJECT_BY_ID_SQL = `SELECT ${PROJECT_COLUMNS} FROM projects WHERE id = ?`;
 export const INSERT_PROJECT_SQL = `
 INSERT INTO projects (${PROJECT_COLUMNS}) VALUES (?, ?, ?, NULL, ?)
 RETURNING ${PROJECT_COLUMNS}`;
@@ -41,10 +42,36 @@ SELECT ${PREFIXED_THREAD_COLUMNS} FROM projects p
 JOIN threads t ON t.id = p.active_thread_id
 WHERE p.id = coalesce((SELECT project_id FROM project_aliases WHERE alias = ?), ?)`;
 export const LIST_PROJECTS_SQL = `SELECT ${PROJECT_COLUMNS} FROM projects ORDER BY id`;
+export const LIST_ALIASES_SQL = 'SELECT alias, project_id, created_at FROM project_aliases ORDER BY alias ASC';
 export const PROJECT_EXISTS_SQL = 'SELECT 1 AS found FROM projects WHERE id = ?';
 export const SELECT_ALIAS_SQL = 'SELECT project_id FROM project_aliases WHERE alias = ?';
 export const INSERT_ALIAS_SQL =
   'INSERT INTO project_aliases (alias, project_id, created_at) VALUES (?, ?, ?)';
+export const UPDATE_PROJECT_REMOTE_SQL =
+  'UPDATE projects SET remote_url = ? WHERE id = ? AND remote_url IS NULL';
+export const SELECT_SYNC_STATE_SQL =
+  'SELECT last_pull_cursor, last_synced_at FROM sync_state WHERE server_url = ?';
+export const UPSERT_SYNC_STATE_SQL = `
+INSERT INTO sync_state (server_url, last_pull_cursor, last_synced_at) VALUES (?, ?, ?)
+ON CONFLICT (server_url) DO UPDATE SET
+  last_pull_cursor = excluded.last_pull_cursor,
+  last_synced_at = excluded.last_synced_at`;
+export const LIST_UNSYNCED_CHECKPOINTS_SQL = `
+SELECT ${CHECKPOINT_COLUMNS} FROM checkpoints c
+WHERE NOT EXISTS (
+  SELECT 1 FROM sync_pushed_checkpoints s
+  WHERE s.server_url = ? AND s.checkpoint_id = c.id
+)
+ORDER BY c.created_at ASC, c.id ASC
+LIMIT ?`;
+export const MARK_CHECKPOINT_SYNCED_SQL =
+  'INSERT OR IGNORE INTO sync_pushed_checkpoints (server_url, checkpoint_id, pushed_at) VALUES (?, ?, ?)';
+export const INSERT_CHECKPOINT_OR_IGNORE_SQL = `
+INSERT OR IGNORE INTO checkpoints (${CHECKPOINT_COLUMNS})
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`;
+export const LIST_THREAD_CHECKPOINTS_ASC_SQL = `
+SELECT ${CHECKPOINT_COLUMNS} FROM checkpoints
+WHERE thread_id = ? ORDER BY created_at ASC, id ASC`;
 
 const THREAD_PLACEHOLDERS = new Array<string>(12).fill('?').join(', ');
 export const INSERT_THREAD_SQL = `INSERT INTO threads (${THREAD_COLUMNS}) VALUES (${THREAD_PLACEHOLDERS})`;

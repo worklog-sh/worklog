@@ -574,5 +574,210 @@ export const runStorageAdapterContractTests = (
           .not.toBe('mutated externally');
       });
     });
+
+    describe('sync state and pull merge', () => {
+      const SERVER = 'https://sync.example.test';
+
+      it('tracks cursors and unsynced checkpoints, and preserves local activeThreadId on pull', async () => {
+        const local = await seedThread({ id: 'local-t', activate: true });
+        await recordOn(local.id, { id: 'local-cp', summary: 'Local work', nextStep: 'Local next', createdAt: at(1) });
+        await adapter.addProjectAlias('wl-alias', 'worklog', T0);
+
+        expect(await adapter.listProjectAliases()).toEqual([
+          { alias: 'wl-alias', projectId: 'worklog', createdAt: T0 },
+        ]);
+        expect(await adapter.getSyncCursor(SERVER)).toEqual({ lastPullCursor: 0 });
+        expect((await adapter.listUnsyncedCheckpoints(SERVER, 10)).map((c) => c.id)).toEqual(['local-cp']);
+
+        await adapter.markCheckpointsSynced(SERVER, ['local-cp'], at(2));
+        expect(await adapter.listUnsyncedCheckpoints(SERVER, 10)).toEqual([]);
+
+        const applied = await adapter.applySyncPull(SERVER, {
+          projects: [{ id: 'worklog', displayName: 'WorkLog', createdAt: T0 }],
+          projectAliases: [{ alias: 'wl-remote', projectId: 'worklog', createdAt: T0 }],
+          threads: [{
+            id: 'remote-t',
+            projectId: 'worklog',
+            title: 'Phone task',
+            titleUpdatedAt: at(3),
+            status: 'blocked',
+            latestCheckpointId: 'remote-cp',
+            latestSummary: 'From phone',
+            latestNextStep: 'Reply',
+            createdAt: at(3),
+            updatedAt: at(3),
+          }],
+          checkpoints: [{
+            id: 'remote-cp',
+            threadId: 'remote-t',
+            source: 'agent',
+            type: 'blocked',
+            summary: 'From phone',
+            nextStep: 'Reply',
+            createdAt: at(3),
+          }],
+          cursor: 42,
+        }, at(4));
+
+        expect(applied.checkpointsInserted).toBe(1);
+        expect(applied.cursor).toBe(42);
+        expect(await adapter.getSyncCursor(SERVER)).toEqual({ lastPullCursor: 42, lastSyncedAt: at(4) });
+        // Pulled checkpoint is marked synced so it is not pushed back.
+        expect(await adapter.listUnsyncedCheckpoints(SERVER, 10)).toEqual([]);
+        // Local active thread pointer stays untouched.
+        expect((await adapter.getActiveThread('worklog'))?.id).toBe('local-t');
+        expect((await adapter.getThreadById('remote-t'))).toMatchObject({
+          status: 'blocked',
+          latestNextStep: 'Reply',
+        });
+        expect((await adapter.findProject('wl-remote'))?.id).toBe('worklog');
+
+        // Idempotent re-pull reports 0 inserted/upserted.
+        const repull = await adapter.applySyncPull(SERVER, {
+          projects: [{ id: 'worklog', displayName: 'WorkLog', createdAt: T0 }],
+          projectAliases: [{ alias: 'wl-remote', projectId: 'worklog', createdAt: T0 }],
+          threads: [{
+            id: 'remote-t',
+            projectId: 'worklog',
+            title: 'Phone task',
+            titleUpdatedAt: at(3),
+            status: 'blocked',
+            latestCheckpointId: 'remote-cp',
+            latestSummary: 'From phone',
+            latestNextStep: 'Reply',
+            createdAt: at(3),
+            updatedAt: at(3),
+          }],
+          checkpoints: [{
+            id: 'remote-cp',
+            threadId: 'remote-t',
+            source: 'agent',
+            type: 'blocked',
+            summary: 'From phone',
+            nextStep: 'Reply',
+            createdAt: at(3),
+          }],
+          cursor: 42,
+        }, at(5));
+        expect(repull).toMatchObject({
+          projectsUpserted: 0,
+          aliasesUpserted: 0,
+          threadsUpserted: 0,
+          checkpointsInserted: 0,
+          cursor: 42,
+        });
+
+        // Per-server isolation: second server still sees local-cp as unsynced and cursor 0.
+        const OTHER_SERVER = 'https://other.example.test';
+        expect(await adapter.getSyncCursor(OTHER_SERVER)).toEqual({ lastPullCursor: 0 });
+        expect((await adapter.listUnsyncedCheckpoints(OTHER_SERVER, 10)).map((c) => c.id)).toEqual(['local-cp', 'remote-cp']);
+
+        // Limit validation and cursor regression rejection.
+        await expect(adapter.listUnsyncedCheckpoints(SERVER, 0)).rejects.toBeInstanceOf(ValidationError);
+        await expect(adapter.applySyncPull(SERVER, {
+          projects: [],
+          projectAliases: [],
+          threads: [],
+          checkpoints: [],
+          cursor: 41,
+        }, at(6))).rejects.toBeInstanceOf(ValidationError);
+
+        // Completing the local active thread remotely clears activeThreadId.
+        await adapter.applySyncPull(SERVER, {
+          projects: [],
+          projectAliases: [],
+          threads: [{
+            id: 'local-t',
+            projectId: 'worklog',
+            title: 'Seeded thread',
+            titleUpdatedAt: at(7),
+            status: 'completed',
+            latestCheckpointId: 'remote-done',
+            latestSummary: 'Done remotely',
+            createdAt: T0,
+            updatedAt: at(7),
+            completedAt: at(7),
+          }],
+          checkpoints: [{
+            id: 'remote-done',
+            threadId: 'local-t',
+            source: 'manual',
+            type: 'completed',
+            summary: 'Done remotely',
+            createdAt: at(7),
+          }],
+          cursor: 43,
+        }, at(7));
+        expect(await adapter.getActiveThread('worklog')).toBeNull();
+      });
+
+      it('preserves remote snapshot on paginated pull, handles alias-named project IDs, and rejects invalid/orphan rows', async () => {
+        await seedProject('worklog');
+        await adapter.addProjectAlias('shared', 'worklog', T0);
+
+        // Remote project ID colliding with local alias name must still insert directly by ID.
+        await adapter.applySyncPull(SERVER, {
+          projects: [{ id: 'shared', displayName: 'Shared Repo', createdAt: T0 }],
+          projectAliases: [],
+          threads: [{
+            id: 'paged-t',
+            projectId: 'shared',
+            title: 'Paged remote',
+            titleUpdatedAt: at(2),
+            status: 'blocked',
+            latestCheckpointId: 'missing-on-page-1',
+            latestSummary: 'Waiting on page 2',
+            latestNextStep: 'Unblock',
+            createdAt: at(1),
+            updatedAt: at(2),
+          }],
+          checkpoints: [],
+          cursor: 10,
+        }, at(2));
+        expect(await adapter.getThreadById('paged-t')).toMatchObject({
+          projectId: 'shared',
+          status: 'blocked',
+          latestCheckpointId: 'missing-on-page-1',
+          latestSummary: 'Waiting on page 2',
+          latestNextStep: 'Unblock',
+        });
+
+        // Invalid completed/archived invariants fail atomically without advancing cursor.
+        await expect(adapter.applySyncPull(SERVER, {
+          projects: [],
+          projectAliases: [],
+          threads: [{
+            id: 'bad-t',
+            projectId: 'shared',
+            title: 'Bad',
+            titleUpdatedAt: at(3),
+            status: 'in_progress',
+            createdAt: at(3),
+            updatedAt: at(3),
+            archivedAt: at(3),
+          }],
+          checkpoints: [],
+          cursor: 11,
+        }, at(3))).rejects.toBeInstanceOf(ValidationError);
+        expect((await adapter.getSyncCursor(SERVER)).lastPullCursor).toBe(10);
+
+        // Orphan thread/checkpoint fails atomically without advancing cursor.
+        await expect(adapter.applySyncPull(SERVER, {
+          projects: [],
+          projectAliases: [],
+          threads: [],
+          checkpoints: [{
+            id: 'orphan-cp',
+            threadId: 'does-not-exist',
+            source: 'manual',
+            type: 'progress',
+            summary: 'Orphan',
+            createdAt: at(3),
+          }],
+          cursor: 12,
+        }, at(3))).rejects.toBeInstanceOf(ValidationError);
+        expect((await adapter.getSyncCursor(SERVER)).lastPullCursor).toBe(10);
+      });
+    });
   });
 };

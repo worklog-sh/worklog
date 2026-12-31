@@ -78,6 +78,7 @@ In `wl` / `wl status`, blockers sort to the top, tasks untouched for more than 3
 | `wl use [query]` | List open threads or switch the active task in this repo |
 | `wl done "Shipped retry backoff"` | Mark the active task complete (or `--thread <id>` for a specific thread) |
 | `wl recap --week` | Summarize completed and active work over the last 7 days |
+| `wl sync [--push-only \| --pull-only] [--json]` | Optional cross-device sync with a self-hosted `worklog-sync` server |
 
 Run `worklog <command> --help` for full flags (including `--json` / `--jsonl` output).
 
@@ -172,6 +173,9 @@ WorkLog no longer installs Git hooks. Re-running `worklog init` automatically re
 | `updateCheckEnabled` | `NO_UPDATE_NOTIFIER` / `WORKLOG_NO_UPDATE_NOTIFIER` | `true` (`DO_NOT_TRACK=1` / `CI` disable) |
 | `mcpUpdateNotice` | — | `true` (disables MCP update hint & startup check when `false`) |
 | `starPromptEnabled` | `WORKLOG_NO_STAR_PROMPT` | `true` (one-time GitHub star note after 5 active days; `DO_NOT_TRACK=1` / `CI` disable) |
+| `syncUrl` | `WORKLOG_SYNC_URL` | *(unset)* (optional `worklog-sync` server URL) |
+| `syncToken` | `WORKLOG_SYNC_TOKEN` | *(unset)* (optional bearer token; prefer env var or `chmod 600 ~/.worklogrc`) |
+| `autoSync` | `WORKLOG_AUTO_SYNC` | `true` (background push on writes & 5m pull when sync is configured) |
 
 </details>
 
@@ -179,7 +183,7 @@ WorkLog no longer installs Git hooks. Re-running `worklog init` automatically re
 
 ## Open Source, Cloud & Contributing
 
-WorkLog's local CLI, SQLite storage, and MCP server are **free and open-source (Apache-2.0)**. For upcoming cross-device sync and team rollups, run `worklog cloud`.
+WorkLog's local CLI, SQLite storage, and MCP server are **free and open-source (Apache-2.0)**. Use `worklog sync` to sync with a `worklog-sync` server today, and run `worklog cloud` to check sync status or join the managed Cloud & Team waitlist.
 
 - **Registries & directories:** [npm](https://www.npmjs.com/package/@worklog-sh/worklog) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0/servers?search=io.github.worklog-sh/worklog) (`io.github.worklog-sh/worklog`) · [Glama](https://glama.ai/mcp/servers/worklog-sh/worklog) (browse tools or test in MCP Inspector) · [mcpservers.org](https://mcpservers.org/servers/worklog-sh/worklog) · [TensorBlock](https://www.tensorblock.co/mcp/servers/github-worklog-sh-worklog-72b8a9b0)
 - **Bugs & feature requests:** `worklog feedback --bug` or `worklog feedback --feature`

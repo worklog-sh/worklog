@@ -1,6 +1,7 @@
 import { parseArgs } from 'node:util';
 import {
   ConfigError,
+  SyncError,
   checkAndNotifyUpdate,
   closestMatch,
   loadConfig,
@@ -8,6 +9,7 @@ import {
   openApp,
   readPackageMeta,
   recordCliTelemetry,
+  triggerCliAutoSync,
   type TelemetryExtras,
   type WorkLogConfig,
 } from '../core/index.js';
@@ -57,9 +59,9 @@ const stderrNoticeTheme = (
   });
 };
 
-const loadPostCommandConfig = (ctx: CommandContext): WorkLogConfig | undefined => {
+const loadPostCommandConfig = (ctx: CommandContext, dbPath?: string): WorkLogConfig | undefined => {
   try {
-    return ctx.loadConfig();
+    return ctx.loadConfig(dbPath === undefined ? undefined : { dbPath });
   } catch {
     return undefined;
   }
@@ -201,12 +203,22 @@ const runCommand = async (entry: CommandEntry, args: readonly string[], ctx: Com
     json: parsedValues.json === true,
     jsonl: parsedValues.jsonl === true,
   };
-  const postConfig = loadPostCommandConfig(ctx);
+  const explicitDb = typeof parsedValues.db === 'string' && parsedValues.db.trim() !== ''
+    ? parsedValues.db.trim()
+    : undefined;
+  const postConfig = loadPostCommandConfig(ctx, explicitDb);
   if (postConfig !== undefined) {
     const stderrTheme = stderrNoticeTheme(entry.name, ctx, structured);
     const wroteTelemetryNotice = emitCliTelemetry(entry.name, postConfig, ctx, stderrTheme, runResult?.telemetry);
     const wroteUpdateNotice = emitCliUpdateNotice(entry.name, postConfig, ctx, stderrTheme);
     emitCliStarNudge(entry.name, postConfig, ctx, stderrTheme, structured, wroteTelemetryNotice || wroteUpdateNotice);
+    if (entry.name !== 'mcp' && entry.name !== 'sync') {
+      try {
+        triggerCliAutoSync(entry.name, postConfig, ctx);
+      } catch {
+        // Auto-sync is best-effort and must never fail a CLI command.
+      }
+    }
   }
   return EXIT_OK;
 };
@@ -288,7 +300,7 @@ const reportError = (error: unknown, env: CliEnv): number => {
     write(error.message);
     return EXIT_USAGE;
   }
-  if (error instanceof CliError || error instanceof ConfigError || error instanceof StorageError) {
+  if (error instanceof CliError || error instanceof ConfigError || error instanceof StorageError || error instanceof SyncError) {
     write(error.message);
     return EXIT_RUNTIME;
   }

@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, type LoadConfigOptions } from '../index.js';
+import { ConfigError, loadConfig, updateRcConfig, type LoadConfigOptions } from '../index.js';
 
 let home: string;
 
@@ -138,7 +138,121 @@ describe('loadConfig', () => {
     [{ WORKLOG_ARCHIVE_AFTER_DAYS: 'ten' }, 'WORKLOG_ARCHIVE_AFTER_DAYS: "archiveAfterDays" must be an integer from 1 to 3650.'],
     [{ WORKLOG_TELEMETRY: 'maybe' }, 'WORKLOG_TELEMETRY must be 1, 0, true, or false.'],
     [{ WORKLOG_DB_PATH: 'relative.db' }, 'WORKLOG_DB_PATH: "dbPath" must be an absolute path or start with "~/".'],
+    [{ WORKLOG_SYNC_URL: 'ftp://example.com' }, 'WORKLOG_SYNC_URL: "syncUrl" must use http or https.'],
+    [{ WORKLOG_SYNC_URL: 'https://user:pass@example.com' }, 'WORKLOG_SYNC_URL: "syncUrl" must not include embedded credentials.'],
+    [{ WORKLOG_SYNC_TOKEN: 'bad token' }, 'WORKLOG_SYNC_TOKEN: "syncToken" must not contain whitespace or control characters.'],
   ])('rejects invalid env %o', (env, message) => {
     expect(configError(() => load({ env })).message).toBe(message);
+  });
+
+  it('loads and normalizes syncUrl and syncToken with env overriding rc', () => {
+    writeRc(JSON.stringify({
+      syncUrl: 'https://sync.example.com///',
+      syncToken: 'wl_sync_rc_token_123456',
+    }));
+    expect(load()).toMatchObject({
+      syncUrl: 'https://sync.example.com',
+      syncToken: 'wl_sync_rc_token_123456',
+      syncTokenFromRc: true,
+    });
+
+    const partialOverride = load({ env: { WORKLOG_SYNC_URL: 'http://127.0.0.1:8787/' } });
+    expect(partialOverride.syncUrl).toBe('http://127.0.0.1:8787');
+    expect(partialOverride.syncTokenFromRc).toBe(true);
+
+    const overridden = load({
+      env: {
+        WORKLOG_SYNC_URL: 'http://127.0.0.1:8787/',
+        WORKLOG_SYNC_TOKEN: 'wl_sync_env_token_123456',
+      },
+    });
+    expect(overridden.syncUrl).toBe('http://127.0.0.1:8787');
+    expect(overridden.syncToken).toBe('wl_sync_env_token_123456');
+    expect(overridden.syncTokenFromRc).toBeUndefined();
+  });
+
+  it('rejects syncUrl query/fragment and rc secrets without echoing values', () => {
+    const secretUrl = 'https://sync.example.com?token=SUPERSECRET';
+    const queryErr = configError(() => load({ env: { WORKLOG_SYNC_URL: secretUrl } }));
+    expect(queryErr.message).not.toContain('SUPERSECRET');
+    expect(queryErr.message).toContain('query parameters');
+
+    writeRc(JSON.stringify({ syncUrl: 'https://user:hiddenpw@sync.example.com' }));
+    expect(configError(() => load()).message).not.toContain('hiddenpw');
+
+    writeRc(JSON.stringify({ syncToken: 'bad secret token' }));
+    expect(configError(() => load()).message).not.toContain('bad secret token');
+  });
+
+  it('parses autoSync from ~/.worklogrc and WORKLOG_AUTO_SYNC override', () => {
+    writeRc(JSON.stringify({ autoSync: false }));
+    expect(load().autoSync).toBe(false);
+    expect(load({ env: { WORKLOG_AUTO_SYNC: '1' } }).autoSync).toBe(true);
+    expect(load({ env: { WORKLOG_AUTO_SYNC: '0' } }).autoSync).toBe(false);
+    expect(load({ env: { WORKLOG_AUTO_SYNC: 'false' } }).autoSync).toBe(false);
+    expect(configError(() => load({ env: { WORKLOG_AUTO_SYNC: 'maybe' } })).key).toBe('autoSync');
+
+    writeRc(JSON.stringify({ autoSync: 'yes' }));
+    expect(configError(() => load()).key).toBe('autoSync');
+  });
+
+  it('merges validated updates atomically in updateRcConfig and rejects symlinks', () => {
+    writeRc(JSON.stringify({ defaultProject: 'alpha', telemetryEnabled: false }));
+    updateRcConfig(
+      { syncUrl: 'https://sync.example.com///', syncToken: 'wl_sync_valid_token_1234' },
+      { env: {}, homeDir: home, cwd: home },
+    );
+    expect(JSON.parse(fs.readFileSync(path.join(home, '.worklogrc'), 'utf8'))).toEqual({
+      defaultProject: 'alpha',
+      telemetryEnabled: false,
+      syncUrl: 'https://sync.example.com',
+      syncToken: 'wl_sync_valid_token_1234',
+    });
+
+    const invalidErr = configError(() =>
+      updateRcConfig({ syncUrl: 'https://sync.example.com?token=LEAK' }, { env: {}, homeDir: home, cwd: home }),
+    );
+    expect(invalidErr.message).not.toContain('LEAK');
+
+    const dirPath = path.join(home, 'dir-rc');
+    fs.mkdirSync(dirPath);
+    expect(configError(() =>
+      updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: dirPath }, homeDir: home, cwd: home }),
+    ).message).toBe('WORKLOG_CONFIG file must be a regular file.');
+
+    const badJsonPath = path.join(home, 'bad.json');
+    fs.writeFileSync(badJsonPath, '{oops');
+    expect(configError(() =>
+      updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: badJsonPath }, homeDir: home, cwd: home }),
+    ).message).toBe('WORKLOG_CONFIG file could not be read or parsed as JSON.');
+
+    const arrayPath = path.join(home, 'array.json');
+    fs.writeFileSync(arrayPath, '[]');
+    expect(configError(() =>
+      updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: arrayPath }, homeDir: home, cwd: home }),
+    ).message).toBe('WORKLOG_CONFIG file must contain a JSON object.');
+
+    if (process.platform !== 'win32') {
+      const loosePath = path.join(home, 'loose.json');
+      fs.writeFileSync(loosePath, '{}', { mode: 0o644 });
+      updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: loosePath }, homeDir: home, cwd: home });
+      expect(fs.statSync(loosePath).mode & 0o777).toBe(0o600);
+    }
+
+    const target = path.join(home, 'real.json');
+    const link = path.join(home, '.worklogrc-link');
+    fs.writeFileSync(target, '{}');
+    try {
+      fs.symlinkSync(target, link);
+      const linkErr = configError(() =>
+        updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: link }, homeDir: home, cwd: home }),
+      );
+      expect(linkErr.message).toBe('WORKLOG_CONFIG file must be a regular file.');
+    } catch (error) {
+      // Windows without Developer Mode may disallow creating symlinks in temp dirs.
+      if (!(error instanceof Error && 'code' in error && error.code === 'EPERM')) {
+        throw error;
+      }
+    }
   });
 });
