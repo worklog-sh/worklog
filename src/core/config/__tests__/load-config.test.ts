@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ConfigError, loadConfig, type LoadConfigOptions } from '../index.js';
+import { ConfigError, loadConfig, updateRcConfig, type LoadConfigOptions } from '../index.js';
 
 let home: string;
 
@@ -194,5 +194,65 @@ describe('loadConfig', () => {
 
     writeRc(JSON.stringify({ autoSync: 'yes' }));
     expect(configError(() => load()).key).toBe('autoSync');
+  });
+
+  it('merges validated updates atomically in updateRcConfig and rejects symlinks', () => {
+    writeRc(JSON.stringify({ defaultProject: 'alpha', telemetryEnabled: false }));
+    updateRcConfig(
+      { syncUrl: 'https://sync.example.com///', syncToken: 'wl_sync_valid_token_1234' },
+      { env: {}, homeDir: home, cwd: home },
+    );
+    expect(JSON.parse(fs.readFileSync(path.join(home, '.worklogrc'), 'utf8'))).toEqual({
+      defaultProject: 'alpha',
+      telemetryEnabled: false,
+      syncUrl: 'https://sync.example.com',
+      syncToken: 'wl_sync_valid_token_1234',
+    });
+
+    const invalidErr = configError(() =>
+      updateRcConfig({ syncUrl: 'https://sync.example.com?token=LEAK' }, { env: {}, homeDir: home, cwd: home }),
+    );
+    expect(invalidErr.message).not.toContain('LEAK');
+
+    const dirPath = path.join(home, 'dir-rc');
+    fs.mkdirSync(dirPath);
+    expect(configError(() =>
+      updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: dirPath }, homeDir: home, cwd: home }),
+    ).message).toBe('WORKLOG_CONFIG file must be a regular file.');
+
+    const badJsonPath = path.join(home, 'bad.json');
+    fs.writeFileSync(badJsonPath, '{oops');
+    expect(configError(() =>
+      updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: badJsonPath }, homeDir: home, cwd: home }),
+    ).message).toBe('WORKLOG_CONFIG file could not be read or parsed as JSON.');
+
+    const arrayPath = path.join(home, 'array.json');
+    fs.writeFileSync(arrayPath, '[]');
+    expect(configError(() =>
+      updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: arrayPath }, homeDir: home, cwd: home }),
+    ).message).toBe('WORKLOG_CONFIG file must contain a JSON object.');
+
+    if (process.platform !== 'win32') {
+      const loosePath = path.join(home, 'loose.json');
+      fs.writeFileSync(loosePath, '{}', { mode: 0o644 });
+      updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: loosePath }, homeDir: home, cwd: home });
+      expect(fs.statSync(loosePath).mode & 0o777).toBe(0o600);
+    }
+
+    const target = path.join(home, 'real.json');
+    const link = path.join(home, '.worklogrc-link');
+    fs.writeFileSync(target, '{}');
+    try {
+      fs.symlinkSync(target, link);
+      const linkErr = configError(() =>
+        updateRcConfig({ telemetryEnabled: true }, { env: { WORKLOG_CONFIG: link }, homeDir: home, cwd: home }),
+      );
+      expect(linkErr.message).toBe('WORKLOG_CONFIG file must be a regular file.');
+    } catch (error) {
+      // Windows without Developer Mode may disallow creating symlinks in temp dirs.
+      if (!(error instanceof Error && 'code' in error && error.code === 'EPERM')) {
+        throw error;
+      }
+    }
   });
 });

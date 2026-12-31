@@ -1,8 +1,10 @@
 import {
   SyncError,
+  SyncPairCodeResponseSchema,
   SyncPullResponseSchema,
   SyncPushResponseSchema,
   type SyncFetch,
+  type SyncPairCodeResponse,
   type SyncPullResponse,
   type SyncPushPayload,
   type SyncPushResponse,
@@ -14,6 +16,7 @@ export const MAX_SYNC_RESPONSE_BYTES = 16 * 1024 * 1024;
 export type SyncClient = {
   push(payload: SyncPushPayload): Promise<SyncPushResponse>;
   pull(after: number, limit: number): Promise<SyncPullResponse>;
+  createPairCode(): Promise<SyncPairCodeResponse>;
 };
 
 const mapHttpStatusError = (status: number): SyncError => {
@@ -98,7 +101,7 @@ export const createSyncClient = (options: {
   const baseUrl = options.syncUrl.replace(/\/+$/, '');
   const authHeader = `Bearer ${options.syncToken}`;
 
-  const request = async (url: string, init: RequestInit): Promise<Response> => {
+  const request = async (url: string, init: RequestInit, notFoundMessage?: string): Promise<Response> => {
     let response: Response;
     try {
       response = await fetchFn(url, {
@@ -120,6 +123,9 @@ export const createSyncClient = (options: {
     }
     if (!response.ok) {
       await response.body?.cancel().catch(() => undefined);
+      if (response.status === 404 && notFoundMessage !== undefined) {
+        throw new SyncError(notFoundMessage, 'SYNC_HTTP');
+      }
       throw mapHttpStatusError(response.status);
     }
     return response;
@@ -147,6 +153,19 @@ export const createSyncClient = (options: {
       const parsed = SyncPullResponseSchema.safeParse(await readBoundedJson(response, maxResponseBytes));
       if (!parsed.success) {
         throw new SyncError('Sync server returned an unexpected pull response.', 'SYNC_PROTOCOL');
+      }
+      return parsed.data;
+    },
+
+    async createPairCode() {
+      const response = await request(
+        `${baseUrl}/v1/sync/pair-code`,
+        { method: 'POST' },
+        'Sync server does not support pairing codes yet. Update your worklog-sync server.',
+      );
+      const parsed = SyncPairCodeResponseSchema.safeParse(await readBoundedJson(response, maxResponseBytes));
+      if (!parsed.success) {
+        throw new SyncError('Sync server returned an unexpected pairing code response.', 'SYNC_PROTOCOL');
       }
       return parsed.data;
     },

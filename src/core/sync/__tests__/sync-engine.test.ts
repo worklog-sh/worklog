@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { InMemoryStorageAdapter } from '../../../storage/memory-adapter.js';
-import { SyncError, runSync, type SyncFetch, type SyncPushPayload } from '../index.js';
+import { SyncError, createSyncClient, generateSyncToken, runSync, type SyncFetch, type SyncPushPayload } from '../index.js';
 
 const SERVER_URL = 'https://sync.example.test';
 const TOKEN = 'wl_sync_secret_token_do_not_leak';
@@ -292,5 +292,69 @@ describe('runSync', () => {
       runSync({ storage, syncUrl: SERVER_URL, syncToken: TOKEN, mode: 'push', sinceIso: 'not-a-timestamp', fetchImpl }),
     )).code).toBe('SYNC_PROTOCOL');
     await storage.close();
+  });
+
+  it('generates wl_sync_ tokens and handles pairing code responses and 404/401 errors', async () => {
+    const generated = generateSyncToken();
+    expect(generated).toMatch(/^wl_sync_[A-Za-z0-9_-]{43}$/);
+
+    const okClient = createSyncClient({
+      syncUrl: SERVER_URL,
+      syncToken: TOKEN,
+      fetchImpl: async (url, init) => {
+        expect(String(url)).toBe(`${SERVER_URL}/v1/sync/pair-code`);
+        expect(init?.method).toBe('POST');
+        expect((init?.headers as Record<string, string>).authorization).toBe(`Bearer ${TOKEN}`);
+        return new Response(JSON.stringify({
+          code: 'ABCD-EFGH',
+          expiresAt: T2,
+          expiresIn: 180,
+        }), { status: 201, headers: { 'content-type': 'application/json' } });
+      },
+    });
+    expect(await okClient.createPairCode()).toEqual({
+      code: 'ABCD-EFGH',
+      expiresAt: T2,
+      expiresIn: 180,
+    });
+
+    const oldServer = createSyncClient({
+      syncUrl: SERVER_URL,
+      syncToken: TOKEN,
+      fetchImpl: async () => new Response(`RAW_BODY_${TOKEN}`, { status: 404 }),
+    });
+    const notFoundErr = await captureSyncError(() => oldServer.createPairCode());
+    expect(notFoundErr.code).toBe('SYNC_HTTP');
+    expect(notFoundErr.message).toContain('Update your worklog-sync server');
+    expect(notFoundErr.message).not.toContain(TOKEN);
+    expect(notFoundErr.message).not.toContain('RAW_BODY_');
+
+    const unauthServer = createSyncClient({
+      syncUrl: SERVER_URL,
+      syncToken: TOKEN,
+      fetchImpl: async () => new Response(`RAW_BODY_${TOKEN}`, { status: 401 }),
+    });
+    const authErr = await captureSyncError(() => unauthServer.createPairCode());
+    expect(authErr.code).toBe('SYNC_AUTH');
+    expect(authErr.message).not.toContain(TOKEN);
+    expect(authErr.message).not.toContain('RAW_BODY_');
+
+    const ansiPayload = createSyncClient({
+      syncUrl: SERVER_URL,
+      syncToken: TOKEN,
+      fetchImpl: async () => new Response(JSON.stringify({
+        code: 'ABCD\u001b[31mEFGH',
+        expiresAt: T2,
+        expiresIn: 180,
+      }), { status: 201 }),
+    });
+    expect((await captureSyncError(() => ansiPayload.createPairCode())).code).toBe('SYNC_PROTOCOL');
+
+    const badPayload = createSyncClient({
+      syncUrl: SERVER_URL,
+      syncToken: TOKEN,
+      fetchImpl: async () => new Response(JSON.stringify({ code: 'x' }), { status: 201 }),
+    });
+    expect((await captureSyncError(() => badPayload.createPairCode())).code).toBe('SYNC_PROTOCOL');
   });
 });

@@ -2,13 +2,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ValidationError, normalizeProjectKey } from '../../storage/contracts.js';
 import { closestMatch } from '../edit-distance.js';
+import { expandHome, resolveRcLabel, resolveRcPath } from './rc-path.js';
 import {
   ConfigError,
   DEFAULT_ARCHIVE_AFTER_DAYS,
   ENV,
   MAX_ARCHIVE_AFTER_DAYS,
   MIN_ARCHIVE_AFTER_DAYS,
-  RC_FILE_NAME,
   RC_KEYS,
   type LoadConfigOptions,
   type WorkLogConfig,
@@ -30,17 +30,9 @@ type Layer = {
 const MEMORY_DB_PATH = ':memory:';
 const TRUE_VALUES = ['1', 'true'];
 const FALSE_VALUES = ['0', 'false'];
-const DEFAULT_RC_LABEL = `~/${RC_FILE_NAME}`;
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-};
-
-const expandHome = (value: string, homeDir: string): string => {
-  if (value === '~' || value.startsWith('~/') || value.startsWith('~\\')) {
-    return path.join(homeDir, value.slice(1));
-  }
-  return value;
 };
 
 /** Config-file and env paths must not depend on the cwd, so they must be absolute or "~"-prefixed. */
@@ -85,7 +77,7 @@ const checkArchiveDays = (value: unknown, source: string): number => {
   return value;
 };
 
-const checkSyncUrl = (value: unknown, source: string): string => {
+export const validateSyncUrl = (value: unknown, source: string): string => {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new ConfigError(`${source}: "syncUrl" must be a non-empty http(s) URL.`, source, 'syncUrl');
   }
@@ -112,7 +104,7 @@ const checkSyncUrl = (value: unknown, source: string): string => {
   return `${parsed.origin}${normalizedPath}`;
 };
 
-const checkSyncToken = (value: unknown, source: string): string => {
+export const validateSyncToken = (value: unknown, source: string): string => {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new ConfigError(`${source}: "syncToken" must be a non-empty string.`, source, 'syncToken');
   }
@@ -210,10 +202,10 @@ const parseRc = (raw: unknown, label: string, homeDir: string): Layer => {
         layer.starPromptEnabled = value;
         break;
       case 'syncUrl':
-        layer.syncUrl = checkSyncUrl(value, label);
+        layer.syncUrl = validateSyncUrl(value, label);
         break;
       case 'syncToken':
-        layer.syncToken = checkSyncToken(value, label);
+        layer.syncToken = validateSyncToken(value, label);
         break;
       case 'autoSync':
         if (typeof value !== 'boolean') {
@@ -280,12 +272,12 @@ const parseEnv = (env: LoadConfigOptions['env'], homeDir: string): Layer => {
 
   const syncUrl = envValue(env, ENV.syncUrl);
   if (syncUrl !== undefined) {
-    layer.syncUrl = checkSyncUrl(syncUrl, ENV.syncUrl);
+    layer.syncUrl = validateSyncUrl(syncUrl, ENV.syncUrl);
   }
 
   const syncToken = envValue(env, ENV.syncToken);
   if (syncToken !== undefined) {
-    layer.syncToken = checkSyncToken(syncToken, ENV.syncToken);
+    layer.syncToken = validateSyncToken(syncToken, ENV.syncToken);
   }
 
   const autoSync = envValue(env, ENV.autoSync)?.toLowerCase();
@@ -319,10 +311,8 @@ const parseOverrides = (options: LoadConfigOptions): Layer => {
 /** Merges flags > env > ~/.worklogrc > defaults; see src/core/config/README.md. */
 export const loadConfig = (options: LoadConfigOptions): WorkLogConfig => {
   const customPath = envValue(options.env, ENV.config);
-  const rcPath = customPath === undefined
-    ? path.join(options.homeDir, RC_FILE_NAME)
-    : path.resolve(options.cwd, expandHome(customPath, options.homeDir));
-  const rcLabel = customPath === undefined ? DEFAULT_RC_LABEL : `${ENV.config} file`;
+  const rcPath = resolveRcPath(options.env, options.homeDir, options.cwd);
+  const rcLabel = resolveRcLabel(options.env);
 
   const rc = parseRc(readRcFile(rcPath, rcLabel, customPath !== undefined), rcLabel, options.homeDir);
   const env = parseEnv(options.env, options.homeDir);

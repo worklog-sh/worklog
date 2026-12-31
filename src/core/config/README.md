@@ -22,6 +22,7 @@ For each setting, the first one found wins: CLI flag, then environment variable,
 - `DO_NOT_TRACK=1` or `WORKLOG_NO_TELEMETRY=1` always turns telemetry off.
 - `WORKLOG_CONFIG=<file>` reads that file instead of `~/.worklogrc`.
 - Empty environment variables are ignored.
+- `rc-writer.ts` atomically merges validated updates into `~/.worklogrc` with `0600` permissions (rejecting symlinks).
 
 ## The file
 

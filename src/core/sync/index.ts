@@ -37,12 +37,18 @@ export {
   type RunSyncOptions,
 } from './sync-engine.js';
 export {
+  SYNC_TOKEN_PREFIX,
+  generateSyncToken,
+} from './token.js';
+export {
   SyncError,
+  SyncPairCodeResponseSchema,
   SyncPullResponseSchema,
   SyncPushResponseSchema,
   type SyncErrorCode,
   type SyncFetch,
   type SyncMode,
+  type SyncPairCodeResponse,
   type SyncPullResponse,
   type SyncPushPayload,
   type SyncPushResponse,

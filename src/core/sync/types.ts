@@ -118,6 +118,14 @@ export const SyncPullResponseSchema = z.object({
 
 export type SyncPullResponse = z.infer<typeof SyncPullResponseSchema>;
 
+export const SyncPairCodeResponseSchema = z.object({
+  code: z.string().min(4).max(32).regex(/^[A-Za-z0-9-]+$/),
+  expiresAt: IsoTimestampSchema,
+  expiresIn: z.number().int().min(1),
+});
+
+export type SyncPairCodeResponse = z.infer<typeof SyncPairCodeResponseSchema>;
+
 export type SyncPushPayload = {
   readonly projects?: readonly {
     readonly id: string;
